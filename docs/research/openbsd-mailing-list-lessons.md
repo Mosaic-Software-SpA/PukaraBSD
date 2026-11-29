@@ -44,17 +44,6 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
   detach, destruction and conversion boundaries. For agent approvals, a
   display counter must never determine the underlying authority budget.
 
-### SysV semaphores: object lifetime across blocking
-
-- **Misstep and fix:** [commit 1957873](https://github.com/openbsd/src/commit/1957873d2063db11dab780eca75b5e629d1e838d)
-  describes a context-switch use-after-free and introduces references around
-  operations that may block, with revalidation of the current object.
-  A matching full mailing-list thread was not located; this is a commit-only
-  finding, not a claim about a discussion.
-- **nouveauBSD action:** review every sleep, allocation and copy boundary for
-  lifetime and revalidation; stress concurrent removal and interruption in
-  tests. Apply this to broker authorization and budget objects too.
-
 ### Device-supplied USB offsets
 
 - **Misstep:** a [`bugs@` report](https://marc.info/?l=openbsd-bugs&m=174816898027805)
@@ -113,13 +102,63 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
   and process state when spawning workers; explicitly set `execpromises`
   and verify sandbox behavior after exec.
 
+### CVS server heap overflow (2004)
+
+- **Misstep and fix:** an [OpenBSD security-announce message](https://marc.info/?l=openbsd-security-announce&m=108508894405639)
+  reports a heap overflow in CVS server request processing. It states that
+  malformed client requests could cause code to run with server privileges
+  and that fixes were available for current and the supported stable branches.
+  The indexed message does not establish that the service was enabled by
+  default or explain the precise code-level error.
+- **nouveauBSD action:** minimize network-facing services, isolate parsers
+  from privileged helpers, and fuzz malformed request sequences; verify that
+  fixes reach every supported release branch.
+
+### Reference-count tracing race (2026)
+
+- **Misstep and fix:** the original [source-changes message](https://www.mail-archive.com/source-changes@openbsd.org/msg161394.html)
+  describes two CPUs decrementing a reference count while tracing reads an
+  index from an object that another CPU could free. It reports observed
+  crashes during experimental testing and moves the index read before the
+  decrement with a memory barrier. The matching
+  [commit d92f77d](https://github.com/openbsd/src/commit/d92f77debe97435afd2c2424fd483ba484071ec9)
+  corroborates the message. No exploitability claim is made.
+- **nouveauBSD action:** include instrumentation and logging paths in lifetime
+  reviews; stress simultaneous reference releases with tracing enabled.
+  Apply the same review to authorization-budget audit hooks.
+
+### MPLS error-path stack disclosure (2026)
+
+- **Misstep and fix:** the researcher's original
+  [oss-security mailing-list report](https://www.openwall.com/lists/oss-security/2026/06/19/3)
+  describes an out-of-bounds read in an MPLS error path. This is a
+  cross-project security list, not an OpenBSD project list.
+  [OpenBSD commit 6a23123](https://github.com/openbsd/src/commit/6a23123ec05f1eb29cfcaae0f3a468b2e1983cfd)
+  drops the malformed no-bottom-of-stack case. The indexed excerpt is not a
+  substitute for reviewing the complete thread and affected configurations.
+- **nouveauBSD action:** fuzz both error and success paths at maximum protocol
+  nesting and missing-terminator boundaries; test that no kernel bytes are
+  copied into network replies.
+
 ## Research follow-up and responsible access
 
 - Obtain complete threads and follow-ups, verify the USB and vmd outcomes,
   and check release/branch backports against upstream evidence.
+- The full history has **not** been searched: direct archive and robots access
+  were blocked; search-index queries are incomplete and provide excerpts only.
+  No monthly archive or year is certified fully reviewed. Research to date
+  includes selected indexed messages from 2004, 2022, 2023, 2025 and 2026.
+- Several searches previously rate-limited were retried sequentially via the
+  search index; the semaphore commit still lacks a located original list
+  message and is excluded from this mailing-list findings document until one
+  can be verified.
 - Continue with `bugs@`, `tech@`, `announce@`, and source-changes by targeted
   queries, not blanket crawling. Archive and commit material are distinct
   evidence; retain exact links and mark uncertain conclusions.
+- For each new archival finding, cite the original individual message, not
+  merely an archive index, search result, or secondary summary. Link a
+  corresponding upstream fix when verified; otherwise label its status
+  unknown. Never fabricate a message link.
 - When directly accessing an archive, make sequential, low-frequency requests;
   check applicable robots and published terms, respect `Retry-After` and
   explicit rate limits, and back off or stop on errors. Cache citations and

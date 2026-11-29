@@ -7,4 +7,4 @@
 **Tests:** syzkaller, witness lock checker, ioctl fuzz, KASAN-like debug builds in CI.
 **Open:** feasibility of CFI (kCFI) and shadow stacks across arches.
 
-**Upstream cases:** [SysV shared-memory count and semaphore lifetime fixes](../research/openbsd-mailing-list-lessons.md) motivate checked internal counts, ABI conversion tests, and concurrent removal tests across every blocking point.
+**Upstream cases:** [SysV shared-memory counting and reference-count tracing](../research/openbsd-mailing-list-lessons.md) motivate checked internal counts, ABI conversion tests, and concurrent lifetime tests including instrumentation.
