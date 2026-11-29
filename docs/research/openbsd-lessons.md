@@ -1,7 +1,7 @@
 # OpenBSD lessons (sampled)
 
 Method: GitHub commit search on `openbsd/src` by security keyword (retrieved 2026-11-29). Short hashes are from that mirror.
-Limitations: the GitHub mirror has **no PRs/issues** (issues disabled), so OpenBSD discussion lives on the mailing lists (tech@, bugs@, misc@, source-changes@; archives at marc.info / mail-archive). Direct mailing-list and errata-page access was not available from this sandbox (DNS blocked for openbsd.org); those passes remain TODO (see below). Keyword search is a sample, not exhaustive.
+Limitations: the GitHub mirror has **no PRs/issues** (issues disabled), so OpenBSD discussion lives on the mailing lists (tech@, bugs@, misc@, source-changes@; archives at marc.info / mail-archive). Direct mailing-list and errata-page access failed in this environment. A small follow-up using indexed archive excerpts and verified upstream commits is in [openbsd-mailing-list-lessons.md](openbsd-mailing-list-lessons.md); full threads and broader research remain outstanding. Keyword search is a sample, not exhaustive.
 
 ## Bug class -> historical fix -> what we adopt
 
@@ -25,5 +25,5 @@ Limitations: the GitHub mirror has **no PRs/issues** (issues disabled), so OpenB
 
 ## TODO passes (need network access to non-GitHub hosts)
 1. Errata pages (openbsd.org/errata*.html): classify every errata by class.
-2. Mailing list threads: tech@ (pledge/unveil design, KARL, W^X debates), bugs@, misc@ security discussions, openssh-unix-dev.
+2. Expand the sampled mailing-list pass: tech@ (pledge/unveil design, KARL, W^X debates), bugs@, misc@ security discussions, openssh-unix-dev; verify full threads and fixes.
 3. `git log --grep` on a full clone for: "security", "CVE", "reachable", "privsep", "pledge".

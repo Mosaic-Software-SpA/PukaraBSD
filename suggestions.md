@@ -16,8 +16,9 @@ Each is a concrete step we can take; ties go to the most secure option.
 - **S12 Approval-fatigue controls.** No "always allow"; rate limit on elevation prompts; cool-down after N denials.
 - **S13 Red-team harness.** Maintain a corpus of adversarial agent scripts; run in CI against each release.
 - **S14 Regression-test-per-bug rule.** No security fix merges without a test in regress/.
-- **S15 Finish research passes** (needs access to openbsd.org, marc.info, gnats.netbsd.org): errata classification, tech@/bugs@ thread mining, NetBSD GNATS security PRs.
+- **S15 Continue research passes**: classify errata, verify complete tech@/bugs@ threads and fixes, and investigate NetBSD GNATS security PRs. See the [mailing-list sample](docs/research/openbsd-mailing-list-lessons.md); use conservative, sequential archive access and honor server limits.
 - **S16 Sign-at-shutdown vs reproducible-pool KARL** decision (plan 14); prefer the one that never leaves a signing key online.
 - **S17 Counted approvals.** Prototype the broker and pledged workers in plan 26: bind each approval to one typed operation, exact targets, a human-approved maximum and expiry; atomically consume a shared durable budget before dispatch. Deny unsupported operations rather than running arbitrary privileged commands.
 - **S18 Sandbox launch audit.** Test `execpromises`, locked unveil, open descriptors, descriptor passing and fork/exec transitions. Never assume a parent pledge remains active across exec without configured `execpromises`.
 - **S19 Manual-driven network/resource tests.** Verify pf rules for all protocols and pre-opened sockets, and test enforced hard resource limits instead of assuming RSS limits work.
+- **S20 Lifetime and bounds regression corpus.** Test exact allocation boundaries, hostile device lengths, shared-memory counter wrap, object removal across blocking calls and authorization-budget races; use the [upstream cases](docs/research/openbsd-mailing-list-lessons.md) as evidence, not as claims of local coverage.

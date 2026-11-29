@@ -6,3 +6,5 @@
 **Compat:** hardware via drivers plan only; no weakening for old CPUs (ports lacking NX/SMAP tiered).
 **Tests:** syzkaller, witness lock checker, ioctl fuzz, KASAN-like debug builds in CI.
 **Open:** feasibility of CFI (kCFI) and shadow stacks across arches.
+
+**Upstream cases:** [SysV shared-memory count and semaphore lifetime fixes](../research/openbsd-mailing-list-lessons.md) motivate checked internal counts, ABI conversion tests, and concurrent removal tests across every blocking point.
