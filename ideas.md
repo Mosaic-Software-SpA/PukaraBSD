@@ -3,8 +3,8 @@
 - **I1 Capability-based successor to pledge/unveil**: unforgeable handles passed explicitly, so ambient authority disappears (helps against agents).
 - **I2 Memory-safe rewrites** of high-risk components (parsers, daemons, FS drivers) in Rust/safe subsets, running as isolated services.
 - **I3 Microkernel-style driver isolation**: run all non-essential drivers in userspace processes behind IOMMU (generalize rump).
-- **I4 Hardware-attested input**: signed keyboards/security keys proving human origin of keystrokes; assistive devices get attested path.
-- **I5 Intent-bound approvals**: elevation tokens bound to an exact command hash + arguments + one-time use.
+- **I4 Hardware-attested input**: investigate authenticated devices for reducing input spoofing, while acknowledging they cannot prove human intent or prevent coercion.
+- **I5 Intent-bound approvals**: independently reviewed displays for typed operations and targets; investigate cryptographic binding to the broker's counted authorization, without assuming the token itself displays or understands the request.
 - **I6 Behavioral anomaly detector in kernel**: flags agent-like patterns (superhuman input rates, scripted GUI traversal).
 - **I7 Per-process encrypted memory / ARM MTE / CHERI** adoption for hardware that supports it.
 - **I8 Verified boot to userland**: dm-verity-like signed read-only root, writable state on separate encrypted volume.

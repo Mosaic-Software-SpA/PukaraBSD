@@ -12,12 +12,12 @@
 - Default deny; least authority; minimal attack surface (fewer services, fewer setuid binaries, fewer drivers on by default).
 - Assume bugs exist: mitigate bug *classes* (W^X, retguard, SMEP/SMAP, guard pages, zero-on-free, privsep, pledge/unveil).
 - Security beats features, performance, and compatibility when they conflict. Compatibility is achieved by tiers/opt-in, never by weakening defaults.
-- Everything privileged needs proof of human presence that software acting as the user cannot forge.
+- Privileged operations require an independent trusted approval path; hardware input and FIDO2 touch alone cannot prove human intent or resist a deceived human.
 - Auditable, reproducible, signed.
 
 ## AI agent specifics
-Because an agent equals "the user" to a naive OS, the OS must separate *user identity* from *human presence*. See docs/plans/26-ai-agent-safeguards.md.
-Residual risk (accepted, documented): an agent inside a permitted session can do whatever that session is allowed; we minimize session authority and gate escalation out-of-band.
+Because an agent equals "the user" to a naive OS, the OS must separate user identity from scoped, independently approved authority. See docs/plans/26-ai-agent-safeguards.md.
+Residual risk: an agent inside a permitted session can do whatever that session is allowed, and can deceive a human. Agent labels cannot reliably identify all AI activity: shared-authority sessions must be restricted by default, not exempted merely because a process is unlabelled. Counted approvals cover only operations fully mediated by the trusted broker; they cannot limit side effects of arbitrary unrestricted commands.
 
 ## Out of scope (for now)
 Nation-state hardware implants, side channels beyond published mitigations (tracked in ideas.md).
