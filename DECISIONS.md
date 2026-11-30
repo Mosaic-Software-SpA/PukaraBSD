@@ -4,7 +4,7 @@ Rule: when two or more options are viable, choose the most secure. Record ration
 
 | ID | Decision | Rejected (less secure) | Rationale |
 |----|----------|------------------------|-----------|
-| D1 | Base = OpenBSD, hardware/driver breadth ported from NetBSD | NetBSD base | OpenBSD's mitigations and audit culture are deeper by default |
+| D1 | Base = OpenBSD. Tier-1 hardware uses OpenBSD's own drivers; NetBSD is a reference and a source of selected ported pieces (revised 2026-11-30, [decisions A and D](docs/plans/README.md)) | NetBSD base; merged tree; NetBSD driver ports in tier 1 | OpenBSD's mitigations and audit culture are deeper by default |
 | D2 | Permissive licenses only in base | GPL/CDDL components | Auditability, avoids un-reviewable imports |
 | D3 | Drivers are tiered; unsafe-DMA / unsigned-firmware drivers off by default | Enable everything | Compatibility via opt-in, not default exposure |
 | D4 | Independent trusted approval bound to the operation, target and count | Password-only / scriptable prompts | Hardware input or FIDO2 touch alone does not establish human intent |

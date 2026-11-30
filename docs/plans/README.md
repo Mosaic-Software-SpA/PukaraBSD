@@ -1,4 +1,37 @@
 # Component plans
+Before building, read the [pre-build audit](pre-build-audit.md): open findings with options.
 Each plan: scope, upstream, historical lessons, decisions (most secure option), compat, tests, open questions.
 
 01 threat-model · 02 kernel-core · 03 syscall-interface · 04 process-credentials-sandboxing · 05 libc-allocator · 06 compiler-toolchain · 07 filesystems · 08 storage-crypto · 09 networking-stack · 10 packet-filter · 11 wireless-bluetooth · 12 crypto-libs · 13 ssh-remote-access · 14 boot-chain · 15 packages-updates · 16 hardware-driver-framework · 17 arch-ports · 18 virtualization · 19 userland-base · 20 authentication · 21 logging-audit-integrity · 22 fuzzing-testing · 23 build-release · 24 vulnerability-response · 25 documentation · **26 ai-agent-safeguards** · licensing
+
+## Project-level decisions (2026-11-30)
+Evidence: [scope survey](../research/scope-survey.md). These override older wording in individual plans.
+
+| | Decision | Consequence |
+|---|---|---|
+| A | **Fork OpenBSD.** NetBSD is a source of selected pieces (rump, veriexec, kernel sanitizers), each ported deliberately; it is not a second base. | One upstream to track. Anything a plan takes from NetBSD is porting work with no upstream maintainer for the result. |
+| B | **Follow OpenBSD releases, plus security errata as they appear.** | Two merge points a year. Some upstream fixes never become errata, so plan 24 keeps a memory-safety watch on the development branch. |
+| C | **Minimal audited base; the rest as packages.** Base keeps the kernel, libc, crypto libraries, ssh, pf and core tools. | The fuzz and review gates (plan 22) apply to base. The exact base/package list is still to be drawn up (plan 19). |
+| D | **Tier-1 hardware uses OpenBSD's own drivers, on a short supported list.** No NetBSD driver ports for tier 1. | Less hardware. Ported drivers can only be tier 2 (plan 16). |
+| E | **New mechanisms start in userland.** The counted broker is built on existing pledge/unveil; kernel enforcement is added only where a bypass is demonstrated. | No userland-wide sweep up front (plan 26). |
+| F | **Inherit upstream errata; run our own process for code we changed or added.** Our own automated bug-finding is added once base is stable. | Response load follows our divergence (plan 24). |
+| G | **Graphics and desktop are phase 2**, out of tier 1 (plan 16). | Tier 1 is text console and serial. |
+| H | **Foreign filesystems go through fuse(4)** with a sandboxed server each; in-kernel msdos only for our own EFI system partition. | Servers must be written or packaged; FAT and ISO 9660 first (plan 07). |
+| I | **Kernel fuzzing: syzkaller on our kernel, plus userspace harnesses for tier-1 driver parsers.** Emulated hostile devices later, USB first. rump is not ported. | Plans 16, 22. |
+| J | **Port KASAN, amd64 first, debug kernels only.** | Touches pmap and allocators; re-validated each merge (plan 22). |
+| K | ~~No kernel integrity code in tier 1~~ Superseded; see K (revised) below. | |
+| L | **Conservative base cut now, deeper later.** Perl, smtpd, httpd, relayd and vmd stay for now. | List in plan 19. |
+| M | **Moved software stays in the tree and ships as optional install sets.** | Clean merges; gates cover the base set only (plan 19). |
+| N | **We own release engineering.** First milestone: reproducible rebuild of an unmodified OpenBSD release under our keys. Binary and image distribution is decided at go-live. | Plan 23. |
+| O | **`unwind` stays off by default** and ships in the optional sets. Agent cells get no DNS. | Plans 19, 26. |
+| P | **Workspace snapshots use a content-addressed chunk store** kept by a snapshot daemon outside every cell. | Deduplicated and incremental without a new filesystem (plan 07). |
+| Q | **Approval path:** signed standing policy plus a separate approval session by default; a reserved console screen and a separate display device are optional, chosen at setup and changeable later. | Plan 26. |
+| R | **Default cell policy** is the most secure setting that still lets a coding agent work; it fails closed. | Plan 26. |
+| S | **Cells use a minimal kernel label built from OpenBSD's own parts, with no root inside.** FreeBSD jails are not ported. | First planned kernel change; the exception to E (plan 26). |
+| T | **Resource caps are enforced in the kernel on the cell tree.** | Human caps all agents; agents cap sub-agents within their share (plan 04). |
+| U | **Signed relinking:** verify inputs, sign outputs with a TPM key locked after early boot; a release-signed pool where there is no TPM. | Needs a real TPM driver and bootloader verification (plan 14). |
+| K (revised) | **Load-time verification in the kernel is in tier 1.** | Reverses the earlier K; follows from U (plan 21). |
+| V | **A VM wraps the cell on amd64 bare metal;** elsewhere the cell is the boundary and the level is reported. Policy may require the VM level and then fails closed. | Plan 26. |
+| W | **C for kernel changes, Rust for new security-critical userland.** | Rust toolchain becomes a build dependency of base (plan 06). |
+
+Decision E now reads: new mechanisms start in userland, except the cell label and its accounting (S, T) and load-time verification (K), which are kernel work by decision.

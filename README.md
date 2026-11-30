@@ -1,11 +1,11 @@
 # nouveauBSD
 
 A security-first BSD. **Foundation:** OpenBSD (security model, hardening culture, minimal base).
-**Hardware breadth:** NetBSD (autoconf, bus_space/bus_dma, rump, 50+ architectures).
-**Rule:** when options conflict, choose the most secure one, and log it in [DECISIONS.md](DECISIONS.md).
+**NetBSD's role:** reference and a source of selected pieces ported deliberately, not a second base (see [project-level decisions](docs/plans/README.md)).
+**Rule:** when options conflict, choose the most secure one, and log it. Founding decisions are in [DECISIONS.md](DECISIONS.md); project-level decisions A onward are in the [plans index](docs/plans/README.md).
 **Extra assumption:** AI agents may be malicious and can operate the machine like an end user ([plan](docs/plans/26-ai-agent-safeguards.md)).
 
-Status: planning only. No upstream source imported yet.
+Status: planning only. No upstream source imported yet; `openbsd-src/` and `netbsd-src/` are untracked local reference clones.
 
 ## Map
 - [THREAT_MODEL.md](THREAT_MODEL.md), [SECURITY.md](SECURITY.md), [DECISIONS.md](DECISIONS.md)
