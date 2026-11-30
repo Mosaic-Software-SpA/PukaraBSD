@@ -295,8 +295,94 @@ fi
 
 # ---- 2. Find the installation on the repository -------------------------
 
+# The host answers 404 when it accepts the signature but the App has no
+# installation that covers the repository. The same credential may ask
+# which App this is and where it is installed, so say what is wrong and
+# how to mend it. Text taken from the replies is cut down to plain
+# characters before it is shown, because it ends up on a terminal.
+explain_missing_installation() {
+	local got_app got_list
+	got_app=$(api_call "$work/app.json" "$work/auth-app" "$api/app") || got_app=failed
+	got_list=$(api_call "$work/installations.json" "$work/auth-app" \
+		"$api/app/installations?per_page=100") || got_list=failed
+	if [ "$got_app" = 200 ] && [ "$got_list" = 200 ] &&
+		python3 -I - "$work/app.json" "$work/installations.json" "$repo" >&2 <<'EOF'
+import json, re, sys
+
+def plain(value):
+    return re.sub(r"[^A-Za-z0-9._/:-]", "?", str(value))[:200]
+
+def login(doc, key):
+    part = doc.get(key)
+    return str(part.get("login", "")) if isinstance(part, dict) else ""
+
+app = json.load(open(sys.argv[1]))
+installs = json.load(open(sys.argv[2]))
+owner, name = sys.argv[3].split("/")
+if not isinstance(app, dict) or not isinstance(installs, list):
+    sys.exit(1)
+installs = [i for i in installs if isinstance(i, dict)]
+slug, app_owner = plain(app.get("slug", "")), login(app, "owner")
+if not slug or not app_owner:
+    sys.exit(1)
+
+print("The host knows the App %s, owned by %s, but the App has no installation"
+      % (slug, plain(app_owner)))
+print("that covers %s/%s." % (owner, name))
+
+here = [i for i in installs if login(i, "account").lower() == owner.lower()]
+for inst in here:
+    url = str(inst.get("html_url", ""))
+    where = url if re.fullmatch(r"https://github\.com/[A-Za-z0-9._/-]+", url) else "the App's settings"
+    if inst.get("suspended_at"):
+        print("Its installation on %s is suspended. Lift the suspension at:" % owner)
+    elif inst.get("repository_selection") == "selected":
+        print("It is installed on %s, but %s is not among the repositories selected." % (owner, name))
+        print("Add the repository at:")
+    else:
+        print("It is installed on every repository of %s, yet the host finds none" % owner)
+        print("named %s. Check the --repo value, then look at:" % name)
+    print("  " + where)
+if not here:
+    others = sorted({plain(login(i, "account")) for i in installs})
+    if others:
+        print("It is installed on %s, not on %s." % (", ".join(others), owner))
+    else:
+        print("It is not installed anywhere yet. Creating an App does not install it.")
+    if app_owner.lower() != owner.lower():
+        print("The App belongs to %s, not to %s. An App set to \"Only on this account\""
+              % (plain(app_owner), owner))
+        print("can be installed only on the account that owns it. Move it to %s" % owner)
+        print("(the App's settings, Advanced, Transfer ownership), or delete it and")
+        print("create it again from the settings of %s. Then install it:" % owner)
+    else:
+        print("Install it:")
+    print("  https://github.com/apps/%s/installations/new" % slug)
+    print("choose %s, then \"Only select repositories\" and %s." % (owner, name))
+
+# What the App may do at most; a token can never be given more than this.
+perms = app.get("permissions")
+if isinstance(perms, dict):
+    asked = {"contents": "write", "pull_requests": "write"}
+    has = {k: v for k, v in perms.items() if k != "metadata"}
+    if has != asked:
+        shown = ", ".join("%s=%s" % (plain(k), plain(v)) for k, v in sorted(has.items()))
+        print("Note: the App's permissions are: %s." % (shown or "none"))
+        print("Decision AV calls for contents=write and pull_requests=write, nothing else.")
+EOF
+	then
+		return 0
+	fi
+	say "Check that the App is installed on ${repo%%/*} and that ${repo#*/} is among"
+	say "the repositories selected for it."
+}
+
 status=$(api_call "$work/installation.json" "$work/auth-app" \
 	"$api/repos/$repo/installation") || die "could not reach $api"
+if [ "$status" = 404 ]; then
+	explain_missing_installation
+	die "the App is not installed on $repo (HTTP 404); no token was asked for"
+fi
 if [ "$status" != 200 ]; then
 	cat "$work/installation.json" >&2 || true
 	die "looking up the installation on $repo failed (HTTP $status)"

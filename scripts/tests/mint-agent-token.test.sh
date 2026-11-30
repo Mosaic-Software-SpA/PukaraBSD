@@ -23,6 +23,9 @@
 # The script's other way of using the key, a file encrypted to an OpenPGP
 # key, is tested with a software OpenPGP key in a throwaway GnuPG home.
 #
+# The mock also plays a host that accepts the signature but has no
+# installation of the App on the repository, in several forms.
+#
 # Not covered: a real hardware token (PIN prompt, touch), the real host,
 # and the real sbx.
 #
@@ -116,6 +119,26 @@ TOKEN = "ghs_" + "x" * 516          # the long stateless form, 520 characters
 def b64d(s):
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
+# Modes in which the App has no installation covering Org/Repo: what the
+# host then says about the App and about where it is installed.
+def app_doc(owner="Org", perms=None):
+    return {"slug": "test-agent", "owner": {"login": owner},
+            "permissions": perms or {"contents": "write", "pull_requests": "write", "metadata": "read"}}
+def inst(account, selection="selected", suspended=None):
+    return {"account": {"login": account}, "repository_selection": selection, "suspended_at": suspended,
+            "html_url": "https://github.com/organizations/%s/settings/installations/7" % account}
+MISSING = {
+    "not-installed":    (app_doc(), []),
+    "other-repository": (app_doc(), [inst("org")]),      # the name differs in case only
+    "suspended":        (app_doc(), [inst("Org", suspended="2026-01-01T00:00:00Z")]),
+    "wrong-owner":      (app_doc("someone"), [inst("someone", "all")]),
+    "few-permissions":  (app_doc(perms={"contents": "write", "administration": "write", "metadata": "read"}), []),
+    "hostile-reply":    ({"slug": "evil\x1b[31m", "owner": {"login": "Org\x1b]0;x\x07"},
+                          "permissions": {"x\x1b[2J": "y\x1b[0m"}},
+                         [{"account": {"login": "Org"}, "html_url": "https://github.com/\x1b[5m"}]),
+    "no-details":       None,
+}
+
 def jwt_ok(auth):
     try:
         h, c, s = auth.removeprefix("Bearer ").split(".")
@@ -154,7 +177,14 @@ class Handler(BaseHTTPRequestHandler):
         if not jwt_ok(auth):
             return self.reply(401, {"message": "bad credentials"})
         if self.path == "/repos/Org/Repo/installation" and self.command == "GET":
+            if mode in MISSING:
+                return self.reply(404, {"message": "Not Found"})
             return self.reply(200, {"id": 4242})
+        if mode in MISSING and self.command == "GET" and MISSING[mode] is not None:
+            if self.path == "/app":
+                return self.reply(200, MISSING[mode][0])
+            if self.path == "/app/installations?per_page=100":
+                return self.reply(200, MISSING[mode][1])
         if self.path == "/app/installations/4242/access_tokens" and self.command == "POST":
             want = {"repositories": ["Repo"],
                     "permissions": {"contents": "write", "pull_requests": "write"}}
@@ -303,6 +333,33 @@ run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.pem"
 check "a key file in the clear is refused"          sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'is not encrypted' '$T/err'"
 run --client-id Iv23test --sandbox testbox --encrypted-key "$T/no-such-file"
 check "a missing key file is refused"               sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'cannot read' '$T/err'"
+check "failures leave no working files behind"      sh -c "[ -z \"\$(ls -A '$T/tmp')\" ]"
+
+# --- the host accepts the signature, but the App is not on the repository
+missing() { # missing MODE: run in that mode; nothing may be asked for or handed over
+	echo "$1" > "$T/mode"
+	run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+	[ "$rc" -ne 0 ] && [ ! -s "$T/sbx.log" ] && ! grep -q access_tokens "$T/requests.log" &&
+		grep -q 'not installed on Org/Repo' "$T/err"
+}
+shows() { grep -qF -- "$1" "$T/err"; }
+no_escape() { ! grep -q $'\033' "$T/err"; }
+check "App not installed: no token is asked for"    missing not-installed
+check "and it says so"                              shows 'not installed anywhere yet'
+check "and gives the link to install it"            shows 'https://github.com/apps/test-agent/installations/new'
+check "and the raw reply is not what is shown"      sh -c "! grep -q '\"message\"' '$T/err'"
+check "installed without this repository: refused"  missing other-repository
+check "and it says so, with the page to mend it"    sh -c "grep -q 'Repo is not among' '$T/err' && grep -qF 'https://github.com/organizations/org/settings/installations/7' '$T/err'"
+check "a suspended installation: refused"           missing suspended
+check "and it says so"                              shows 'is suspended'
+check "App owned by another account: refused"       missing wrong-owner
+check "and it says whose it is and what to do"      sh -c "grep -q 'belongs to someone, not to Org' '$T/err' && grep -q 'Transfer ownership' '$T/err'"
+check "an App with other permissions: refused"      missing few-permissions
+check "and the difference is noted"                 shows 'administration=write, contents=write'
+check "a hostile reply: refused"                    missing hostile-reply
+check "and its control characters are not shown"    no_escape
+check "the host says no more: still refused"        missing no-details
+check "and a plain hint is given"                   shows 'Check that the App is installed on Org'
 check "failures leave no working files behind"      sh -c "[ -z \"\$(ls -A '$T/tmp')\" ]"
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
