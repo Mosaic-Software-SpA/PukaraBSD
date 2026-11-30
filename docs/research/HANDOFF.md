@@ -59,6 +59,14 @@ or stop on errors. No month or year has been exhaustively reviewed.
 - [Jails exploration](jails-exploration.md): what FreeBSD jails enforce, what a
   port would cost, their advisory history, and four options for cell isolation.
 
+- **Code index (2026-11-30):** `openbsd-src/` at `5da2b32c6c` is indexed in the
+  local tessera code atlas under the name `openbsd-src` (41,433 files, 445,782
+  symbols). It is outside this repository's scope, so queries need `--all`, for
+  example `tessera code search pledge_recvfd --repo openbsd-src --all`. The
+  index points at code; confirm against the file before citing. `netbsd-src/`
+  is deliberately not indexed: it is reference-only (decision A) and would not
+  fit the index database beside OpenBSD. Search it with `grep` and `git log`.
+
 ## Bulk archive sources (surveyed 2026-11-30, none reachable from the sandbox yet)
 
 | Source | Bulk access | Header quality | Notes |
