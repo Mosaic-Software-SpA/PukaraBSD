@@ -40,7 +40,38 @@ Red-team harness in CI: scripted adversaries attempting persistence, escalation,
 02 kernel (input tagging, labels), 03 pledge (label-aware), 10 pf, 13 ssh-agent, 16 devices, 19 GUI, 20 auth, 21 audit.
 
 ## Open questions
-Which typed operations can be fully mediated initially; durable atomic storage and crash recovery for the broker's counters; accessible input for approvals; executable and dependency identity binding; safe interruption of running operations; the policy language for the signed standing policy.
+Six questions about the broker, each with options, recommended first (2026-11-30). None is decided.
+
+**Which operations the broker mediates first.**
+1. **Only operations whose whole effect is named by typed arguments:** creating and destroying a cell; changing a cell's resource caps within the machine's; adding or removing a destination in a cell's egress allow-list; installing or removing a tool from the signed package sets; exporting a reviewed bundle (decision AQ); taking and restoring a workspace snapshot. Everything else is refused. For: every effect is counted, as "Counted authorization" step 5 requires; each operation gets a small worker of its own. Against: an agent cannot ask for anything off the list, so some work stops until an operation is added.
+2. **The same list plus "run this program as root", limited to listed programs.** For: covers the unexpected. Against: the launch can be counted but not what the program then does, which step 5 already rules out.
+3. **Egress changes and exports only.** For: the two an agent meets first; the least code. Against: cells and tools are managed by hand, as root, meanwhile.
+
+**Storing the counters so that a crash cannot give an attempt back.**
+1. **An append-only, hash-chained journal, written and flushed to disk before each dispatch, with its head bound to a TPM counter once the TPM driver exists.** After a crash, whatever was reserved counts as used, and approvals outstanding at a reboot are void. For: fails closed; the same structure as the audit log (plan 21); nothing new to depend on. Against: an attempt lost to a crash needs a new approval; until the TPM counter is there, restoring an old disk image replays an old journal.
+2. **Wait for the TPM counter before any approval may outlive a broker restart.** For: no window in which an old journal can be replayed. Against: needs a driver that does not exist yet (plan 14) and excludes machines without a TPM.
+3. **Counters in memory only; every approval dies with the broker.** For: simplest; nothing to recover. Against: a broker restart voids everything, and only the audit log remains to check afterwards.
+4. **An embedded database.** For: transactions ready-made. Against: a large dependency in the trusted base for a handful of counters.
+
+**Approvals by people who cannot use the default means.**
+1. **One mechanism, made usable.** The approval session is plain text, line by line, with no colour, cursor movement or time limit that a screen reader or braille display on the person's own machine cannot follow; any FIDO2 authenticator that checks a PIN or a biometric and the person's presence is accepted, whatever its shape. Where a person cannot operate any authenticator, another enrolled person approves with their own key. For: no second, weaker path for an attacker to aim at. Against: that person depends on someone else, who then holds authority and must be trusted with it.
+2. **A second mechanism, such as a one-time code.** For: reaches more people directly. Against: a code is not bound to the request shown and can be relayed, so the weaker path becomes the target.
+3. **No provision.** For: nothing to build. Against: shuts people out.
+
+**Tying an approval to the program that carries it out.**
+1. **By content.** The approval names the worker by the hash that load-time verification checks (plan 21), and the broker starts workers itself from system paths. The requester is identified by its cell label, from the kernel, never by a name or path it supplies. Until load-time verification exists, the path on a filesystem that cells cannot write stands in. For: a replaced or altered worker fails; nothing the agent says is trusted. Against: an update changes the hashes and voids standing approvals; the stand-in trusts that nothing else can change the file.
+2. **By path only, with immutable flags.** For: works today. Against: trusts the path for good.
+3. **By release: the approval names the release and the operation.** For: simple. Against: does not notice a file altered within a release.
+
+**Stopping an operation that is already running.**
+1. **Workers are short transactions with one commit point.** A stop before that point undoes everything; a stop after it lets the worker finish; long work is split into steps, each counted. Revoking always stops further attempts. For: never leaves a half-applied change; this is what "interrupt running work only where safely supported" asks. Against: every worker must be written this way; a stop is not instant.
+2. **Kill the worker at once and repair at the next start.** For: immediate. Against: half-applied changes to the system, repaired by code that runs after the damage.
+3. **No interruption; revoking stops future attempts only.** For: simplest. Against: a mistake in progress cannot be stopped.
+
+**The language of the signed standing policy.**
+1. **A small declarative format of our own:** a list of allow rules over the typed operations and their arguments, deny by default, with no variables, loops, includes, or matching beyond exact values and listed sets. One parser, fuzzed; the format is covered by the approval-protocol model (decision AO). For: the least to read, parse and model; a rule means one thing. Against: ours to design and keep; says less.
+2. **Cedar,** an existing authorization language with a formal model in Lean, proofs about it and a Rust implementation tested against that model (["How We Built Cedar: A Verification-Guided Approach", 2024](https://arxiv.org/abs/2407.01688), search excerpts only). For: the meaning is already specified and checked by others; Rust, as decision W wants. Against: a large outside dependency in the trusted base; says far more than a policy over a dozen operations needs; its licence was not checked.
+3. **A general data format with our own meaning on top.** For: parsers exist. Against: the meaning lives in code, not in the format, and general parsers disagree at the edges.
 
 ## Findings behind decisions Q to V (2026-11-30)
 - **`unveil` does not survive exec** (`sys/kern/kern_exec.c`, `unveil_destroy`), so a launcher cannot file-confine an unmodified agent tool; a pledge ceiling set through `execpromises` does persist. Resolved by the cell label (S).
@@ -89,4 +120,10 @@ An agent's work leaves a cell only as a reviewed export through the broker.
 - **Working alongside an agent:** the human may attach to a cell's terminal. Output from the cell is filtered the same way, and the human's own credentials are never typed there.
 - For a VM cell this is the only way out of the disk image (decision AE).
 Rejected: a read-only mount of the workspace in the human's session, because the human's own tools would parse hostile files; and pushing straight to a git host for review there, which depends on an outside service and on its automation not running agent-written code. The second may return later as a policy preset.
-New code this needs: the export tool, the bundle checker and the diff viewer, all in the trusted base. Open: how large changes are reviewed when a diff is too long to read.
+New code this needs: the export tool, the bundle checker and the diff viewer, all in the trusted base.
+
+**How large changes are reviewed (open; options, recommended first).**
+1. **A size limit, and generated content checked by making it again.** An export above a set number of changed lines is refused and must come as a series of smaller ones, reviewed in order. Files that a tool generates (lock files, vendored dependencies, built output) are not read: the export names the command, a clean cell with no agent in it runs that command, and the result must match byte for byte. Binary files are refused unless they are generated in that way. For: a person still reads every line a person can judge, and generated content is verified, not skimmed. Against: slower; the regeneration step is new code for each kind of generated file; an agent may split a change badly.
+2. **A size limit only.** For: simple. Against: generated files exceed any limit, so they are either waved through or block the export.
+3. **Review of a summary written by another model.** For: fast. Against: the person approves text about the change, not the change, and that text is written by a model reading content the first agent controls.
+4. **No review at export; review happens where the change is merged.** For: ordinary code review. Against: the export then carries unread data out of the cell, which is a way to send secrets out; rejected above as the default for related reasons.

@@ -9,3 +9,5 @@
   1. Take legal advice before the first release on what the notice may claim for agent-written work. Until then keep provenance exact: every agent-written commit says so, as now, and nothing agent-written is offered upstream. For: decided by someone qualified; nothing irreversible meanwhile. Against: cost; an open question until then.
   2. Require that the trusted computing base be written by people, with agents reviewing and testing only. For: no doubt about authorship where it matters most, and that code could be offered upstream. Against: much slower.
   3. Leave it. For: no work. Against: the licence grant on agent-written parts may rest on a copyright that does not exist, and that code can never go upstream.
+
+  Note (decision AY, 2026-11-30): no money is spent for now, so the advice in option 1 cannot be bought yet. Its interim rule is what is followed meanwhile: provenance stays exact and nothing agent-written is offered upstream. The licence of one candidate agent tool is a second question for the same adviser (plan 15).

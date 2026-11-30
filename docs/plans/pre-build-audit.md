@@ -129,7 +129,7 @@ saves state before suspend; a search of the hibernate code found no encryption.
 1. **Tier 1 uses passphrase full-disk encryption as OpenBSD ships it, adds TPM
    sealing when the driver exists, and disables suspend and hibernate
    (recommended).** For: no half-built key handling; tier 1 is headless
-   servers. Against: no laptop sleep.
+   servers. Against: no suspend or hibernate.
 2. **Build all of it for tier 1.** For: the plan as written. Against: boot-time
    crypto and USB code in the bootloader, before the basics exist.
 
