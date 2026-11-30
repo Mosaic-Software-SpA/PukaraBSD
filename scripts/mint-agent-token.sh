@@ -25,6 +25,13 @@
 # granted no more than that, and hands the token to the sandbox proxy.
 #
 # The private key is never read: the token signs, after a PIN and a touch.
+#
+# More than one token may be plugged in. A PIN typed at the wrong one uses
+# up one of that token's tries, so the choice is never left to chance. The
+# App key's slot carries a certificate with a known name, and certificates
+# can be read without a PIN. Only the one token that has it is asked for a
+# PIN; every other token is read, never logged in to and never written to.
+#
 # What exists on this machine is a request credential that lives ten
 # minutes and an access token that lives one hour. Both are kept in a
 # private directory in memory-backed storage where the system has one, and
@@ -44,10 +51,12 @@
 #                                                       PUKARA_PKCS11_KEY_ID
 #   --module PATH       PKCS#11 module (default: OpenSC's)
 #                                                       PUKARA_PKCS11_MODULE
-#   --token-label TEXT  pick a token when several are present
+#   --cert-name NAME    name (CN) on the certificate that marks the App
+#                       key's token (default pukarabsd-agent)
 #   --print             write the token to standard output; do not call sbx
 #
-# Needs: pkcs11-tool (OpenSC), curl, python3, base64, and sbx unless --print.
+# Needs: pkcs11-tool (OpenSC), openssl, curl, python3, base64, and sbx
+# unless --print.
 #
 # Known weakness: `sbx secret set` takes the token as an argument, so for
 # that moment other processes of the same user can read it from the process
@@ -64,7 +73,7 @@ sandbox=${PUKARA_SANDBOX:-}
 repo=Mosaic-Software-SpA/PukaraBSD
 key_id=${PUKARA_PKCS11_KEY_ID:-02}
 module=${PUKARA_PKCS11_MODULE:-}
-token_label=
+cert_name=pukarabsd-agent
 print_only=0
 # Test hook only: the test suite points this at a mock on the loopback
 # address. Anything else that is not https is refused below.
@@ -78,9 +87,13 @@ while [ $# -gt 0 ]; do
 	--repo)        repo=${2:?}; shift 2 ;;
 	--key-id)      key_id=${2:?}; shift 2 ;;
 	--module)      module=${2:?}; shift 2 ;;
-	--token-label) token_label=${2:?}; shift 2 ;;
+	--cert-name)   cert_name=${2:?}; shift 2 ;;
 	--print)       print_only=1; shift ;;
-	-h|--help)     sed -n '18,54p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h|--help)
+		awk '/^set -euo pipefail/ { exit }
+		     /^# mint-agent-token.sh:/ { show = 1 }
+		     show { sub(/^# ?/, ""); print }' "$0"
+		exit 0 ;;
 	*)             die "unknown option: $1" ;;
 	esac
 done
@@ -90,6 +103,7 @@ done
 [[ $client_id =~ ^[A-Za-z0-9._]+$ ]] || die "--client-id is missing or malformed"
 [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be OWNER/NAME"
 [[ $key_id =~ ^([0-9A-Fa-f]{2})+$ ]] || die "--key-id must be hexadecimal"
+[[ $cert_name =~ ^[A-Za-z0-9._-]+$ ]] || die "--cert-name is malformed"
 if [ "$print_only" -eq 0 ]; then
 	[[ $sandbox =~ ^[A-Za-z0-9._-]+$ ]] || die "--sandbox is missing or malformed (or use --print)"
 fi
@@ -99,7 +113,7 @@ http://127.0.0.1:*) proto='=http' ;;
 *)                  die "refusing to send credentials to $api" ;;
 esac
 
-need="pkcs11-tool curl python3 base64"
+need="pkcs11-tool openssl curl python3 base64"
 [ "$print_only" -eq 1 ] || need="$need sbx"
 for tool in $need; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed"
@@ -139,6 +153,13 @@ print(doc)' "$@"
 
 # ---- 1. The request credential: a JWT signed by the hardware token -------
 
+# pkcs11-tool reads the PIN itself, with echo turned off; this script never
+# sees it. Its messages go to standard error so that --print leaves
+# standard output clean, which means both of these must be the terminal.
+if [ ! -t 0 ] || [ ! -t 2 ]; then
+	die "run this from a terminal: the token's PIN is asked for and read there"
+fi
+
 now=$(date +%s)
 header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
 # Issued a minute in the past to allow for clock drift; valid nine minutes
@@ -153,22 +174,45 @@ if command -v gpgconf >/dev/null 2>&1; then
 	gpgconf --kill scdaemon >/dev/null 2>&1 || true
 fi
 
-sign=(pkcs11-tool --sign --mechanism SHA256-RSA-PKCS --id "$key_id" --login
-	--input-file "$work/signing-input" --output-file "$work/signature")
-[ -z "$module" ] || sign+=(--module "$module")
-[ -z "$token_label" ] || sign+=(--token-label "$token_label")
+p11=(pkcs11-tool)
+[ -z "$module" ] || p11+=(--module "$module")
 
-# pkcs11-tool reads the PIN itself, with echo turned off; this script never
-# sees it. Its messages go to standard error so that --print leaves
-# standard output clean, which means both of these must be the terminal.
-if [ ! -t 0 ] || [ ! -t 2 ]; then
-	die "run this from a terminal: the token's PIN is asked for and read there"
+# Which token holds the App's key? Look at every token that is present,
+# without logging in to any of them, for a certificate with the expected
+# name on the expected key id.
+matches=()
+slots=$("${p11[@]}" --list-token-slots 2>/dev/null |
+	sed -n 's/^Slot [0-9]* (\(0x[0-9a-fA-F]*\)).*/\1/p') || true
+for candidate in $slots; do
+	cert=$work/cert-$candidate.der
+	"${p11[@]}" --slot "$candidate" --read-object --type cert --id "$key_id" \
+		--output-file "$cert" >/dev/null 2>&1 || continue
+	[ -s "$cert" ] || continue
+	subject=$(openssl x509 -inform DER -in "$cert" -noout -subject -nameopt RFC2253 2>/dev/null) || continue
+	if [ "$subject" = "subject=CN=$cert_name" ]; then
+		matches+=("$candidate")
+	fi
+done
+if [ "${#matches[@]}" -eq 0 ]; then
+	say "Hint: is the token plugged in, and is the smartcard service running"
+	say "(for example: sudo systemctl start pcscd.socket)?"
+	die "no token holds a certificate named $cert_name on key id $key_id; no PIN was asked for"
 fi
+if [ "${#matches[@]}" -gt 1 ]; then
+	die "${#matches[@]} tokens hold a certificate named $cert_name; leave one plugged in. No PIN was asked for"
+fi
+slot=${matches[0]}
+fingerprint=$(openssl x509 -inform DER -in "$work/cert-$slot.der" -noout -pubkey |
+	openssl pkey -pubin -outform DER | openssl sha256 -binary | base64)
+say "Using the token whose key has the fingerprint SHA256:$fingerprint"
+say "(the repository host shows the same value beside the App's key)."
+
+sign=("${p11[@]}" --slot "$slot" --sign --mechanism SHA256-RSA-PKCS --id "$key_id" --login
+	--input-file "$work/signing-input" --output-file "$work/signature")
+
 say "Signing the request with the hardware token."
 say "Enter the token's PIN when asked (it may be asked twice), then touch the token."
 if ! "${sign[@]}" >&2; then
-	say "Hint: is the token plugged in, and is the smartcard service running"
-	say "(for example: sudo systemctl start pcscd.socket)?"
 	die "the hardware token did not sign"
 fi
 [ -s "$work/signature" ] || die "the hardware token returned an empty signature"

@@ -48,12 +48,31 @@ mkdir "$T/tokens" "$T/bin" "$T/tmp"
 printf 'directories.tokendir = %s\nobjectstore.backend = file\nlog.level = ERROR\n' \
 	"$T/tokens" > "$T/softhsm2.conf"
 export SOFTHSM2_CONF=$T/softhsm2.conf
+# put_cert TOKEN ID NAME KEYFILE: a self-signed certificate named NAME on
+# key id ID. The script finds its token by this certificate.
+put_cert() {
+	openssl req -new -x509 -key "$4" -subj "/CN=$3" -days 30 -outform DER -out "$T/cert.der"
+	pkcs11-tool --module "$softhsm" --token-label "$1" --login --pin 1234 \
+		--write-object "$T/cert.der" --type cert --id "$2" >/dev/null
+}
 softhsm2-util --init-token --free --label test --so-pin 12345678 --pin 1234 >/dev/null
 for id in 02 03; do
 	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$T/key$id.pem" 2>/dev/null
 	softhsm2-util --import "$T/key$id.pem" --token test --label "key$id" --id "$id" --pin 1234 >/dev/null
+	put_cert test "$id" pukarabsd-agent "$T/key$id.pem"
 done
 openssl pkey -in "$T/key02.pem" -pubout -out "$T/app-pub.pem"
+app_fingerprint=$(openssl pkey -in "$T/key02.pem" -pubout -outform DER | openssl sha256 -binary | base64)
+
+# --- a second token, as when the maintainer's own card is plugged in too:
+# it holds somebody else's key on the same id. Both tokens also carry a
+# certificate named "shared" on id 04, to test the ambiguous case.
+softhsm2-util --init-token --free --label other --so-pin 12345678 --pin 1234 >/dev/null
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$T/other.pem" 2>/dev/null
+softhsm2-util --import "$T/other.pem" --token other --label other --id 02 --pin 1234 >/dev/null
+put_cert other 02 someone-else "$T/other.pem"
+put_cert other 04 shared "$T/other.pem"
+put_cert test 04 shared "$T/key02.pem"
 
 # --- fakes for sbx and gpgconf: record the arguments, do nothing else
 for name in sbx gpgconf; do
@@ -195,6 +214,17 @@ check "sbx receives the token for the named sandbox" grep -qx "secret set github
 check "the token is not printed"                    sh -c "! grep -q ghs_ '$T/out' '$T/err'"
 check "the 520-character form is handled"           grep -q 'Token of 520 characters' "$T/err"
 check "the card daemon is asked to let go"          grep -qx -- '--kill scdaemon' "$T/gpgconf.log"
+check "the chosen key's fingerprint is shown"       grep -qF "SHA256:$app_fingerprint" "$T/err"
+
+# Which token gets the PIN is decided by the certificate, never by order.
+run --client-id Iv23test --sandbox testbox --cert-name someone-else
+check "the token is chosen by certificate name"     sh -c "[ $rc -ne 0 ] && grep -q 'Logging in to \"other\"' '$T/err' && grep -q 'HTTP 401' '$T/err'"
+run --client-id Iv23test --sandbox testbox --cert-name nobody
+check "no matching token: refused"                  sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ]"
+check "and no token is asked for a PIN"             sh -c "! grep -q 'Logging in' '$T/err'"
+run --client-id Iv23test --sandbox testbox --key-id 04 --cert-name shared
+check "two matching tokens: refused"                sh -c "[ $rc -ne 0 ] && grep -q '2 tokens hold' '$T/err' && [ ! -s '$T/requests.log' ]"
+check "and no token is asked for a PIN"             sh -c "! grep -q 'Logging in' '$T/err'"
 check "no working files are left behind"            sh -c "[ -z \"\$(ls -A '$T/tmp')\" ]"
 
 run --client-id Iv23test --print
