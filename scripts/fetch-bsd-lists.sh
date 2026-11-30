@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: ISC
-# Copyright (c) 2026 The nouveauBSD authors. See LICENSE at the repository root.
-#
 # fetch-bsd-lists.sh - politely mirror BSD mailing-list archives from Gmane (NNTP).
 #
 # Source: news.gmane.io, which carries full headers (Message-ID, References,
