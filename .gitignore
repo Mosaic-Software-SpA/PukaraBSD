@@ -7,3 +7,6 @@
 
 # Editor state
 /.idea/
+
+# Private operational notes; never published
+/private/
