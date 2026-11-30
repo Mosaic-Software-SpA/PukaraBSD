@@ -57,6 +57,7 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | AS | **Tier 1 is headless and uses remote models only; the model provider is a named party in the threat model.** | `THREAT_MODEL.md`. |
 | AT | **The project is named PukaraBSD** (renamed from nouveauBSD on 2026-11-30, because "nouveau" is the NVIDIA graphics driver and NetBSD ships it under that name). | A trademark search is still due before the first release. |
 | AU | **One decision list:** this table. D1 to D10 moved here from `DECISIONS.md` and keep their identifiers. | `DECISIONS.md` is a pointer. |
+| AV | **Agents reach the repository host through a GitHub App** installed on this repository only, with one-hour tokens minted by a person; main accepts changes only by approved pull request. | Enforces Z (plan 23). |
 
 ### Founding decisions (D1 to D10)
 Made before the project-level decisions above and moved here from `DECISIONS.md` (decision AU). All are active; the last column says where each is now worked out.
