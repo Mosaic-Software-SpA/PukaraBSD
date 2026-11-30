@@ -39,9 +39,10 @@ Evidence: [scope survey](../research/scope-survey.md). These override older word
 | AA | **A written key-management plan before the first signed build.** | Plan 23. |
 | AB | **One workspace filesystem made at install; a directory and quota per cell.** | Keeps securelevel 2 (plans 07, 26). |
 | AC | **Enable and validate the amd64 IOMMU driver as a tier-1 gate.** | Plan 16. |
-| AD | **Our own Secure Boot keys, enrolled in firmware.** Custody on the maintainer's smartcard is intended, pending a read-only check. | Plan 14. |
-| AI | **Hybrid signing chain:** the smartcard key signs the firmware link; every later link needs both a classical and a post-quantum signature. | Post-quantum key held offline; card still unread (plan 14). |
+| AD | **Our own Secure Boot keys, enrolled in firmware.** Custody is decision AK. | Plan 14. |
+| AI | **Hybrid signing chain:** a dedicated offline token's key signs the firmware link; every later link needs both a classical and a post-quantum signature. | Post-quantum key held offline; scheme open (plan 14). |
 | AJ | **Approval and administration keys are FIDO2 with a PIN and a touch on every use;** two tokens per person. | U2F-only and OpenPGP-agent keys rejected (plan 23). |
+| AK | **The firmware-link key lives on a dedicated offline signing token:** its own key per token, generated on an air-gapped machine without persistent storage; stored sealed and split across two sites. | Not provisioned yet (plans 14, 23). |
 | AE | **A VM cell's workspace lives in its disk image; results leave as reviewed exports.** | Plan 18. |
 | AF | **Tier-1 storage: passphrase disk encryption as shipped, TPM sealing later, no suspend or hibernate.** | Plans 02, 08. |
 | AG | **Two sshd instances, both off until setup:** administration and a broker-only approval endpoint. | Plan 13. |
