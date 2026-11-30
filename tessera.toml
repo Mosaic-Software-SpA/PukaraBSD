@@ -2,4 +2,4 @@
 # Commit this file. See docs/adr/0002-repo-isolation.md.
 
 [repo]
-identity = "github.com/marble-sh/nouveauBSD"
+identity = "github.com/Mosaic-Software-SpA/nouveauBSD"
