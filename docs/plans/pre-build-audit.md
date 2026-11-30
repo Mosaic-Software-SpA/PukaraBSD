@@ -7,7 +7,7 @@ and against [`openbsd/ports` at `39d8a555f4`](https://github.com/openbsd/ports/t
 Each finding lists options with the security-first recommendation first.
 Nothing here is decided until it appears in the [decision table](README.md).
 
-**Outcome (2026-11-30):** the first option was chosen for every finding in sections A and B, except A1, where the QEMU guest (option 2) was chosen for now with dedicated hardware required before the first signed release. They are decisions X to AH. Section C is still open.
+**Outcome (2026-11-30):** the first option was chosen for every finding in sections A and B, except A1, where the QEMU guest (option 2) was chosen for now with dedicated hardware required before the first signed release. They are decisions X to AH. Section C now lists options; none is decided.
 
 ## A. Prerequisites for starting
 
@@ -161,32 +161,156 @@ Decision W also makes a port (Rust) a build dependency of base.
 3. **Leave tool installation to users.** For: no work. Against: unsigned,
    self-updating tools inside cells, which decision R forbids.
 
-## C. Missing pieces with no choice to make yet
+## C. Missing pieces
 
-- **Order of work.** No milestones exist beyond "rebuild an unmodified
-  release". Recommended order, security first: reproducible unmodified build;
-  signing and release tooling; sanitizer kernel and syzkaller; then the cell
-  label, proxy and broker; then verified boot. Doing kernel changes before the
-  sanitizer kernel exists means writing them without the best bug detector.
-  The kernel build embeds user, host and date (`sys/conf/newvers.sh`), so even
-  the first milestone needs patches.
-- **Specifications.** Nothing defines the cell system calls, the accounting
-  interface, the load-time verification list, the broker protocol, the
-  standing-policy language or the signed manifest format. Each is a kernel or
-  wire interface that is expensive to change later.
-- **Installer and first boot.** Mentioned only in plan 19's scope. It has to
-  deliver default disk encryption, set selection, the approval-path choice and
-  key enrolment.
-- **How a person uses an agent's work.** Decision R says the human does not
-  execute workspace content from their own session. There is no design yet for
-  reviewing, exporting or running it, or for editing remotely when tier 1 has
-  no graphics.
-- **Relations with OpenBSD.** Fuzzing and sanitizers will find upstream bugs.
-  Plan 24 does not yet say that they are reported to OpenBSD privately first.
-- **Threat-model scope.** `THREAT_MODEL.md` does not yet state that tier 1 has
-  no graphics, or whether local model inference is in scope. With GPU drivers
-  out of tier 1, agents can only call remote models.
-- **Name.** "nouveau" is also the name of the open-source NVIDIA graphics
-  driver project; worth a trademark check before a public launch.
-- **Two decision logs.** `DECISIONS.md` holds D1 to D10 and the plans index
-  holds A to W. They do not conflict today, but there is no single list.
+Options were added on 2026-11-30, the security-first one listed first. None is
+decided until it appears in the [decision table](README.md).
+
+### C1. Order of work
+No milestones exist beyond "rebuild an unmodified release" (decision N). The
+kernel build embeds user, host and date (`sys/conf/newvers.sh`), so even that
+first milestone needs patches.
+1. **Foundations first (recommended).** In order: a reproducible rebuild of an
+   unmodified release; signing and release tooling with the hybrid signatures
+   (AI); a debug kernel with the sanitizer and syzkaller (I, J); the cell label
+   and its accounting (S, T), then the proxy, broker and snapshot daemon;
+   load-time verification (K); verified boot (AD, AK, U); the installer. For:
+   every kernel change is written under the best bug detector and ships
+   through a signed, reproducible pipeline. Against: nothing an agent can use
+   for a long time.
+2. **Userland agent services first, on unmodified OpenBSD,** with the build
+   pipeline in parallel. For: early experience with the policy, the approval
+   flow and the proxy; no kernel risk; in line with decision E. Against:
+   without the cell label the isolation is user IDs, chroot and routing
+   domains only, good for testing the design and not for running untrusted
+   agents; two fronts at once.
+3. **Verified boot first.** For: the root of trust exists before anything is
+   built on it. Against: it depends on a TPM driver and a signing token that
+   do not exist yet; the most unknowns; nothing yet to protect.
+
+### C2. Specifications
+Six interfaces have no definition: the cell system calls, the accounting
+interface, the load-time verification list, the broker protocol, the
+standing-policy language and the signed manifest format. Each is a kernel or
+wire interface that is expensive to change later.
+1. **A written specification before code for each, plus a machine-checked
+   model of the two that decide security: the cell-label rules and the
+   approval protocol (recommended).** For: reviewers (decision Z) have
+   something independent to check agent-written code against; model checking
+   finds design holes before code exists. Against: the slowest start; needs
+   modelling skill; a model can drift from the code.
+2. **A written specification before code, prose only.** For: reviewable and
+   cheaper. Against: prose misses interleavings and corner cases.
+3. **Prototype first, specify before merging to main.** For: the specification
+   is informed by something that runs. Against: prototypes become the product,
+   and kernel interface mistakes get baked in.
+4. **Code and manual pages are the specification,** as in OpenBSD itself. For:
+   least overhead. Against: nothing independent to review against.
+
+### C3. Installer and first boot
+OpenBSD's installer is a 3,752-line shell script
+(`distrib/miniroot/install.sub`). It already asks whether to encrypt the root
+disk and supports unattended installs from a response file.
+1. **Keep OpenBSD's installer and change only what the decisions require
+   (recommended):** encryption on by default (AF), our install sets (M), sets
+   verified with the hybrid signatures (AI), nothing listening afterwards
+   (AG), then a first-boot step on the console that enrols the FIDO2 keys (AJ)
+   and chooses the approval path (Q). For: the least new code running as root
+   before any protection exists; stays mergeable with upstream. Against: a
+   shell script that parses answers as root; a plain interface.
+2. **A new installer in Rust.** For: memory-safe and testable. Against: a
+   large new root-privileged program that only we maintain.
+3. **No interactive installer: prebuilt signed disk images plus first-boot
+   provisioning.** For: the smallest install-time code; identical machines.
+   Against: the disk encryption key has to be created at first boot; it is a
+   form of image distribution, which is deferred until go-live (decision N).
+
+### C4. How a person uses an agent's work
+Decision R says the human does not execute workspace content from their own
+session, decision AE that results leave a VM cell as reviewed exports, and
+tier 1 has no graphics (G). Nothing yet says how review, export or running
+actually happen.
+1. **Reviewed export through the broker (recommended).** Work leaves a cell
+   only as a patch series or a git bundle. The human reads the diff in a
+   viewer that shows control characters inert, then applies it to their own
+   repository. Running and testing happen in another cell. The human can
+   attach to a cell's terminal to work beside the agent. For: the human's
+   session handles a sanitized diff and never opens the agent's repository,
+   whose configuration and hooks can run commands; every export is in the
+   audit log. Against: friction; large changes are hard to review as diffs;
+   the viewer and the export tool are new code.
+2. **Push from the cell to a git host and review there as a pull request,**
+   with a branch-scoped credential injected by the proxy. For: familiar;
+   review happens on a separate system; nothing enters the human's machine
+   until merged. Against: depends on an outside service; anything the
+   credential allows can be pushed; automation on that host may run
+   agent-written code.
+3. **A read-only mount of the workspace in the human's session.** For:
+   browsing with normal tools. Against: the human's own tools parse hostile
+   files, and a git-aware shell prompt or editor entering the directory can
+   be made to run commands from the repository's configuration.
+
+### C5. Bugs we find in OpenBSD's code
+Fuzzing and sanitizers will find upstream bugs. OpenBSD asks for new security
+problems by mail to `security@openbsd.org`
+([security.html](https://github.com/openbsd/www/blob/master/security.html)).
+The [scope survey](../research/scope-survey.md) records an upstream commit
+noting that a reporter's proposed patch missed the root cause.
+1. **Report privately to OpenBSD first (recommended).** Every report is
+   reproduced by a person and carries a root-cause analysis and a minimal
+   reproducer. Our public tree takes the fix when theirs is published, with a
+   90-day backstop; our own machines may carry it privately meanwhile. For:
+   users of both systems are protected together; keeps the trust of the
+   upstream whose fixes we inherit (B, F). Against: the public tree lags
+   during the wait.
+2. **Fix in our public tree at once and tell OpenBSD the same day.** For: our
+   users are protected fastest. Against: our commit publishes the bug to
+   anyone attacking OpenBSD; damages the relationship we depend on.
+3. **No policy; decide for each bug.** For: flexible. Against: improvised
+   under pressure, which is when mistakes are made.
+
+### C6. Threat-model scope
+`THREAT_MODEL.md` does not say that tier 1 has no graphics, and does not
+mention model inference. With GPU drivers out of tier 1, agents can only call
+remote models.
+1. **State tier 1 as headless with remote models only, and name the model
+   provider as a party that sees whatever an agent sends it (recommended).**
+   For: honest boundaries; keeps 6.8 M lines of imported graphics code out of
+   the trusted base. Against: workspace content leaves the machine by design;
+   no offline use.
+2. **Add CPU-only local inference to tier 1, inside a cell.** `misc/llama.cpp`
+   is in OpenBSD ports. For: data can stay on the machine. Against: slow, and
+   limited to small models; model files are untrusted input to a large C++
+   parser.
+3. **GPU inference in tier 1.** For: capable local models. Against: needs GPU
+   drivers in the kernel or device passthrough to a VM; `vmd` has no
+   passthrough and the amd64 IOMMU driver is still disabled (AC).
+
+### C7. Name
+"nouveau" is the open-source NVIDIA graphics driver. NetBSD ships it
+(`sys/external/bsd/drm2/nouveau`); OpenBSD does not. "nouveau" next to "BSD"
+therefore reads as that driver.
+1. **Treat nouveauBSD as a working name and settle the final name, with a
+   trademark search, before any release artifact exists (recommended).** For:
+   name confusion only does harm once there are downloads and package names
+   to confuse; decided together with distribution at go-live. Against: every
+   public link made before then carries the working name.
+2. **Rename now.** For: the cheapest moment, since the public repository is
+   days old and has no users. Against: needs a name today; repository, remote
+   and index identity change again.
+3. **Keep the name and add a line that it is unrelated to the driver.** For:
+   no work. Against: the confusion stays; a later forced rename costs more.
+
+### C8. Two decision lists
+`DECISIONS.md` holds D1 to D10 and the plans index holds A to AM. They do not
+contradict each other today, but D4 and D9 already overlap with Q, AJ, AD and
+AF.
+1. **One list: fold D1 to D10 into the plans index, keep their identifiers,
+   mark every decision active or superseded, and make `DECISIONS.md` a
+   pointer (recommended).** For: one place to check; two lists cannot drift.
+   Against: a one-time edit; the table is already about fifty rows.
+2. **One file per decision with a status and supersede links.** For: scales;
+   each decision can be reviewed alone. Against: about fifty files; a third
+   place where each decision is written, after the table and the plan text.
+3. **Keep both and cross-link.** For: nothing to do. Against: two lists to
+   check, and they will drift.
