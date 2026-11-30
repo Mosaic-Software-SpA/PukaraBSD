@@ -14,4 +14,4 @@ Status: planning only. No upstream source imported yet; `openbsd-src/` and `netb
 - [docs/plans/](docs/plans/) - one plan per OS component (index: [docs/plans/README.md](docs/plans/README.md))
 
 ## Licensing
-OpenBSD/NetBSD code is BSD/ISC-style. Preserve all notices. No GPL/CDDL code in the base (see [docs/plans/licensing.md](docs/plans/licensing.md)).
+Everything written for this repository is under the [ISC licence](LICENSE). OpenBSD/NetBSD code is BSD/ISC-style. Preserve all notices. No GPL/CDDL code in the base (see [docs/plans/licensing.md](docs/plans/licensing.md)).
