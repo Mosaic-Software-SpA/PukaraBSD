@@ -40,6 +40,7 @@ Evidence: [scope survey](../research/scope-survey.md). These override older word
 | AB | **One workspace filesystem made at install; a directory and quota per cell.** | Keeps securelevel 2 (plans 07, 26). |
 | AC | **Enable and validate the amd64 IOMMU driver as a tier-1 gate.** | Plan 16. |
 | AD | **Our own Secure Boot keys, enrolled in firmware.** Custody on the maintainer's smartcard is intended, pending a read-only check. | Plan 14. |
+| AI | **Hybrid signing chain:** the smartcard key signs the firmware link; every later link needs both a classical and a post-quantum signature. | Post-quantum key held offline; card still unread (plan 14). |
 | AE | **A VM cell's workspace lives in its disk image; results leave as reviewed exports.** | Plan 18. |
 | AF | **Tier-1 storage: passphrase disk encryption as shipped, TPM sealing later, no suspend or hibernate.** | Plans 02, 08. |
 | AG | **Two sshd instances, both off until setup:** administration and a broker-only approval endpoint. | Plan 13. |
