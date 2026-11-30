@@ -38,7 +38,12 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
   erratum; [commit a5fb7f1](https://github.com/openbsd/src/commit/a5fb7f13442052d928a95e677940ddf915c54239)
   implements a 64-bit kernel count and clamps the exported value to the
   legacy ABI. These are associated upstream changes; the full archived
-  discussion was not accessible here.
+  discussion was not accessible here. The official
+  [7.9 errata](https://www.openbsd.org/errata79.html#p018_shmat) list
+  erratum 018 ("Prevent integer overflow in shmat", RELIABILITY,
+  2026-09-14) and erratum 026 (reference-counting use-after-free, SECURITY,
+  2026-09-30). Secondary press reports say the overflow was later chained
+  into a public local-root exploit; the primary write-up was not retrieved.
 - **nouveauBSD action:** use checked, sufficiently wide internal lifetime
   counters; keep ABI representation separate and test overflow, fork,
   detach, destruction and conversion boundaries. For agent approvals, a
@@ -46,14 +51,22 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
 
 ### Device-supplied USB offsets
 
-- **Misstep:** a [`bugs@` report](https://marc.info/?l=openbsd-bugs&m=174816898027805)
-  flags a potentially wrapping `offset + size` check in `umb(4)`, where the
-  values originate in device messages. The indexed excerpt reports a risk and
-  suggests checked arithmetic; it does not establish a final fix.
+- **Misstep and fix:** a [`bugs@` report](https://marc.info/?l=openbsd-bugs&m=174816898027805)
+  (archive timestamp 2025-05-25) flags a potentially wrapping `offset + size`
+  check in `umb(4)`, where the values come from device messages.
+  [Commit ea2a3e6](https://github.com/openbsd/src/commit/ea2a3e6e59dfb51eb08f76e8df69e0b2358c91b1)
+  (2025-06-05) replaces `inlen >= offs + sz` in `umb_getinfobuf()` with
+  64-bit arithmetic and always clears the output buffer. Related commits
+  validate a device-supplied prefix length
+  ([bd1b66f](https://github.com/openbsd/src/commit/bd1b66ffebcda0453ad9f606516a5d20b14bbe6e))
+  and NCM header offsets
+  ([a3912f8](https://github.com/openbsd/src/commit/a3912f8462f6ae021ae1541619b56ce82a3c4697)).
+  These commits credit Robert Morris and Pierre Pronchery. The report itself
+  could not be read to confirm its author, so the match rests on the code
+  and the timing.
 - **nouveauBSD action:** treat peripheral data as adversarial, check lengths
-  before arithmetic or copying, and fuzz USB responses at zero, boundary and
-  overflow values. Locate the final upstream disposition before describing
-  this particular report as fixed.
+  before arithmetic or copying, widen arithmetic before comparing, and fuzz
+  USB responses at zero, boundary and overflow values.
 
 ### pledge policy state under concurrency
 
@@ -87,17 +100,29 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
 - **Misstep:** [`announce@`](https://marc.info/?l=openbsd-announce&m=168519336831249)
   says double-free or use-after-free could occur after `SSL_clear(3)` and
   announces LibreSSL 3.6.3 and 3.7.3 with fixes. The indexed notice does not
-  explain the precise root cause, so it is not inferred here.
+  explain the precise root cause, so it is not inferred here. In `-current`,
+  [commit 57f93a0](https://github.com/openbsd/src/commit/57f93a0c9b9e238370e028633aa58de8fdcf4bca)
+  (2023-05-26) moves `verified_chain` from `SSL` to `SSL_HANDSHAKE` as "a
+  better version of the fix for the missing pointer invalidation", noting
+  that the errata got a minimal fix. The errata patch was not reviewed.
 - **nouveauBSD action:** test reset, reuse, partial initialization and
   destruction sequences under memory sanitizers; audit cleanup ownership and
   review upstream fixes before importing cryptographic components.
 
-### vmd re-execution proposal
+### vmd re-execution
 
-- **Risk discussed:** the [`tech@` proposal](https://marc.info/?l=openbsd-tech&m=168176310827442)
-  says fork-only VM processes inherited address space and global state; it
-  proposes re-execution and updates confinement around executable access.
-  We have not matched this specific proposal to a final commit.
+- **Risk discussed and change:** the [`tech@` proposal](https://marc.info/?l=openbsd-tech&m=168176310827442)
+  (2023-04-17) says fork-only VM processes inherited address space and global
+  state; it proposes re-execution and updates confinement around executable
+  access. Six days later,
+  [commit 24386e3](https://github.com/openbsd/src/commit/24386e31c854f991d6fdd6ec96c78647f310c98d)
+  ("teach vmm process how to exec") makes vmd launch VM children with
+  `execvp(2)` for fresh address spaces, adds `unveil(2)` to the vmm and vm
+  processes, and requires launching vmd by absolute path. The full thread was
+  not read, so the match rests on content and timing. Earlier, similar
+  fork-plus-exec changes in shared `proc.c` code
+  ([a7dbf4a](https://github.com/openbsd/src/commit/a7dbf4aec697eadee0b905bf9852905060c8cc4e))
+  cite fresh address spaces for ASLR and stack-protector randomization.
 - **nouveauBSD action:** review inherited descriptors, credentials, mappings
   and process state when spawning workers; explicitly set `execpromises`
   and verify sandbox behavior after exec.
@@ -142,8 +167,9 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
 
 ## Research follow-up and responsible access
 
-- Obtain complete threads and follow-ups, verify the USB and vmd outcomes,
-  and check release/branch backports against upstream evidence.
+- Obtain complete threads and follow-ups, confirm the USB and vmd matches
+  above against the full threads, and check release/branch backports against
+  upstream evidence.
 - The full history has **not** been searched: direct archive and robots access
   were blocked; search-index queries are incomplete and provide excerpts only.
   No monthly archive or year is certified fully reviewed. Research to date
