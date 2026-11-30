@@ -8,3 +8,4 @@
 **Tests:** per-driver userspace fuzz harness for parsing code, syzkaller for the syscall side, and later emulated hostile devices (plan 22, decision I).
 
 **Upstream report:** [umb device-supplied offset overflow](../research/openbsd-mailing-list-lessons.md) motivates checked length arithmetic and fuzzing device-controlled offsets and sizes. Upstream widened the arithmetic in 2025; see the research note for the commits and the remaining caveat.
+**IOMMU on amd64 (decision AC, 2026-11-30):** OpenBSD's `acpidmar` driver was added in 2020 "(disabled)" and is still `disable` in `GENERIC`; the arm64 `smmu` driver is enabled. Enabling and validating `acpidmar` on the supported-hardware list is a tier-1 gate. First step: find out from the upstream history and lists why it stays off. Until it is validated on a machine, the existing rule applies there: DMA-capable devices are tier 2 with a warning.

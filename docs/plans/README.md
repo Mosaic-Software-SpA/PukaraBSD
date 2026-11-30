@@ -33,5 +33,16 @@ Evidence: [scope survey](../research/scope-survey.md). These override older word
 | K (revised) | **Load-time verification in the kernel is in tier 1.** | Reverses the earlier K; follows from U (plan 21). |
 | V | **A VM wraps the cell on amd64 bare metal;** elsewhere the cell is the boundary and the level is reported. Policy may require the VM level and then fails closed. | Plan 26. |
 | W | **C for kernel changes, Rust for new security-critical userland.** | Rust toolchain becomes a build dependency of base (plan 06). |
+| X | **First builder is an OpenBSD guest under QEMU.** No release key is used on it; dedicated hardware before the first signed release. | Plan 23. |
+| Y | **ISC licence for everything we write**, with DCO sign-off on commits. | `LICENSE`, licensing.md. |
+| Z | **Human review and signed commits for the trusted computing base; agents never push to main.** | Plan 23. |
+| AA | **A written key-management plan before the first signed build.** | Plan 23. |
+| AB | **One workspace filesystem made at install; a directory and quota per cell.** | Keeps securelevel 2 (plans 07, 26). |
+| AC | **Enable and validate the amd64 IOMMU driver as a tier-1 gate.** | Plan 16. |
+| AD | **Our own Secure Boot keys, enrolled in firmware.** Custody on the maintainer's smartcard is intended, pending a read-only check. | Plan 14. |
+| AE | **A VM cell's workspace lives in its disk image; results leave as reviewed exports.** | Plan 18. |
+| AF | **Tier-1 storage: passphrase disk encryption as shipped, TPM sealing later, no suspend or hibernate.** | Plans 02, 08. |
+| AG | **Two sshd instances, both off until setup:** administration and a broker-only approval endpoint. | Plan 13. |
+| AH | **A small curated package set that we build and sign.** | Plan 15. |
 
 Decision E now reads: new mechanisms start in userland, except the cell label and its accounting (S, T) and load-time verification (K), which are kernel work by decision.

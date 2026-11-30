@@ -7,6 +7,8 @@ and against [`openbsd/ports` at `39d8a555f4`](https://github.com/openbsd/ports/t
 Each finding lists options with the security-first recommendation first.
 Nothing here is decided until it appears in the [decision table](README.md).
 
+**Outcome (2026-11-30):** the first option was chosen for every finding in sections A and B, except A1, where the QEMU guest (option 2) was chosen for now with dedicated hardware required before the first signed release. They are decisions X to AH. Section C is still open.
+
 ## A. Prerequisites for starting
 
 ### A1. There is nowhere to build
