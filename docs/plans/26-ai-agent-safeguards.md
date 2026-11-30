@@ -80,3 +80,13 @@ The cell boundary is a **minimal cell label built from OpenBSD's own parts, with
 - **Nesting:** a cell may create child cells for sub-agents, bounded in depth and number, each with no more than its parent. Destroying a cell kills everything in it and in its children.
 - **VM around the cell (decision V):** on amd64 bare metal the cell runs inside a vmd guest by default. Elsewhere the cell alone is the boundary. The system reports which level a cell has, and a policy may require the VM level; if it is required and unavailable, the agent does not start. In a cloud, use one nouveauBSD instance per trust group so the provider's hypervisor is the boundary. No arm64 hypervisor work is planned now; upstream OpenBSD has only groundwork for it.
 **Tests:** escape attempts for each rule above, taken from the FreeBSD jail advisory history; exec chains; descriptor passing in both directions; kill-all under fork pressure; both address families and every protocol on the network checks.
+
+## How work leaves a cell (decision AQ, 2026-11-30)
+An agent's work leaves a cell only as a reviewed export through the broker.
+- **Form:** a patch series or a git bundle, never the working directory itself. The agent's repository carries configuration and hooks that can run commands in whoever opens it, so the human's session never opens it.
+- **Review:** the human reads the diff in a viewer that shows control characters and terminal escape sequences inert, then applies it to their own repository. Each export, with its digest and the approval, goes in the audit log.
+- **Running and testing** the result happens in another cell, not in the human's session (decision R).
+- **Working alongside an agent:** the human may attach to a cell's terminal. Output from the cell is filtered the same way, and the human's own credentials are never typed there.
+- For a VM cell this is the only way out of the disk image (decision AE).
+Rejected: a read-only mount of the workspace in the human's session, because the human's own tools would parse hostile files; and pushing straight to a git host for review there, which depends on an outside service and on its automation not running agent-written code. The second may return later as a policy preset.
+New code this needs: the export tool, the bundle checker and the diff viewer, all in the trusted base. Open: how large changes are reviewed when a diff is too long to read.

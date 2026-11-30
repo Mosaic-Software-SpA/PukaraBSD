@@ -49,6 +49,13 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | AK | **The firmware-link key lives on a dedicated offline signing token:** its own key per token, generated on an air-gapped machine without persistent storage; stored sealed and split across two sites. | Not provisioned yet (plans 14, 23). |
 | AL | **No record of a signing token's PIN exists;** it is known only to its holder. | Cost: a lost PIN kills that token (plan 23). |
 | AM | **Commit-signing keys need a touch for every signature.** | Tightens Z (plan 23). |
+| AN | **Foundations first:** reproducible rebuild, signing tools, sanitizer kernel and fuzzing, then cells, proxy and broker, then load-time verification, verified boot and the installer. | "Order of work" below. |
+| AO | **Every interface is specified before code; the cell rules and the approval protocol also get machine-checked models.** | "Specifications" below. |
+| AP | **Keep OpenBSD's installer and change only what the decisions require.** | Plan 19. |
+| AQ | **An agent's work leaves a cell only as a reviewed export through the broker.** | Plan 26. |
+| AR | **Bugs found in OpenBSD's code are reported to OpenBSD privately first,** reproduced and explained by a person; fixes offered upstream are written by a person. | Plan 24. |
+| AS | **Tier 1 is headless and uses remote models only; the model provider is a named party in the threat model.** | `THREAT_MODEL.md`. |
+| AT | **Rename the project now,** before more is published under a name it shares with the NVIDIA graphics driver. | New name not chosen yet. |
 | AU | **One decision list:** this table. D1 to D10 moved here from `DECISIONS.md` and keep their identifiers. | `DECISIONS.md` is a pointer. |
 
 ### Founding decisions (D1 to D10)
@@ -66,5 +73,20 @@ Made before the project-level decisions above and moved here from `DECISIONS.md`
 | D8 | Default-deny egress per user/label | Default-allow egress | Exfiltration control | R |
 | D9 | Full-disk encryption + signed/measured boot by default | Optional | Physical adversary | U, AD, AF, AI, AK |
 | D10 | Use a separate, fail-closed counted-authorization broker with pledged workers | Treat pledge promises or doas authentication as a usage counter | OpenBSD pledge has no counter and cannot regain revoked promises; each operation must be mediated | Q, [plan 26](26-ai-agent-safeguards.md) |
+
+## Order of work (decision AN, 2026-11-30)
+Foundations first. Each step starts when the one before it works.
+1. A reproducible rebuild of an unmodified OpenBSD release under our keys (N), on the QEMU builder (X). The kernel build embeds user, host and date (`sys/conf/newvers.sh`), so this already needs patches.
+2. Signing and release tooling with the hybrid signatures (AI), and the written key plan (AA).
+3. A debug kernel with the sanitizer (J), syzkaller and the driver harnesses (I).
+4. The cell label and its accounting (S, T), then the egress proxy, the broker and the snapshot daemon (P, Q, R, W).
+5. Load-time verification (K) and signed relinking (U).
+6. Verified boot (AD, AK).
+7. The installer (AP).
+
+Specifications for steps 4 and 5 are written during steps 1 to 3 (AO). Rejected: userland agent services first, and verified boot first. Accepted cost: nothing an agent can use until step 4. Not placed by this decision: the base cut (L, M), the package set (AH) and the FUSE servers (H).
+
+## Specifications (decision AO, 2026-11-30)
+Six interfaces are specified in writing before any code for them exists: the cell system calls, the accounting interface, the load-time verification list, the broker protocol, the standing-policy language and the signed manifest format. The two that decide security, the cell-label rules and the approval protocol, also get a machine-checked model. Specifications live in `docs/specs/`, created with the first one, and are reviewed by a person under decision Z. Rejected: prose only; prototype first; code and manual pages as the specification. Open: which modelling tool.
 
 Decision E now reads: new mechanisms start in userland, except the cell label and its accounting (S, T) and load-time verification (K), which are kernel work by decision.
