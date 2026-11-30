@@ -1,0 +1,9 @@
+# Mailing-list downloads from scripts/fetch-bsd-lists.sh (large, regenerable)
+/mail-archive/
+
+# Local upstream reference clones (large; fetch from upstream instead)
+/openbsd-src/
+/netbsd-src/
+
+# Editor state
+/.idea/

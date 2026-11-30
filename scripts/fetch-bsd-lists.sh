@@ -1,0 +1,424 @@
+#!/usr/bin/env bash
+# fetch-bsd-lists.sh - politely mirror BSD mailing-list archives from Gmane (NNTP).
+#
+# Source: news.gmane.io, which carries full headers (Message-ID, References,
+# Date). marc.info has no bulk export and strips headers; see
+# docs/research/HANDOFF.md for the source survey.
+#
+# Speed and rate limiting:
+#   * runs as fast as the server answers (--interval 0 by default), over exactly
+#     one NNTP connection (never parallel);
+#   * when the server refuses with a rate-limit reply (400/403/480/502) whose text
+#     names a wait ("try again in 60 seconds", "wait 5 minutes", "retry after 30"),
+#     it sleeps exactly that long (plus 1 s) and continues at full speed. NNTP has no
+#     standard Retry-After field, so the wait can only come from the reply text;
+#   * a refusal without a stated wait, or a silent disconnect, falls back to
+#     exponential backoff (15 s doubling, up to 15 min); aborts after
+#     --max-failures consecutive unexplained failures;
+#   * overview (OVER) is fetched first, so it requests only articles that exist;
+#   * use --interval N to add a fixed pause between commands if you prefer;
+#   * fully resumable: cached articles are never requested again, so
+#     re-running after Ctrl-C or a crash continues where it stopped.
+#
+# Usage:
+#   scripts/fetch-bsd-lists.sh --plan         # list matching groups, sizes, ETA; no downloads
+#   scripts/fetch-bsd-lists.sh                # download everything matched (asks first)
+#   scripts/fetch-bsd-lists.sh --only 'openbsd\.(tech|bugs)' --yes
+#   scripts/fetch-bsd-lists.sh --help
+#
+# Requirements: bash, python3 >= 3.8 (standard library only), outbound TCP 119
+# (or 563 with --tls). Output defaults to ./mail-archive in the repo root.
+set -euo pipefail
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "error: python3 is required" >&2; exit 1
+fi
+if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)'; then
+  echo "error: python3 >= 3.8 is required" >&2; exit 1
+fi
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+payload="$(mktemp "${TMPDIR:-/tmp}/fetch-bsd-lists.XXXXXX")"
+trap 'rm -f "$payload"' EXIT
+
+cat >"$payload" <<'PY'
+import argparse, os, random, re, socket, ssl, sys, time
+
+PATTERNS = [
+    "gmane.os.openbsd.*",            # tech, bugs, misc, announce, source-changes, ports ...
+    "gmane.os.netbsd.*",             # tech-kern, tech-security, netbsd-bugs, port-* ...
+    "gmane.comp.security.openssh.*", # openssh-unix-dev, openssh-unix-announce
+]
+# Groups matching this are fetched first (most useful for the security research).
+PRIORITY_RE = re.compile(r"(secur|announce|tech|bugs|kern|unix-dev)")
+CHUNK = 1000
+
+
+def log(msg, fh=None):
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + msg
+    print(line, flush=True)
+    if fh:
+        fh.write(line + "\n"); fh.flush()
+
+
+class Transient(Exception):
+    """Network or server condition worth retrying; retry_after is a server-stated wait."""
+
+    def __init__(self, msg, retry_after=None):
+        super().__init__(msg)
+        self.retry_after = retry_after
+
+
+_UNITS = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+          "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60,
+          "h": 3600, "hr": 3600, "hrs": 3600, "hour": 3600, "hours": 3600}
+_WAIT_UNIT_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|[smh])\b", re.I)
+_WAIT_BARE_RE = re.compile(r"(?:retry|try again|wait|back off)\D{0,20}?(\d+(?:\.\d+)?)", re.I)
+
+
+def parse_wait(text):
+    """Seconds a server reply asks us to wait, or None if it states no wait."""
+    m = _WAIT_UNIT_RE.search(text)
+    if m:
+        return float(m.group(1)) * _UNITS[m.group(2).lower()]
+    m = _WAIT_BARE_RE.search(text)  # "retry after 30" with no unit: seconds
+    return float(m.group(1)) if m else None
+
+
+class Limiter:
+    def __init__(self, interval):
+        self.interval, self.last = interval, 0.0
+
+    def wait(self):
+        if self.interval <= 0:
+            return
+        gap = self.interval * random.uniform(1.0, 1.25)
+        delay = self.last + gap - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        self.last = time.monotonic()
+
+
+class NNTP:
+    def __init__(self, host, port, tls, timeout, limiter):
+        self.host, self.port, self.tls, self.timeout = host, port, tls, timeout
+        self.limiter, self.sock, self.f, self.group = limiter, None, None, None
+
+    # -- connection -------------------------------------------------------
+    def connect(self):
+        self.close()
+        s = socket.create_connection((self.host, self.port), timeout=self.timeout)
+        if self.tls:
+            s = ssl.create_default_context().wrap_socket(s, server_hostname=self.host)
+        self.sock, self.f, self.group = s, s.makefile("rb"), None
+        code, line = self._resp()
+        if code not in (200, 201):
+            raise Transient("greeting: " + line)
+        self._cmd("MODE READER")
+        self._resp()  # 200/201, or 5xx on servers that do not need it
+
+    def close(self):
+        if self.sock:
+            try:
+                self.sock.sendall(b"QUIT\r\n")
+            except OSError:
+                pass
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+        self.sock = self.f = self.group = None
+
+    # -- protocol primitives ----------------------------------------------
+    def _cmd(self, line):
+        self.limiter.wait()
+        try:
+            self.sock.sendall(line.encode("ascii") + b"\r\n")
+        except OSError as e:
+            raise Transient("send: %s" % e)
+
+    def _readline(self):
+        try:
+            l = self.f.readline()
+        except (OSError, socket.timeout) as e:
+            raise Transient("recv: %s" % e)
+        if not l:
+            raise Transient("connection closed by server")
+        return l
+
+    def _resp(self):
+        line = self._readline().rstrip(b"\r\n").decode("utf-8", "replace")
+        if len(line) < 3 or not line[:3].isdigit():
+            raise Transient("bad response: %r" % line[:80])
+        code = int(line[:3])
+        if code in (400, 403, 480, 502):
+            # 400 service unavailable / 502 access refused / 480 auth required
+            raise Transient("server refused (%s)" % line, parse_wait(line[3:]))
+        return code, line
+
+    def _multiline(self):
+        out = []
+        while True:
+            l = self._readline()
+            if l in (b".\r\n", b".\n"):
+                return out
+            if l.startswith(b".."):
+                l = l[1:]
+            out.append(l.rstrip(b"\r\n"))
+
+    # -- commands -----------------------------------------------------------
+    def list_active(self, pattern):
+        self._cmd("LIST ACTIVE " + pattern)
+        code, line = self._resp()
+        if code != 215:
+            return {}
+        groups = {}
+        for raw in self._multiline():
+            parts = raw.decode("utf-8", "replace").split()
+            if len(parts) >= 3:
+                groups[parts[0]] = (int(parts[2]), int(parts[1]))  # (first, last)
+        return groups
+
+    def list_newsgroups(self, pattern):
+        self._cmd("LIST NEWSGROUPS " + pattern)
+        code, _ = self._resp()
+        if code != 215:
+            return {}
+        out = {}
+        for raw in self._multiline():
+            parts = raw.decode("utf-8", "replace").split(None, 1)
+            if parts:
+                out[parts[0]] = parts[1].strip() if len(parts) > 1 else ""
+        return out
+
+    def select(self, group):
+        self._cmd("GROUP " + group)
+        code, line = self._resp()
+        if code != 211:
+            raise RuntimeError("cannot select %s: %s" % (group, line))
+        _, count, first, last = line.split()[:4]
+        self.group = group
+        return int(count), int(first), int(last)
+
+    def over(self, lo, hi):
+        """Overview lines for lo..hi, [] if none, None if OVER is unsupported."""
+        for verb in ("OVER", "XOVER"):
+            self._cmd("%s %d-%d" % (verb, lo, hi))
+            code, _ = self._resp()
+            if code == 224:
+                return self._multiline()
+            if code in (420, 423):
+                return []
+            if code not in (500, 501):
+                return None
+        return None
+
+    def article(self, n):
+        self._cmd("ARTICLE %d" % n)
+        code, line = self._resp()
+        if code == 220:
+            return b"\n".join(self._multiline()) + b"\n"
+        if code in (423, 430):
+            return None
+        raise Transient("ARTICLE %d: %s" % (n, line))
+
+
+class Session:
+    """Wraps NNTP calls with reconnect, server-requested waits and backoff."""
+
+    def __init__(self, nntp, max_failures, logfh):
+        self.nntp, self.max_failures, self.logfh = nntp, max_failures, logfh
+        self.failures, self.want_group = 0, None
+
+    def call(self, fn, *args):
+        while True:
+            try:
+                if self.nntp.sock is None:
+                    self.nntp.connect()
+                if self.want_group and self.nntp.group != self.want_group:
+                    self.nntp.select(self.want_group)
+                result = fn(*args)
+                self.failures = 0
+                return result
+            except (Transient, OSError) as e:
+                self.nntp.close()
+                wait = getattr(e, "retry_after", None)
+                if wait is not None:
+                    wait = max(0.0, min(wait, 86400.0))  # sanity cap: one day
+                    log("rate limited (%s); sleeping %.0fs as requested"
+                        % (e, wait + 1), self.logfh)
+                    time.sleep(wait + 1)
+                    continue
+                self.failures += 1
+                if self.failures >= self.max_failures:
+                    raise SystemExit("giving up after %d consecutive failures: %s"
+                                     % (self.failures, e))
+                delay = min(900, 15 * 2 ** (self.failures - 1)) * random.uniform(1, 1.3)
+                log("transient error (%s); retry %d/%d in %.0fs"
+                    % (e, self.failures, self.max_failures, delay), self.logfh)
+                time.sleep(delay)
+
+
+def atomic_write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def safe(name):
+    return re.sub(r"[^A-Za-z0-9._+-]", "_", name)
+
+
+def fmt_dur(sec):
+    sec = int(sec)
+    d, sec = divmod(sec, 86400); h, sec = divmod(sec, 3600); m = sec // 60
+    return ("%dd " % d if d else "") + "%dh%02dm" % (h, m)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Mirror BSD mailing lists from Gmane NNTP, politely.")
+    ap.add_argument("--server", default="news.gmane.io")
+    ap.add_argument("--port", type=int, default=None, help="default 119, or 563 with --tls")
+    ap.add_argument("--tls", action="store_true", help="use NNTPS")
+    ap.add_argument("--out", default=os.environ.get("FETCH_OUT"), help="output directory")
+    ap.add_argument("--interval", type=float, default=0.0,
+                    help="optional fixed pause between NNTP commands (default 0: full speed)")
+    ap.add_argument("--pattern", action="append", help="wildmat group pattern (repeatable); "
+                    "default: " + ", ".join(PATTERNS))
+    ap.add_argument("--only", help="regex: keep only matching group names")
+    ap.add_argument("--exclude", help="regex: drop matching group names")
+    ap.add_argument("--plan", action="store_true", help="show groups, sizes and ETA, then exit")
+    ap.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
+    ap.add_argument("--max-articles", type=int, default=0, help="stop after N downloads (testing)")
+    ap.add_argument("--max-failures", type=int, default=10)
+    ap.add_argument("--timeout", type=float, default=120)
+    a = ap.parse_args()
+
+    if a.interval < 0:
+        ap.error("--interval must be >= 0")
+    port = a.port or (563 if a.tls else 119)
+    out = os.path.abspath(a.out)
+    base = os.path.join(out, "gmane")
+    os.makedirs(base, exist_ok=True)
+    logfh = open(os.path.join(out, "fetch.log"), "a")
+
+    nntp = NNTP(a.server, port, a.tls, a.timeout, Limiter(a.interval))
+    s = Session(nntp, a.max_failures, logfh)
+    log("connecting to %s:%d (interval %.2fs)" % (a.server, port, a.interval), logfh)
+
+    groups, descs = {}, {}
+    for pat in a.pattern or PATTERNS:
+        groups.update(s.call(nntp.list_active, pat))
+        descs.update(s.call(nntp.list_newsgroups, pat))
+    names = [g for g in groups
+             if (not a.only or re.search(a.only, g))
+             and not (a.exclude and re.search(a.exclude, g))]
+    names.sort(key=lambda g: (0 if PRIORITY_RE.search(g) else 1, g))
+    if not names:
+        raise SystemExit("no groups matched")
+
+    plan, total_todo = [], 0
+    for g in names:
+        s.want_group = None
+        try:
+            count, first, last = s.call(nntp.select, g)
+        except RuntimeError as e:
+            log("skipping: %s" % e, logfh)
+            continue
+        gdir = os.path.join(base, safe(g), "articles")
+        have = sum(len(fs) for _, _, fs in os.walk(gdir)) if os.path.isdir(gdir) else 0
+        todo = max(0, count - have)
+        total_todo += todo
+        plan.append((g, count, first, last, have))
+    with open(os.path.join(base, "groups.tsv"), "w") as f:
+        f.write("group\tfirst\tlast\tcount\tdescription\n")
+        for g, count, first, last, _ in plan:
+            f.write("%s\t%d\t%d\t%d\t%s\n" % (g, first, last, count, descs.get(g, "")))
+
+    print("\n%-45s %10s %10s  %s" % ("group", "articles", "cached", "description"))
+    for g, count, first, last, have in plan:
+        print("%-45s %10d %10d  %s" % (g, count, have, descs.get(g, "")[:50]))
+    requests = total_todo + sum((p[3] - p[2]) // CHUNK + 1 for p in plan)
+    if a.interval > 0:
+        eta = "ETA at least ~%s at %.2fs/request" % (fmt_dur(requests * a.interval * 1.125), a.interval)
+    else:
+        eta = "full speed; ETA depends on the server and any rate-limit waits"
+    print("\n%d groups, ~%d articles to fetch, ~%d requests, %s"
+          % (len(plan), total_todo, requests, eta))
+    print("group list written to %s" % os.path.join(base, "groups.tsv"))
+    if a.plan:
+        nntp.close(); return
+    if not a.yes:
+        if not sys.stdin.isatty():
+            raise SystemExit("refusing to start without --yes when stdin is not a terminal")
+        if input("Start downloading? [y/N] ").strip().lower() not in ("y", "yes"):
+            nntp.close(); return
+
+    fetched, started = 0, time.monotonic()
+    try:
+        for g, count, first, last, _ in plan:
+            if count == 0 or last < first:
+                continue
+            gdir = os.path.join(base, safe(g))
+            missing_path = os.path.join(gdir, "missing.txt")
+            os.makedirs(gdir, exist_ok=True)
+            missing = set()
+            if os.path.exists(missing_path):
+                missing = {int(x) for x in open(missing_path).read().split()}
+            missing_fh = open(missing_path, "a")
+            s.want_group = g
+            log("== %s (%d-%d, %d articles)" % (g, first, last, count), logfh)
+            for start in range(first - first % CHUNK, last + 1, CHUNK):
+                lo, hi = max(first, start), min(last, start + CHUNK - 1)
+                complete = start + CHUNK - 1 <= last
+                ov_path = os.path.join(gdir, "overview", "%09d.tsv" % start)
+                if complete and os.path.exists(ov_path):
+                    lines = open(ov_path, "rb").read().splitlines()
+                else:
+                    lines = s.call(nntp.over, lo, hi)
+                    if lines is not None and complete:
+                        atomic_write(ov_path, b"".join(l + b"\n" for l in lines))
+                if lines is None:
+                    nums = range(lo, hi + 1)  # server lacks OVER: walk every number
+                else:
+                    nums = sorted({int(l.split(b"\t", 1)[0]) for l in lines
+                                   if l.split(b"\t", 1)[0].isdigit()})
+                for n in nums:
+                    path = os.path.join(gdir, "articles", "%06d" % (n // CHUNK), "%d.eml" % n)
+                    if n in missing or os.path.exists(path):
+                        continue
+                    art = s.call(nntp.article, n)
+                    if art is None:
+                        missing.add(n); missing_fh.write("%d\n" % n); missing_fh.flush()
+                        continue
+                    atomic_write(path, art)
+                    fetched += 1
+                    if fetched % 200 == 0:
+                        rate = fetched / (time.monotonic() - started)
+                        log("%s: article %d/%d, %d fetched this run (%.2f/s)"
+                            % (g, n, last, fetched, rate), logfh)
+                    if a.max_articles and fetched >= a.max_articles:
+                        log("--max-articles reached", logfh)
+                        return
+            missing_fh.close()
+            log("done %s" % g, logfh)
+            s.want_group = None
+        log("all groups complete; %d articles fetched this run" % fetched, logfh)
+    except KeyboardInterrupt:
+        log("interrupted; re-run the same command to resume (%d fetched this run)" % fetched, logfh)
+    finally:
+        nntp.close()
+
+
+try:
+    main()
+except KeyboardInterrupt:
+    print("\ninterrupted", file=sys.stderr)
+    sys.exit(130)
+PY
+
+out_default="$repo_root/mail-archive"
+FETCH_OUT="${FETCH_OUT:-$out_default}" python3 -I "$payload" "$@"
