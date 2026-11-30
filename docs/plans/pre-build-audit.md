@@ -290,7 +290,7 @@ remote models.
 "nouveau" is the open-source NVIDIA graphics driver. NetBSD ships it
 (`sys/external/bsd/drm2/nouveau`); OpenBSD does not. "nouveau" next to "BSD"
 therefore reads as that driver.
-1. **Treat nouveauBSD as a working name and settle the final name, with a
+1. **Treat the name as a working name and settle the final name, with a
    trademark search, before any release artifact exists (recommended).** For:
    name confusion only does harm once there are downloads and package names
    to confuse; decided together with distribution at go-live. Against: every
@@ -302,7 +302,7 @@ therefore reads as that driver.
    no work. Against: the confusion stays; a later forced rename costs more.
 
 **Outcome:** option 2. The project is PukaraBSD from 2026-11-30 (decision AT).
-This audit keeps the old name where it describes the state it audited.
+The working name it replaced began with the driver's name, which is why this item was raised.
 
 ### C8. Two decision lists
 `DECISIONS.md` holds D1 to D10 and the plans index holds A to AM. They do not
