@@ -19,44 +19,59 @@
 #
 # Decision AV (docs/plans/23-build-release.md): agents reach the repository
 # host through a GitHub App. This script runs on the maintainer's machine,
-# never in a sandbox. It asks the hardware token that holds the App's
-# private key for one signature, exchanges that for an installation token
-# limited to one repository and two permissions, checks that the host
-# granted no more than that, and hands the token to the sandbox proxy.
+# never in a sandbox. It has the App's private key make one signature,
+# exchanges that for an installation token limited to one repository and
+# two permissions, checks that the host granted no more than that, and
+# hands the token to the sandbox proxy.
 #
-# The private key is never read: the token signs, after a PIN and a touch.
+# The App's key is used in one of two ways.
 #
-# More than one token may be plugged in. A PIN typed at the wrong one uses
-# up one of that token's tries, so the choice is never left to chance. The
-# App key's slot carries a certificate with a known name, and certificates
-# can be read without a PIN. Only the one token that has it is asked for a
-# PIN; every other token is read, never logged in to and never written to.
+# 1. --encrypted-key FILE (in use now). The key is a file encrypted to an
+#    OpenPGP key whose private half is on a person's hardware token. gpg
+#    asks that token to decrypt it, which needs the token's PIN, and the
+#    key goes down a pipe to openssl for one signature. It is never written
+#    to disk in the clear and this script never holds it. Afterwards the
+#    token is made to forget its PIN. Weaker than way 2: for that moment
+#    the key is in this machine's memory, and no touch is involved unless
+#    the token demands one for decryption.
 #
-# What exists on this machine is a request credential that lives ten
+# 2. A hardware token that holds the App's key itself (the target). The
+#    key is never read: the token signs through PKCS#11 after a PIN and a
+#    touch. More than one token may be plugged in, and a PIN typed at the
+#    wrong one uses up one of that token's tries, so the choice is never
+#    left to chance. The App key's slot carries a certificate with a known
+#    name, and certificates can be read without a PIN. Only the one token
+#    that has it is asked for a PIN; every other token is read, never
+#    logged in to and never written to.
+#
+# What else exists on this machine is a request credential that lives ten
 # minutes and an access token that lives one hour. Both are kept in a
 # private directory in memory-backed storage where the system has one, and
 # removed on exit.
 #
 # Usage:
-#   mint-agent-token.sh --client-id ID --sandbox NAME
-#   mint-agent-token.sh --client-id ID --print      (token to standard output)
+#   mint-agent-token.sh --client-id ID --sandbox NAME --encrypted-key FILE
+#   mint-agent-token.sh --client-id ID --sandbox NAME        (hardware token)
+#   add --print to write the token to standard output instead of calling sbx
 #
-# Options (each also has an environment variable):
-#   --client-id ID      the App's client ID             PUKARA_APP_CLIENT_ID
-#   --sandbox NAME      sandbox that receives the token PUKARA_SANDBOX
-#   --repo OWNER/NAME   repository to limit the token to
-#                       (default Mosaic-Software-SpA/PukaraBSD)
-#   --key-id HEX        PKCS#11 id of the key (default 02, which is the
-#                       PIV signature slot 9c under OpenSC)
-#                                                       PUKARA_PKCS11_KEY_ID
-#   --module PATH       PKCS#11 module (default: OpenSC's)
-#                                                       PUKARA_PKCS11_MODULE
-#   --cert-name NAME    name (CN) on the certificate that marks the App
-#                       key's token (default pukarabsd-agent)
-#   --print             write the token to standard output; do not call sbx
+# Options (some also have an environment variable):
+#   --client-id ID        the App's client ID             PUKARA_APP_CLIENT_ID
+#   --sandbox NAME        sandbox that receives the token PUKARA_SANDBOX
+#   --encrypted-key FILE  the App's key, OpenPGP-encrypted PUKARA_APP_KEY_FILE
+#   --repo OWNER/NAME     repository to limit the token to
+#                         (default Mosaic-Software-SpA/PukaraBSD)
+#   --print               write the token to standard output; do not call sbx
+#  For way 2 only:
+#   --key-id HEX          PKCS#11 id of the key (default 02, which is the
+#                         PIV signature slot 9c under OpenSC)
+#                                                         PUKARA_PKCS11_KEY_ID
+#   --module PATH         PKCS#11 module (default: OpenSC's)
+#                                                         PUKARA_PKCS11_MODULE
+#   --cert-name NAME      name (CN) on the certificate that marks the App
+#                         key's token (default pukarabsd-agent)
 #
-# Needs: pkcs11-tool (OpenSC), openssl, curl, python3, base64, and sbx
-# unless --print.
+# Needs: openssl, curl, python3, base64; gpg for way 1 or pkcs11-tool
+# (OpenSC) for way 2; and sbx unless --print.
 #
 # Known weakness: `sbx secret set` takes the token as an argument, so for
 # that moment other processes of the same user can read it from the process
@@ -70,6 +85,7 @@ say() { printf '%s\n' "$*" >&2; }
 
 client_id=${PUKARA_APP_CLIENT_ID:-}
 sandbox=${PUKARA_SANDBOX:-}
+key_file=${PUKARA_APP_KEY_FILE:-}
 repo=Mosaic-Software-SpA/PukaraBSD
 key_id=${PUKARA_PKCS11_KEY_ID:-02}
 module=${PUKARA_PKCS11_MODULE:-}
@@ -84,6 +100,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--client-id)   client_id=${2:?}; shift 2 ;;
 	--sandbox)     sandbox=${2:?}; shift 2 ;;
+	--encrypted-key) key_file=${2:?}; shift 2 ;;
 	--repo)        repo=${2:?}; shift 2 ;;
 	--key-id)      key_id=${2:?}; shift 2 ;;
 	--module)      module=${2:?}; shift 2 ;;
@@ -113,14 +130,40 @@ http://127.0.0.1:*) proto='=http' ;;
 *)                  die "refusing to send credentials to $api" ;;
 esac
 
-need="pkcs11-tool openssl curl python3 base64"
+if [ -n "$key_file" ]; then
+	if [ ! -f "$key_file" ] || [ ! -r "$key_file" ]; then
+		die "--encrypted-key: cannot read $key_file"
+	fi
+	# A key in the clear must never be on disk; refuse to use one that is.
+	if grep -q -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' "$key_file"; then
+		die "$key_file is not encrypted. Delete that key at the host and make a new one"
+	fi
+fi
+
+need="openssl curl python3 base64"
+if [ -n "$key_file" ]; then need="$need gpg"; else need="$need pkcs11-tool"; fi
 [ "$print_only" -eq 1 ] || need="$need sbx"
 for tool in $need; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed"
 done
 
 work=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/mint-agent-token.XXXXXXXX")
-trap 'rm -rf "$work"' EXIT
+# After a PIN has been entered, an OpenPGP token stays unlocked for
+# decryption, and decryption may need no touch: any program of this user
+# could then decrypt the App's key unseen. Ending GnuPG's card daemon makes
+# the token forget the PIN. The daemon starts again by itself when needed.
+unlocked=0
+relock() {
+	if [ "$unlocked" -eq 1 ] && command -v gpgconf >/dev/null 2>&1; then
+		gpgconf --kill scdaemon >/dev/null 2>&1 || true
+	fi
+	unlocked=0
+}
+cleanup() {
+	rm -rf "$work"
+	relock
+}
+trap cleanup EXIT
 
 b64url() { base64 | tr -d '\n=' | tr '+/' '-_'; }
 
@@ -151,14 +194,7 @@ except Exception:
 print(doc)' "$@"
 }
 
-# ---- 1. The request credential: a JWT signed by the hardware token -------
-
-# pkcs11-tool reads the PIN itself, with echo turned off; this script never
-# sees it. Its messages go to standard error so that --print leaves
-# standard output clean, which means both of these must be the terminal.
-if [ ! -t 0 ] || [ ! -t 2 ]; then
-	die "run this from a terminal: the token's PIN is asked for and read there"
-fi
+# ---- 1. The request credential: a JWT signed with the App's key ----------
 
 now=$(date +%s)
 header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
@@ -168,54 +204,88 @@ claims=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' \
 	$((now - 60)) $((now + 540)) "$client_id" | b64url)
 printf '%s.%s' "$header" "$claims" > "$work/signing-input"
 
-# GnuPG's card daemon holds a token exclusively while it runs; ask it to
-# let go. It starts again by itself the next time gpg needs the card.
-if command -v gpgconf >/dev/null 2>&1; then
-	gpgconf --kill scdaemon >/dev/null 2>&1 || true
-fi
-
-p11=(pkcs11-tool)
-[ -z "$module" ] || p11+=(--module "$module")
-
-# Which token holds the App's key? Look at every token that is present,
-# without logging in to any of them, for a certificate with the expected
-# name on the expected key id.
-matches=()
-slots=$("${p11[@]}" --list-token-slots 2>/dev/null |
-	sed -n 's/^Slot [0-9]* (\(0x[0-9a-fA-F]*\)).*/\1/p') || true
-for candidate in $slots; do
-	cert=$work/cert-$candidate.der
-	"${p11[@]}" --slot "$candidate" --read-object --type cert --id "$key_id" \
-		--output-file "$cert" >/dev/null 2>&1 || continue
-	[ -s "$cert" ] || continue
-	subject=$(openssl x509 -inform DER -in "$cert" -noout -subject -nameopt RFC2253 2>/dev/null) || continue
-	if [ "$subject" = "subject=CN=$cert_name" ]; then
-		matches+=("$candidate")
+# Way 1: the key is decrypted by a person's OpenPGP token and goes straight
+# down a pipe to openssl. Nothing is written to disk and the key is never
+# in a variable of this script.
+sign_with_encrypted_key() {
+	say "Decrypting the App's key with your OpenPGP token; it will ask for its PIN."
+	if [ -t 0 ]; then
+		GPG_TTY=$(tty)
+		export GPG_TTY
 	fi
-done
-if [ "${#matches[@]}" -eq 0 ]; then
-	say "Hint: is the token plugged in, and is the smartcard service running"
-	say "(for example: sudo systemctl start pcscd.socket)?"
-	die "no token holds a certificate named $cert_name on key id $key_id; no PIN was asked for"
-fi
-if [ "${#matches[@]}" -gt 1 ]; then
-	die "${#matches[@]} tokens hold a certificate named $cert_name; leave one plugged in. No PIN was asked for"
-fi
-slot=${matches[0]}
-fingerprint=$(openssl x509 -inform DER -in "$work/cert-$slot.der" -noout -pubkey |
-	openssl pkey -pubin -outform DER | openssl sha256 -binary | base64)
-say "Using the token whose key has the fingerprint SHA256:$fingerprint"
-say "(the repository host shows the same value beside the App's key)."
+	unlocked=1
+	local failed=0
+	openssl dgst -sha256 -sign <(gpg --quiet --decrypt -- "$key_file") \
+		-out "$work/signature" "$work/signing-input" >&2 || failed=1
+	# Lock the token again at once, not when the script ends.
+	relock
+	[ "$failed" -eq 0 ] || die "could not decrypt the App's key, or could not sign with it"
+}
 
-sign=("${p11[@]}" --slot "$slot" --sign --mechanism SHA256-RSA-PKCS --id "$key_id" --login
-	--input-file "$work/signing-input" --output-file "$work/signature")
+# Way 2: a hardware token holds the key and signs through PKCS#11.
+sign_with_token() {
+	# pkcs11-tool reads the PIN itself, with echo turned off; this script never
+	# sees it. Its messages go to standard error so that --print leaves
+	# standard output clean, which means both of these must be the terminal.
+	if [ ! -t 0 ] || [ ! -t 2 ]; then
+		die "run this from a terminal: the token's PIN is asked for and read there"
+	fi
 
-say "Signing the request with the hardware token."
-say "Enter the token's PIN when asked (it may be asked twice), then touch the token."
-if ! "${sign[@]}" >&2; then
-	die "the hardware token did not sign"
+	# GnuPG's card daemon holds a token exclusively while it runs; ask it to
+	# let go. It starts again by itself the next time gpg needs the card.
+	if command -v gpgconf >/dev/null 2>&1; then
+		gpgconf --kill scdaemon >/dev/null 2>&1 || true
+	fi
+
+	p11=(pkcs11-tool)
+	[ -z "$module" ] || p11+=(--module "$module")
+
+	# Which token holds the App's key? Look at every token that is present,
+	# without logging in to any of them, for a certificate with the expected
+	# name on the expected key id.
+	matches=()
+	slots=$("${p11[@]}" --list-token-slots 2>/dev/null |
+		sed -n 's/^Slot [0-9]* (\(0x[0-9a-fA-F]*\)).*/\1/p') || true
+	for candidate in $slots; do
+		cert=$work/cert-$candidate.der
+		"${p11[@]}" --slot "$candidate" --read-object --type cert --id "$key_id" \
+			--output-file "$cert" >/dev/null 2>&1 || continue
+		[ -s "$cert" ] || continue
+		subject=$(openssl x509 -inform DER -in "$cert" -noout -subject -nameopt RFC2253 2>/dev/null) || continue
+		if [ "$subject" = "subject=CN=$cert_name" ]; then
+			matches+=("$candidate")
+		fi
+	done
+	if [ "${#matches[@]}" -eq 0 ]; then
+		say "Hint: is the token plugged in, and is the smartcard service running"
+		say "(for example: sudo systemctl start pcscd.socket)?"
+		die "no token holds a certificate named $cert_name on key id $key_id; no PIN was asked for"
+	fi
+	if [ "${#matches[@]}" -gt 1 ]; then
+		die "${#matches[@]} tokens hold a certificate named $cert_name; leave one plugged in. No PIN was asked for"
+	fi
+	slot=${matches[0]}
+	fingerprint=$(openssl x509 -inform DER -in "$work/cert-$slot.der" -noout -pubkey |
+		openssl pkey -pubin -outform DER | openssl sha256 -binary | base64)
+	say "Using the token whose key has the fingerprint SHA256:$fingerprint"
+	say "(the repository host shows the same value beside the App's key)."
+
+	sign=("${p11[@]}" --slot "$slot" --sign --mechanism SHA256-RSA-PKCS --id "$key_id" --login
+		--input-file "$work/signing-input" --output-file "$work/signature")
+
+	say "Signing the request with the hardware token."
+	say "Enter the token's PIN when asked (it may be asked twice), then touch the token."
+	if ! "${sign[@]}" >&2; then
+		die "the hardware token did not sign"
+	fi
+}
+
+if [ -n "$key_file" ]; then
+	sign_with_encrypted_key
+else
+	sign_with_token
 fi
-[ -s "$work/signature" ] || die "the hardware token returned an empty signature"
+[ -s "$work/signature" ] || die "no signature was produced"
 
 {
 	printf 'Authorization: Bearer %s.%s.' "$header" "$claims"

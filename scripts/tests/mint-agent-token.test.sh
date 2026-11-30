@@ -20,16 +20,19 @@
 # address stands in for the repository host and checks the signature the
 # way the host would, and a fake `sbx` records what it is handed.
 #
-# Not covered: a real hardware token (PIN prompt twice, touch), the real
-# host, and the real sbx.
+# The script's other way of using the key, a file encrypted to an OpenPGP
+# key, is tested with a software OpenPGP key in a throwaway GnuPG home.
 #
-# Needs: softhsm2-util, pkcs11-tool, openssl, python3, curl.
+# Not covered: a real hardware token (PIN prompt, touch), the real host,
+# and the real sbx.
+#
+# Needs: softhsm2-util, pkcs11-tool, gpg, openssl, python3, curl.
 
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 script=$here/../mint-agent-token.sh
 
-for tool in softhsm2-util pkcs11-tool openssl python3 curl; do
+for tool in softhsm2-util pkcs11-tool gpg gpgconf openssl python3 curl; do
 	command -v "$tool" >/dev/null 2>&1 || { echo "SKIP: $tool is not installed"; exit 77; }
 done
 softhsm=
@@ -41,8 +44,12 @@ done
 
 T=$(mktemp -d)
 server=
-trap '[ -z "$server" ] || kill "$server" 2>/dev/null; rm -rf "$T"' EXIT
+trap '[ -z "$server" ] || kill "$server" 2>/dev/null
+	gpgconf --homedir "$T/gnupg" --kill all 2>/dev/null
+	gpgconf --homedir "$T/gnupg-other" --kill all 2>/dev/null
+	rm -rf "$T"' EXIT
 mkdir "$T/tokens" "$T/bin" "$T/tmp"
+mkdir -m 700 "$T/gnupg" "$T/gnupg-other"
 
 # --- a software token holding two keys: 02 is the App's, 03 is a stranger's
 printf 'directories.tokendir = %s\nobjectstore.backend = file\nlog.level = ERROR\n' \
@@ -73,6 +80,24 @@ softhsm2-util --import "$T/other.pem" --token other --label other --id 02 --pin 
 put_cert other 02 someone-else "$T/other.pem"
 put_cert other 04 shared "$T/other.pem"
 put_cert test 04 shared "$T/key02.pem"
+
+# --- the encrypted-key way: a software OpenPGP key stands in for the key on
+# the maintainer's token. The App's key is encrypted to it in the form the
+# host delivers ("BEGIN RSA PRIVATE KEY"). Also: a stranger's key encrypted
+# the same way, and a file encrypted to a key this GnuPG home does not have.
+new_pgp_key() { # new_pgp_key HOMEDIR ADDRESS
+	gpg --homedir "$1" --batch --quiet --pinentry-mode loopback --passphrase '' \
+		--quick-generate-key "$2" default default never 2>/dev/null
+}
+encrypt_to() { # encrypt_to HOMEDIR ADDRESS INPUT OUTPUT
+	gpg --homedir "$1" --batch --quiet --trust-model always -r "$2" -o "$4" -e "$3"
+}
+new_pgp_key "$T/gnupg" maintainer@example.invalid
+new_pgp_key "$T/gnupg-other" other@example.invalid
+openssl pkey -in "$T/key02.pem" -traditional -out "$T/app-key.pem"
+encrypt_to "$T/gnupg" maintainer@example.invalid "$T/app-key.pem" "$T/app-key.gpg"
+encrypt_to "$T/gnupg" maintainer@example.invalid "$T/key03.pem" "$T/stranger-key.gpg"
+encrypt_to "$T/gnupg-other" other@example.invalid "$T/app-key.pem" "$T/locked-key.gpg"
 
 # --- fakes for sbx and gpgconf: record the arguments, do nothing else
 for name in sbx gpgconf; do
@@ -196,7 +221,7 @@ EOF
 run() {
 	: > "$T/sbx.log"; : > "$T/requests.log"
 	rc=0
-	env PATH="$T/bin:$PATH" TMPDIR="$T/tmp" XDG_RUNTIME_DIR= \
+	env PATH="$T/bin:$PATH" TMPDIR="$T/tmp" XDG_RUNTIME_DIR= GNUPGHOME="$T/gnupg" \
 		PUKARA_GITHUB_API="${API:-$api}" python3 -I "$T/drive.py" "$T/out" "$T/err" 1234 \
 		"$script" --repo Org/Repo --module "$softhsm" "$@" || rc=$?
 }
@@ -258,6 +283,26 @@ check "no sandbox and no --print is refused"        sh -c "[ $rc -ne 0 ] && [ ! 
 env PATH="$T/bin:$PATH" TMPDIR="$T/tmp" PUKARA_GITHUB_API="$api" "$script" --repo Org/Repo \
 	--module "$softhsm" --client-id Iv23test --sandbox testbox < /dev/null > "$T/out" 2> "$T/err" || rc=$?
 check "running without a terminal is refused"       sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'from a terminal' '$T/err'"
+check "failures leave no working files behind"      sh -c "[ -z \"\$(ls -A '$T/tmp')\" ]"
+
+# --- the encrypted-key way
+echo ok > "$T/mode"
+: > "$T/gpgconf.log"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "an encrypted key file yields a token"        sh -c "[ $rc -eq 0 ] && grep -qx 'secret set github --sandbox testbox -t $token' '$T/sbx.log'"
+check "no hardware token is involved"               sh -c "! grep -q 'Logging in' '$T/err'"
+check "the OpenPGP token is locked again, once"     sh -c "[ \"\$(cat '$T/gpgconf.log')\" = '--kill scdaemon' ]"
+check "the key is not left on disk"                 sh -c "[ -z \"\$(ls -A '$T/tmp')\" ] && ! grep -rqs 'PRIVATE KEY' '$T/tmp' '$T/out' '$T/err'"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/stranger-key.gpg"
+check "another key in the file is refused by the host" sh -c "[ $rc -ne 0 ] && [ ! -s '$T/sbx.log' ] && grep -q 'HTTP 401' '$T/err'"
+: > "$T/gpgconf.log"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/locked-key.gpg"
+check "a file that cannot be decrypted: refused"    sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'could not decrypt' '$T/err'"
+check "and the token is still locked again"         grep -qx -- '--kill scdaemon' "$T/gpgconf.log"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.pem"
+check "a key file in the clear is refused"          sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'is not encrypted' '$T/err'"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/no-such-file"
+check "a missing key file is refused"               sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'cannot read' '$T/err'"
 check "failures leave no working files behind"      sh -c "[ -z \"\$(ls -A '$T/tmp')\" ]"
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
