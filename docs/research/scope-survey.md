@@ -135,7 +135,7 @@ Commits mentioning it: 526 in the remaining twelve weeks of 2015, then 135
 2026. One mechanism took hundreds of commits across the whole userland to roll
 out and still needs upkeep eleven years later.
 
-## What this means for nouveauBSD
+## What this means for PukaraBSD
 
 1. **A fork is a tracking commitment before it is a design.** Staying current
    with one upstream means triaging about 20 commits a day (OpenBSD) or 13

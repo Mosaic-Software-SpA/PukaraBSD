@@ -1,6 +1,6 @@
 # Survey: how other systems isolate untrusted AI agents
 
-Compiled 2026-11-30 by a research sub-agent and reviewed before saving. It informs plans 04, 18 and 26; it records what other systems do, not decisions for nouveauBSD.
+Compiled 2026-11-30 by a research sub-agent and reviewed before saving. It informs plans 04, 18 and 26; it records what other systems do, not decisions for PukaraBSD.
 
 ## How to read the markers
 

@@ -1,4 +1,4 @@
-# nouveauBSD research handoff
+# PukaraBSD research handoff
 
 Research resumed on 2026-11-30. This file records what has been researched, what
 could not be reached, and what remains. Design decisions are in the

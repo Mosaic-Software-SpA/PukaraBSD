@@ -4,7 +4,7 @@ Research: upstream OpenBSD manual sources at
 [`openbsd/src` revision `1cac7abf44afd71ec895848c675f1a695fad7a76`](https://github.com/openbsd/src/tree/1cac7abf44afd71ec895848c675f1a695fad7a76),
 inspected 2026-11-29. Links below point to the live manuals; the pinned source
 revision preserves the inspected text. These are design inputs, not evidence
-that nouveauBSD has implemented or tested the proposed controls.
+that PukaraBSD has implemented or tested the proposed controls.
 
 | Manual | Relevant behavior | Agent-workflow implication |
 |---|---|---|

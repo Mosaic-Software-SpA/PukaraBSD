@@ -1,4 +1,6 @@
-# nouveauBSD
+# PukaraBSD
+
+*A pukara is a hilltop fortress of the Andes. The project was called nouveauBSD until 2026-11-30.*
 
 A security-first BSD. **Foundation:** OpenBSD (security model, hardening culture, minimal base).
 **NetBSD's role:** reference and a source of selected pieces ported deliberately, not a second base (see [project-level decisions](docs/plans/README.md)).

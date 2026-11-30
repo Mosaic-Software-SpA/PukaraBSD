@@ -301,6 +301,9 @@ therefore reads as that driver.
 3. **Keep the name and add a line that it is unrelated to the driver.** For:
    no work. Against: the confusion stays; a later forced rename costs more.
 
+**Outcome:** option 2. The project is PukaraBSD from 2026-11-30 (decision AT).
+This audit keeps the old name where it describes the state it audited.
+
 ### C8. Two decision lists
 `DECISIONS.md` holds D1 to D10 and the plans index holds A to AM. They do not
 contradict each other today, but D4 and D9 already overlap with Q, AJ, AD and

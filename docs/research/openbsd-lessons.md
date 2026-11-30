@@ -41,7 +41,7 @@ The patches themselves were not reviewed: the patch host was unreachable and the
 
 Observations:
 - Imported code accounts for about a third of the entries. Keeping the base small reduces errata volume directly.
-- Erratum 018 is labelled RELIABILITY. Secondary press reports (for example [Security Affairs](https://securityaffairs.com/?p=201285)) say Calif chained it with a separate kernel bug into a public local-root exploit. The primary write-up was not retrieved. nouveauBSD triage (plan 24) should treat kernel memory-safety "reliability" bugs as security issues until shown otherwise.
+- Erratum 018 is labelled RELIABILITY. Secondary press reports (for example [Security Affairs](https://securityaffairs.com/?p=201285)) say Calif chained it with a separate kernel bug into a public local-root exploit. The primary write-up was not retrieved. PukaraBSD triage (plan 24) should treat kernel memory-safety "reliability" bugs as security issues until shown otherwise.
 - Probable commit matches, based on component, description and date order rather than on reviewing the patches: 010 ≈ [df56bb94ae](https://github.com/openbsd/src/commit/df56bb94aea0d6e121ffe707870d5dfb0657f1cf), 054 ≈ [8d5be67d2d](https://github.com/openbsd/src/commit/8d5be67d2d3961aa4d7ab3674ce793910d5b07bc), 057 ≈ [4112720b94](https://github.com/openbsd/src/commit/4112720b9484adea19b5d2c5525b08be6066bf95).
 
 ## TODO passes

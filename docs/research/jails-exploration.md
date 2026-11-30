@@ -21,7 +21,7 @@ feature (DragonFly inherited them), so using them means porting.
 
 A kernel object (`struct prison`) attached to a process's credentials. It is
 inherited across fork and exec and cannot be left. That is the property
-nouveauBSD is missing: OpenBSD clears `unveil` on exec
+PukaraBSD is missing: OpenBSD clears `unveil` on exec
 ([plan 26](../plans/26-ai-agent-safeguards.md)). Keyed on that object, the
 kernel enforces:
 

@@ -1,6 +1,6 @@
 # Survey: AI-agent tooling in desktop and developer Linux distributions
 
-Date of survey: 2026-11-30. Compiled by a research sub-agent from clones and the GitHub search API, and spot-checked before saving. Nothing from the clones was executed. It informs plan 26; it records what other projects do, not decisions for nouveauBSD.
+Date of survey: 2026-11-30. Compiled by a research sub-agent from clones and the GitHub search API, and spot-checked before saving. Nothing from the clones was executed. It informs plan 26; it records what other projects do, not decisions for PukaraBSD.
 
 ## Sources and snapshots
 

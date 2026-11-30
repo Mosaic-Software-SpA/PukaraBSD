@@ -55,7 +55,7 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | AQ | **An agent's work leaves a cell only as a reviewed export through the broker.** | Plan 26. |
 | AR | **Bugs found in OpenBSD's code are reported to OpenBSD privately first,** reproduced and explained by a person; fixes offered upstream are written by a person. | Plan 24. |
 | AS | **Tier 1 is headless and uses remote models only; the model provider is a named party in the threat model.** | `THREAT_MODEL.md`. |
-| AT | **Rename the project now,** before more is published under a name it shares with the NVIDIA graphics driver. | New name not chosen yet. |
+| AT | **The project is named PukaraBSD** (renamed from nouveauBSD on 2026-11-30, because "nouveau" is the NVIDIA graphics driver and NetBSD ships it under that name). | A trademark search is still due before the first release. |
 | AU | **One decision list:** this table. D1 to D10 moved here from `DECISIONS.md` and keep their identifiers. | `DECISIONS.md` is a pointer. |
 
 ### Founding decisions (D1 to D10)
