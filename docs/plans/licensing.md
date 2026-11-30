@@ -5,3 +5,7 @@
 - Excluded from base: GPL, LGPL, CDDL (e.g. ZFS/dtrace) - reviewability/compat of license; build tools separate.
 - Process: license scan in CI; imports require NOTICE entry.
 - Firmware blobs: separate package, redistribution terms checked, hash-pinned.
+- **Open: the legal standing of agent-written work in our own tree.** OpenBSD and NetBSD decline or restrict machine-generated code because its copyright position is unclear (plan 24, decision AR). Most of this repository is written with agents and carries a Mosaic Software SpA copyright notice (decision Y). This is a legal question and needs a lawyer, not an engineer. Options, recommended first:
+  1. Take legal advice before the first release on what the notice may claim for agent-written work. Until then keep provenance exact: every agent-written commit says so, as now, and nothing agent-written is offered upstream. For: decided by someone qualified; nothing irreversible meanwhile. Against: cost; an open question until then.
+  2. Require that the trusted computing base be written by people, with agents reviewing and testing only. For: no doubt about authorship where it matters most, and that code could be offered upstream. Against: much slower.
+  3. Leave it. For: no work. Against: the licence grant on agent-written parts may rest on a copyright that does not exist, and that code can never go upstream.
