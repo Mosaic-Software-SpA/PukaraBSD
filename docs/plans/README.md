@@ -44,7 +44,7 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | AF | **Tier-1 storage: passphrase disk encryption as shipped, TPM sealing later, no suspend or hibernate.** | Plans 02, 08. |
 | AG | **Two sshd instances, both off until setup:** administration and a broker-only approval endpoint. | Plan 13. |
 | AH | **A small curated package set that we build and sign.** | Plan 15. |
-| AI | **Hybrid signing chain:** a dedicated offline token's key signs the firmware link; every later link needs both a classical and a post-quantum signature. | Post-quantum key held offline; scheme open (plan 14). One exception: AX. |
+| AI | **One signing chain of a stated minimum strength:** a dedicated offline token's RSA key signs the firmware link; every later link carries one Ed25519 signature; nothing weaker than about 128 bits is accepted; every signed object names its algorithm, so that one can be replaced by a signed update. | Revised on 2026-12-01 (BV). Release keys are short-lived and signed by an offline root (AA) (plan 14). |
 | AJ | **Approval and administration keys are FIDO2 with a PIN and a touch on every use;** two tokens per person. | U2F-only and OpenPGP-agent keys rejected (plan 23). |
 | AK | **The firmware-link key lives on a dedicated offline signing token:** its own key per token, generated on an air-gapped machine without persistent storage; stored sealed and split across two sites. | Not provisioned yet (plans 14, 23). |
 | AL | **No record of a signing token's PIN exists;** it is known only to its holder. | Cost: a lost PIN kills that token (plan 23). |
@@ -59,10 +59,10 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | AU | **One decision list:** this table. D1 to D10 moved here from `DECISIONS.md` and keep their identifiers. | `DECISIONS.md` is a pointer. |
 | AV | **Agents reach the repository host through a GitHub App** installed on this repository only, with one-hour tokens minted by a person; main accepts changes only by approved pull request. | Enforces Z (plan 23). |
 | AW | **One maintainer for now, so no second reviewer.** The review by a person who did not direct the change (Z) is suspended until a second person joins; the maintainer reads and merges every change. | One person both directs and checks changes to the trusted base. What stands in meanwhile: AZ. |
-| AX | **The post-quantum requirement yields where a kernel is relinked on the machine:** that one link may carry a classical signature only. | An exception to AI, made so that its conflict with U does not hold up the project. The machine's TPM key vouches for that link (BA). |
+| AX | **Withdrawn on 2026-12-01.** It was an exception to the first form of AI, which BV replaced. | A kernel relinked on the machine is signed by the machine's TPM key (U, BA). |
 | AY | **No money is spent for now.** Whatever needs a purchase or a fee is a target, not a present requirement. | Touches AJ, AK, the dedicated build machine (X), a token of its own for the App's key (AV) and legal advice (licensing). None is due before the first signed release. |
 | AZ | **A second read after a day's wait, and a review by an agent that took no part, stand in for the second reviewer** on changes to the trusted base. | Fills the gap that AW leaves, until a second person joins. What an automated reviewer finds is a claim: each finding is checked against the code before anything is changed (plan 23). |
-| BA | **The machine's TPM key vouches for a kernel relinked on the machine,** with a classical signature only. | Decision U as written, under the exception of AX. Machines without a TPM keep the pool of kernels linked in advance (plan 14). |
+| BA | **The machine's TPM key vouches for a kernel relinked on the machine.** | Decision U as written. Machines without a TPM keep the pool of kernels linked in advance (plan 14). |
 | BB | **The maintainer signs one merge for each pull request,** made on their own machine and pushed by them. | Settles what "signed by a human-held key" (Z) covers: the merge is signed, the agent's commits inside it are not. The push uses the administrator's right, so the pull-request rule gates agents and not the maintainer (plan 23). |
 | BC | **The touch rule for commit signing (AM) is a rule the key holder follows for now;** signing moves to an SSH key in a FIDO2 token once one can be bought (AY). | Until then nobody can check it (plan 23). |
 | BD | **The model of the offline signing token is chosen when it can be bought,** by testing a candidate against the written requirements. | Boot-chain work before then uses test keys only (plan 14). |
@@ -83,6 +83,9 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | BS | **Packages add entries through their own signed lists, taken in only at early boot, and those entries are valid only inside a cell.** | What may run cannot grow on a running system. A reboot to add a tool, which stops every cell. Base may need packages at build time only (plan 21). |
 | BT | **Models are written in TLA+ first; Tamarin is added for the approval protocol** when its messages are written down and before the protocol is called stable. | Until then the protocol is checked against a hand-written attacker only. A second tool to learn later. |
 | BU | **Switching off the approval of departures (BN) is itself an approved operation; switching it on again needs none.** | Root on the host cannot remove the check alone. An operator who has lost the approval key can switch it off only through recovery (AA) (plan 01). |
+| BV | **Decision AI is revised: one signature for each link, a minimum strength, and algorithms that can be replaced.** The second signature scheme that AI first asked for is dropped. | AX is withdrawn. The choices about that scheme and its key are closed, and so is the one about SSH host keys, which stay Ed25519 as OpenBSD ships them. What the replacement says was written by the agent at the maintainer's direction (plan 14). |
+| BW | **The machine's TPM key vouches for everything in the machine-signed record:** the relinked kernel, the relinked libraries and the entries for machine-local files. | More than the kernel rests on a key that lives in the machine (plan 14). |
+| BX | **Login shells on the host carry the flag that makes a shell refuse unlisted files.** | Nothing can drop the flag. An operator's own scripts run in a cell or are listed through an approved operation (plan 21). |
 
 ### Founding decisions (D1 to D10)
 Made before the project-level decisions above and moved here from `DECISIONS.md` (decision AU). All are active; the last column says where each is now worked out.
@@ -103,7 +106,7 @@ Made before the project-level decisions above and moved here from `DECISIONS.md`
 ## Order of work (decision AN, 2026-11-30)
 Foundations first. Each step starts when the one before it works.
 1. A reproducible rebuild of an unmodified OpenBSD release under our keys (N), on the QEMU builder (X). The kernel build embeds user, host and date (`sys/conf/newvers.sh`), so this already needs patches.
-2. Signing and release tooling with the hybrid signatures (AI), and the written key plan (AA).
+2. Signing and release tooling (AI), and the written key plan (AA).
 3. A debug kernel with the sanitizer (J), syzkaller and the driver harnesses (I).
 4. The cell label and its accounting (S, T), then the egress proxy, the broker and the snapshot daemon (P, Q, R, W).
 5. Load-time verification (K) and signed relinking (U).
@@ -132,14 +135,12 @@ Twenty of the choices listed here on 2026-11-30, and one found in review on 2026
 
 | Choice | Options are in |
 |---|---|
-| Proof that an enrolled key is real hardware; SSH host keys (AJ) | [plan 23](23-build-release.md) |
-| Post-quantum scheme; custody of the post-quantum key (AI) | [plan 14](14-boot-chain.md) |
+| Proof that an enrolled key is real hardware (AJ) | [plan 23](23-build-release.md) |
 | How Perl is covered; the strict mode for interpreters (BR) | [plan 21](21-logging-audit-integrity.md), options to be written when the code has been read |
 | What the second approval mechanism is and what it may approve (BH) | [plan 26](26-ai-agent-safeguards.md) |
 | Legal standing of agent-written work; whether Crush may be shipped (BM) | [licensing](licensing.md) |
 | Perl's licence in base (D2, L) | [licensing](licensing.md) |
 | How a changed machine-local file gets its entry (BR, U) | [plan 21](21-logging-audit-integrity.md) |
-| What tells the bootloader which machine key to trust; what the classical-only exception covers (U, AX, BA) | [plan 14](14-boot-chain.md) |
-| Which shells carry the flag that makes them refuse unlisted files (BR) | [plan 21](21-logging-audit-integrity.md) |
+| What tells the bootloader which machine key to trust (U, BA) | [plan 14](14-boot-chain.md) |
 | How a running VM's disk image is snapshotted (P) | [plan 07](07-filesystems.md) |
 | What a bundle may carry; who chooses the regeneration command (AQ, BL) | [plan 26](26-ai-agent-safeguards.md) |

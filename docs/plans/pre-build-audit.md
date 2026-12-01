@@ -171,7 +171,7 @@ No milestones exist beyond "rebuild an unmodified release" (decision N). The
 kernel build embeds user, host and date (`sys/conf/newvers.sh`), so even that
 first milestone needs patches.
 1. **Foundations first (recommended).** In order: a reproducible rebuild of an
-   unmodified release; signing and release tooling with the hybrid signatures
+   unmodified release; signing and release tooling
    (AI); a debug kernel with the sanitizer and syzkaller (I, J); the cell label
    and its accounting (S, T), then the proxy, broker and snapshot daemon;
    load-time verification (K); verified boot (AD, AK, U); the installer. For:
@@ -213,7 +213,7 @@ OpenBSD's installer is a 3,752-line shell script
 disk and supports unattended installs from a response file.
 1. **Keep OpenBSD's installer and change only what the decisions require
    (recommended):** encryption on by default (AF), our install sets (M), sets
-   verified with the hybrid signatures (AI), nothing listening afterwards
+   whose signatures are verified (AI), nothing listening afterwards
    (AG), then a first-boot step on the console that enrols the FIDO2 keys (AJ)
    and chooses the approval path (Q). For: the least new code running as root
    before any protection exists; stays mergeable with upstream. Against: a
