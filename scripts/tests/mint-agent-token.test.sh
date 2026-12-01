@@ -108,10 +108,15 @@ for name in sbx gpgconf; do
 	chmod +x "$T/bin/$name"
 done
 # Three more, each switched by a file: gpgconf can be made to fail, pgrep to
-# report a card daemon that is still running, and gpg to fail after it has
-# written its output.
+# report a card daemon (one that stays alive: this test's own shell; or one
+# that ends: a process that has already finished), and gpg to fail after it
+# has written its output.
+true &
+gone_pid=$!
+wait "$gone_pid"
 printf '[ ! -e "%s/gpgconf-fails" ]\n' "$T" >> "$T/bin/gpgconf"
-printf '#!/bin/sh\n[ -e "%s/scdaemon-stuck" ]\n' "$T" > "$T/bin/pgrep"
+printf '#!/bin/sh\nif [ -e "%s/scdaemon-stuck" ]; then echo %s; elif [ -e "%s/scdaemon-ends" ]; then echo %s; else exit 1; fi\n' \
+	"$T" "$$" "$T" "$gone_pid" > "$T/bin/pgrep"
 # shellcheck disable=SC2016  # the text of a script is written, not expanded
 printf '#!/bin/sh\n"%s" "$@"\nrc=$?\n[ ! -e "%s/gpg-fails-late" ] || exit 2\nexit $rc\n' \
 	"$(command -v gpg)" "$T" > "$T/bin/gpg"
@@ -410,6 +415,10 @@ run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
 rm -f "$T/scdaemon-stuck"
 check "the card daemon is still there: nothing is sent" nothing_sent
 check "and the person is told to unplug the token"  shows 'could not be locked again: unplug it now'
+: > "$T/scdaemon-ends"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+rm -f "$T/scdaemon-ends"
+check "the card daemon ended when told to: the mint goes on" sh -c "[ $rc -eq 0 ] && [ -s '$T/sbx.log' ]"
 
 # --- a decryption that fails counts, even after it has written the key out
 : > "$T/gpg-fails-late"; : > "$T/gpgconf.log"

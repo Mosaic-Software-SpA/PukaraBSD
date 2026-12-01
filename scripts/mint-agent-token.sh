@@ -164,19 +164,26 @@ work=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/mint-agent-token.XXXXXXXX"
 # relock returns non-zero when the token may still be unlocked, and leaves
 # the flag set so that the exit handler tries once more. gpgconf reports
 # success even when it ended nothing, so where the process list can be
-# searched, the daemon itself is looked for as well.
+# searched, the daemons that were running are noted first and must be gone
+# afterwards. Each gets a second and a half to end. A daemon that another
+# program starts in the meantime is a new process that was never given the
+# PIN, so it does not count.
 unlocked=0
 relock() {
 	[ "$unlocked" -eq 1 ] || return 0
-	gpgconf --kill scdaemon >/dev/null 2>&1 || return 1
+	local before='' pid try
 	if command -v pgrep >/dev/null 2>&1; then
-		local try
+		before=$(pgrep -u "$(id -u)" -x scdaemon 2>/dev/null) || before=''
+	fi
+	gpgconf --kill scdaemon >/dev/null 2>&1 || return 1
+	for pid in $before; do
+		[[ $pid =~ ^[0-9]+$ ]] || continue
 		for try in 1 2 3 4; do
-			pgrep -u "$(id -u)" -x scdaemon >/dev/null 2>&1 || break
+			kill -0 "$pid" 2>/dev/null || break
 			[ "$try" -lt 4 ] || return 1
 			sleep 0.5
 		done
-	fi
+	done
 	unlocked=0
 }
 cleanup() {
