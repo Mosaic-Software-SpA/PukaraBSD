@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: ISC
+#
+# Copyright (c) 2026 Mosaic Software SpA
+#
+# Permission to use, copy, modify, and distribute this software for any
+# purpose with or without fee is hereby granted, provided that the above
+# copyright notice and this permission notice appear in all copies.
+#
+# THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+# WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+# MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+# ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+# WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+# ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+# OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+#
 # fetch-bsd-lists.sh - politely mirror BSD mailing-list archives from Gmane (NNTP).
 #
 # Source: news.gmane.io, which carries full headers (Message-ID, References,
@@ -12,13 +28,21 @@
 #     names a wait ("try again in 60 seconds", "wait 5 minutes", "retry after 30"),
 #     it sleeps exactly that long (plus 1 s) and continues at full speed. NNTP has no
 #     standard Retry-After field, so the wait can only come from the reply text;
+#   * a stated wait of more than one day is never shortened: the run stops and
+#     says when to run the same command again;
 #   * a refusal without a stated wait, or a silent disconnect, falls back to
 #     exponential backoff (15 s doubling, up to 15 min); aborts after
 #     --max-failures consecutive unexplained failures;
 #   * overview (OVER) is fetched first, so it requests only articles that exist;
 #   * use --interval N to add a fixed pause between commands if you prefer;
 #   * fully resumable: cached articles are never requested again, so
-#     re-running after Ctrl-C or a crash continues where it stopped.
+#     re-running after Ctrl-C or a crash continues where it stopped. A run
+#     ended by Ctrl-C exits with status 130, so nothing takes it for complete.
+#
+# What the server sends is not trusted. Its words reach the terminal, the log
+# and the group list only with every non-printable character replaced by "?",
+# so a reply cannot move the cursor, recolour or rewrite what is shown.
+# Article bytes are stored exactly as received.
 #
 # Usage:
 #   scripts/fetch-bsd-lists.sh --plan         # list matching groups, sizes, ETA; no downloads
@@ -52,10 +76,16 @@ PATTERNS = [
 # Groups matching this are fetched first (most useful for the security research).
 PRIORITY_RE = re.compile(r"(secur|announce|tech|bugs|kern|unix-dev)")
 CHUNK = 1000
+MAX_WAIT = 86400.0  # a server-stated wait longer than this stops the run
+
+
+def clean(text):
+    """Text that is safe to show: every non-printable character becomes "?"."""
+    return "".join(c if c.isprintable() else "?" for c in str(text))
 
 
 def log(msg, fh=None):
-    line = time.strftime("%Y-%m-%d %H:%M:%S ") + msg
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + clean(msg)
     print(line, flush=True)
     if fh:
         fh.write(line + "\n"); fh.flush()
@@ -245,15 +275,23 @@ class Session:
                 self.nntp.close()
                 wait = getattr(e, "retry_after", None)
                 if wait is not None:
-                    wait = max(0.0, min(wait, 86400.0))  # sanity cap: one day
+                    wait = max(0.0, wait)
+                    if not wait <= MAX_WAIT:
+                        # Asked to stay away for longer than a run should
+                        # sleep. Coming back early would break the server's
+                        # limit, so the wait is not shortened: stop instead.
+                        raise SystemExit(clean(
+                            "the server asks for a wait of %s (%s); stopping. Run the "
+                            "same command again after that time to resume."
+                            % (fmt_dur(min(wait, 1e12)), e)))
                     log("rate limited (%s); sleeping %.0fs as requested"
                         % (e, wait + 1), self.logfh)
                     time.sleep(wait + 1)
                     continue
                 self.failures += 1
                 if self.failures >= self.max_failures:
-                    raise SystemExit("giving up after %d consecutive failures: %s"
-                                     % (self.failures, e))
+                    raise SystemExit(clean("giving up after %d consecutive failures: %s"
+                                           % (self.failures, e)))
                 delay = min(900, 15 * 2 ** (self.failures - 1)) * random.uniform(1, 1.3)
                 log("transient error (%s); retry %d/%d in %.0fs"
                     % (e, self.failures, self.max_failures, delay), self.logfh)
@@ -336,11 +374,12 @@ def main():
     with open(os.path.join(base, "groups.tsv"), "w") as f:
         f.write("group\tfirst\tlast\tcount\tdescription\n")
         for g, count, first, last, _ in plan:
-            f.write("%s\t%d\t%d\t%d\t%s\n" % (g, first, last, count, descs.get(g, "")))
+            f.write("%s\t%d\t%d\t%d\t%s\n"
+                    % (clean(g), first, last, count, clean(descs.get(g, ""))))
 
     print("\n%-45s %10s %10s  %s" % ("group", "articles", "cached", "description"))
     for g, count, first, last, have in plan:
-        print("%-45s %10d %10d  %s" % (g, count, have, descs.get(g, "")[:50]))
+        print("%-45s %10d %10d  %s" % (clean(g), count, have, clean(descs.get(g, ""))[:50]))
     requests = total_todo + sum((p[3] - p[2]) // CHUNK + 1 for p in plan)
     if a.interval > 0:
         eta = "ETA at least ~%s at %.2fs/request" % (fmt_dur(requests * a.interval * 1.125), a.interval)
@@ -409,6 +448,7 @@ def main():
         log("all groups complete; %d articles fetched this run" % fetched, logfh)
     except KeyboardInterrupt:
         log("interrupted; re-run the same command to resume (%d fetched this run)" % fetched, logfh)
+        raise  # so that the run ends with status 130 and is not taken for complete
     finally:
         nntp.close()
 
