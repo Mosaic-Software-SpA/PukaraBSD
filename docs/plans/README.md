@@ -58,9 +58,26 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | AT | **The project is named PukaraBSD** (renamed on 2026-11-30: the working name began with "nouveau", which is the NVIDIA graphics driver, and NetBSD ships it under that name). | A trademark search is still due before the first release. |
 | AU | **One decision list:** this table. D1 to D10 moved here from `DECISIONS.md` and keep their identifiers. | `DECISIONS.md` is a pointer. |
 | AV | **Agents reach the repository host through a GitHub App** installed on this repository only, with one-hour tokens minted by a person; main accepts changes only by approved pull request. | Enforces Z (plan 23). |
-| AW | **One maintainer for now, so no second reviewer.** The review by a person who did not direct the change (Z) is suspended until a second person joins; the maintainer reads and merges every change. | One person both directs and checks changes to the trusted base. What stands in meanwhile is open (plan 23). |
-| AX | **The post-quantum requirement yields where a kernel is relinked on the machine:** that one link may carry a classical signature only. | An exception to AI, made so that its conflict with U does not hold up the project. Which key vouches for that link is open (plan 14). |
+| AW | **One maintainer for now, so no second reviewer.** The review by a person who did not direct the change (Z) is suspended until a second person joins; the maintainer reads and merges every change. | One person both directs and checks changes to the trusted base. What stands in meanwhile: AZ. |
+| AX | **The post-quantum requirement yields where a kernel is relinked on the machine:** that one link may carry a classical signature only. | An exception to AI, made so that its conflict with U does not hold up the project. The machine's TPM key vouches for that link (BA). |
 | AY | **No money is spent for now.** Whatever needs a purchase or a fee is a target, not a present requirement. | Touches AJ, AK, the dedicated build machine (X), a token of its own for the App's key (AV) and legal advice (licensing). None is due before the first signed release. |
+| AZ | **A second read after a day's wait, and a review by an agent that took no part, stand in for the second reviewer** on changes to the trusted base. | Fills the gap that AW leaves, until a second person joins. What an automated reviewer finds is a claim: each finding is checked against the code before anything is changed (plan 23). |
+| BA | **The machine's TPM key vouches for a kernel relinked on the machine,** with a classical signature only. | Decision U as written, under the exception of AX. Machines without a TPM keep the pool of kernels linked in advance (plan 14). |
+| BB | **The maintainer signs one merge for each pull request,** made on their own machine and pushed by them. | Settles what "signed by a human-held key" (Z) covers: the merge is signed, the agent's commits inside it are not. The push uses the administrator's right, so the pull-request rule gates agents and not the maintainer (plan 23). |
+| BC | **The touch rule for commit signing (AM) is a rule the key holder follows for now;** signing moves to an SSH key in a FIDO2 token once one can be bought (AY). | Until then nobody can check it (plan 23). |
+| BD | **The model of the offline signing token is chosen when it can be bought,** by testing a candidate against the written requirements. | Boot-chain work before then uses test keys only (plan 14). |
+| BE | **The firmware-link key is RSA of 3072 bits or more on every machine.** A machine whose firmware rejects that size is not supported. | Hardware is excluded for a firmware limit; how much is unknown until machines are tested, the QEMU guest first (plan 14). |
+| BF | **The broker first mediates only operations whose whole effect is named by typed arguments.** Everything else is refused. | There is no "run this program as root". Work that needs an operation off the list waits until one is added (plan 26). |
+| BG | **The broker's counters are kept in an append-only, hash-chained journal, flushed before each dispatch,** and bound to a TPM counter once the driver exists. | Fails closed after a crash. Until the TPM counter exists, restoring an old disk image replays an old journal (plan 26). |
+| BH | **For people who cannot use the default means of approval: one mechanism made usable is the default, and a second mechanism, such as a one-time code, is an option the operator can turn on.** Help text describes both. | The second is the weaker one, because a code is not bound to the request shown; it is off unless turned on. What it is exactly and what it may approve are open (plan 26). |
+| BI | **An approval is tied to its worker by content hash by default; by path and by release are supported as well, and the operator chooses.** Help text and documentation describe all three. | The other two trust more. Choosing one is a visible departure from a default (BN) (plan 26). |
+| BJ | **Workers are short transactions with one commit point.** | A stop before that point undoes everything; after it the worker finishes. Every worker has to be written this way (plan 26). |
+| BK | **The standing policy is written in a small declarative format of our own, with Cedar as the reference.** | Where our format has to settle a question that Cedar has settled, Cedar's answer is read first and a departure is written down. No Cedar code is used (plan 26). |
+| BL | **An export has a size limit, and generated files are verified by generating them again in a clean cell.** | A person reads every line that a person can judge. Regeneration is new code for each kind of generated file (plan 26). |
+| BM | **The first supported agents are Codex and Crush, both.** | Two toolchains to build and pin, Rust and Go. Crush's licence restricts competing use: a legal question to answer before anything is distributed (plan 15, licensing). |
+| BN | **Exceptions to the founding rules have two levels, both visible:** an entry in this list for the project, an approved and logged operation on a machine. An operator may instead set a machine so that it cannot depart from the defaults at all. | No rule is weakened silently. How a machine leaves that setting is open (plan 01). |
+| BO | **Control-flow protection: ship what OpenBSD ships, measure kCFI on the debug kernel, then decide.** | Forward-edge protection stays coarse meanwhile (plan 02). |
+| BP | **A protection we add is brought to every tier-1 architecture at once.** | No architecture lags. Three times the work before anything is tested, and builders for arm64 and riscv64 are needed from the start (plan 06). |
 
 ### Founding decisions (D1 to D10)
 Made before the project-level decisions above and moved here from `DECISIONS.md` (decision AU). All are active; the last column says where each is now worked out.
@@ -99,27 +116,22 @@ Six interfaces are specified in writing before any code for them exists: the cel
 3. **Alloy for the cell rules.** For: light, quick to write, good at tree-shaped structures. Against: checks small instances only; a smaller community.
 4. **A proof assistant (Isabelle or Lean) for both.** For: proofs that hold at every size, as seL4 has. Against: far more work and skill than one maintainer can spend now.
 
+Written on 2026-12-01 to help the choice: option 1 can be taken in two steps. TLA+ comes first, for the cell rules and for the broker's counters, which are a state machine with crashes and restarts (decision BG). Tamarin comes when the approval protocol's messages are written down, and before that protocol is called stable; until then the protocol is modelled in TLA+ with a hand-written attacker, as in option 2. With one maintainer (decision AW) a model checks something only if that person can read it, which speaks for learning one tool well before a second.
+
 None of these tools ships in the system, so the licence rule for base (D2) does not apply to them.
 
 Decision E now reads: new mechanisms start in userland, except the cell label and its accounting (S, T) and load-time verification (K), which are kernel work by decision.
 
-## Open choices (2026-11-30)
-Options for each are written where the second column points, recommended first. Nothing in this table is decided.
+## Open choices (2026-12-01)
+Seventeen of the choices listed here on 2026-11-30 were decided on 2026-12-01 (decisions AZ to BP). These are still open. Options for each are written where the second column points, recommended first.
 
 | Choice | Options are in |
 |---|---|
-| What stands in for the second reviewer (AW) | [plan 23](23-build-release.md) |
-| What the maintainer signs; how the touch rule is checked (Z, AM) | [plan 23](23-build-release.md) |
 | How the host is kept from letting the App approve or merge (AV) | [plan 23](23-build-release.md) |
 | Proof that an enrolled key is real hardware; SSH host keys (AJ) | [plan 23](23-build-release.md) |
-| Which key vouches for a kernel relinked on the machine (AX) | [plan 14](14-boot-chain.md) |
 | Post-quantum scheme; custody of the post-quantum key (AI) | [plan 14](14-boot-chain.md) |
-| Offline token model; RSA key size per machine (AK) | [plan 14](14-boot-chain.md) |
 | Modelling tool (AO) | "Specifications" above |
-| Broker: first operations, counter storage, accessible approvals, tying an approval to its worker, interruption, policy language | [plan 26](26-ai-agent-safeguards.md) |
-| Review of large exports (AQ) | [plan 26](26-ai-agent-safeguards.md) |
 | Interpreters and scripts; how packages add entries (K) | [plan 21](21-logging-audit-integrity.md) |
-| First supported agents (AH) | [plan 15](15-packages-updates.md) |
-| Exceptions to the founding rules | [plan 01](01-threat-model.md) |
-| Control-flow protection; order per architecture | plans [02](02-kernel-core.md), [06](06-compiler-toolchain.md) |
-| Legal standing of agent-written work | [licensing](licensing.md) |
+| What the second approval mechanism is and what it may approve (BH) | [plan 26](26-ai-agent-safeguards.md) |
+| How a machine leaves the setting in which it cannot depart from the defaults (BN) | [plan 01](01-threat-model.md) |
+| Legal standing of agent-written work; whether Crush may be shipped (BM) | [licensing](licensing.md) |

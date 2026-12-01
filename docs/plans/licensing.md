@@ -10,4 +10,4 @@
   2. Require that the trusted computing base be written by people, with agents reviewing and testing only. For: no doubt about authorship where it matters most, and that code could be offered upstream. Against: much slower.
   3. Leave it. For: no work. Against: the licence grant on agent-written parts may rest on a copyright that does not exist, and that code can never go upstream.
 
-  Note (decision AY, 2026-11-30): no money is spent for now, so the advice in option 1 cannot be bought yet. Its interim rule is what is followed meanwhile: provenance stays exact and nothing agent-written is offered upstream. The licence of one candidate agent tool is a second question for the same adviser (plan 15).
+  Note (decision AY, 2026-11-30): no money is spent for now, so the advice in option 1 cannot be bought yet. Its interim rule is what is followed meanwhile: provenance stays exact and nothing agent-written is offered upstream. The licence of Crush, one of the two first supported agents (decision BM), is a second question for the same adviser: it restricts competing use, and whether we may ship it has to be answered before anything is distributed (plan 15).
