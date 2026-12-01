@@ -75,13 +75,14 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | BK | **The standing policy is written in a small declarative format of our own, with Cedar as the reference.** | Where our format has to settle a question that Cedar has settled, Cedar's answer is read first and a departure is written down. No Cedar code is used (plan 26). |
 | BL | **An export has a size limit, and generated files are verified by generating them again in a clean cell.** | A person reads every line that a person can judge. Regeneration is new code for each kind of generated file (plan 26). |
 | BM | **The first supported agents are Codex and Crush, both.** | Two toolchains to build and pin, Rust and Go. Crush's licence restricts competing use: a legal question to answer before anything is distributed (plan 15, licensing). |
-| BN | **Exceptions to the founding rules have two levels, both visible:** an entry in this list for the project, an approved and logged operation on a machine. An operator may switch the approval off for a machine, at setup or in its configuration; the record and the display stay. | No rule is weakened silently. With the approval off, root on the host is enough to depart from a default. How the switch is changed after setup is open (plan 01). |
+| BN | **Exceptions to the founding rules have two levels, both visible:** an entry in this list for the project, an approved and logged operation on a machine. An operator may switch the approval off for a machine, at setup or in its configuration; the record and the display stay. | No rule is weakened silently. With the approval off, root on the host is enough to depart from a default. How the switch is changed after setup: BU. |
 | BO | **Control-flow protection: ship what OpenBSD ships, measure kCFI on the debug kernel, then decide.** | Forward-edge protection stays coarse meanwhile (plan 02). |
 | BP | **A protection we add is brought to every tier-1 architecture at once.** | No architecture lags. Three times the work before anything is tested, and builders for arm64 and riscv64 are needed from the start (plan 06). |
 | BQ | **The host is kept from letting the App approve or merge by two settings together:** only the maintainers may push to main, and a code owner, a team of people, must approve every pull request. | Each closes the path alone. A pull request that the maintainer opens can be approved by nobody and goes in by the administrator's right. The settings are made by hand on the host (plan 23). |
 | BR | **Interpreters in base ask the kernel before they run a file, built in stages:** the kernel checks first, then the shell. | Changes to the shell are merged again at each release. How Perl is covered, and the strict mode that refuses commands given on a command line, are decided later (plan 21). |
 | BS | **Packages add entries through their own signed lists, taken in only at early boot, and those entries are valid only inside a cell.** | What may run cannot grow on a running system. A reboot to add a tool, which stops every cell. Base may need packages at build time only (plan 21). |
 | BT | **Models are written in TLA+ first; Tamarin is added for the approval protocol** when its messages are written down and before the protocol is called stable. | Until then the protocol is checked against a hand-written attacker only. A second tool to learn later. |
+| BU | **Switching off the approval of departures (BN) is itself an approved operation; switching it on again needs none.** | Root on the host cannot remove the check alone. An operator who has lost the approval key can switch it off only through recovery (AA) (plan 01). |
 
 ### Founding decisions (D1 to D10)
 Made before the project-level decisions above and moved here from `DECISIONS.md` (decision AU). All are active; the last column says where each is now worked out.
@@ -127,7 +128,7 @@ None of these tools ships in the system, so the licence rule for base (D2) does 
 Decision E now reads: new mechanisms start in userland, except the cell label and its accounting (S, T) and load-time verification (K), which are kernel work by decision.
 
 ## Open choices (2026-12-01)
-Twenty of the choices listed here on 2026-11-30, and one found in review on 2026-12-01, were decided on 2026-12-01 (decisions AZ to BT). These are still open. Options for each are written where the second column points, recommended first, unless the row says otherwise.
+Twenty of the choices listed here on 2026-11-30, and one found in review on 2026-12-01, were decided on 2026-12-01 (decisions AZ to BT; BU followed from BN the same day). These are still open. Options for each are written where the second column points, recommended first, unless the row says otherwise.
 
 | Choice | Options are in |
 |---|---|
@@ -135,5 +136,4 @@ Twenty of the choices listed here on 2026-11-30, and one found in review on 2026
 | Post-quantum scheme; custody of the post-quantum key (AI) | [plan 14](14-boot-chain.md) |
 | How Perl is covered; the strict mode for interpreters (BR) | [plan 21](21-logging-audit-integrity.md), options to be written when the code has been read |
 | What the second approval mechanism is and what it may approve (BH) | [plan 26](26-ai-agent-safeguards.md) |
-| How the switch for the approval of departures is changed after setup (BN) | [plan 01](01-threat-model.md) |
 | Legal standing of agent-written work; whether Crush may be shipped (BM) | [licensing](licensing.md) |
