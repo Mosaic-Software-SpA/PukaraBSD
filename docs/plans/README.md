@@ -79,6 +79,9 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | BO | **Control-flow protection: ship what OpenBSD ships, measure kCFI on the debug kernel, then decide.** | Forward-edge protection stays coarse meanwhile (plan 02). |
 | BP | **A protection we add is brought to every tier-1 architecture at once.** | No architecture lags. Three times the work before anything is tested, and builders for arm64 and riscv64 are needed from the start (plan 06). |
 | BQ | **The host is kept from letting the App approve or merge by two settings together:** only the maintainers may push to main, and a code owner, a team of people, must approve every pull request. | Each closes the path alone. A pull request that the maintainer opens can be approved by nobody and goes in by the administrator's right. The settings are made by hand on the host (plan 23). |
+| BR | **Interpreters in base ask the kernel before they run a file, built in stages:** the kernel checks first, then the shell. | Changes to the shell are merged again at each release. How Perl is covered, and the strict mode that refuses commands given on a command line, are decided later (plan 21). |
+| BS | **Packages add entries through their own signed lists, taken in only at early boot, and those entries are valid only inside a cell.** | What may run cannot grow on a running system. A reboot to add a tool, which stops every cell. Base may need packages at build time only (plan 21). |
+| BT | **Models are written in TLA+ first; Tamarin is added for the approval protocol** when its messages are written down and before the protocol is called stable. | Until then the protocol is checked against a hand-written attacker only. A second tool to learn later. |
 
 ### Founding decisions (D1 to D10)
 Made before the project-level decisions above and moved here from `DECISIONS.md` (decision AU). All are active; the last column says where each is now worked out.
@@ -111,27 +114,26 @@ Specifications for steps 4 and 5 are written during steps 1 to 3 (AO). Rejected:
 ## Specifications (decision AO, 2026-11-30)
 Six interfaces are specified in writing before any code for them exists: the cell system calls, the accounting interface, the load-time verification list, the broker protocol, the standing-policy language and the signed manifest format. The two that decide security, the cell-label rules and the approval protocol, also get a machine-checked model. Specifications live in `docs/specs/`, created with the first one, and are reviewed by a person under decision Z. Rejected: prose only; prototype first; code and manual pages as the specification.
 
-**Modelling tool (open; options, recommended first).** The two models are different kinds of problem. The cell-label rules are a state machine with invariants: no process leaves its cell, a child never has more than its parent. The approval protocol is an exchange of messages that an attacker on the network or inside a cell tries to subvert.
-1. **TLA+ for the cell rules and Tamarin for the approval protocol.** For: each model is checked against the right adversary, every state of a small configuration for the first and a symbolic network attacker with cryptography for the second. Against: two tools to learn and keep working; Tamarin may not terminate on a model, and a 2026 paper reports bugs that make it accept false claims ([ePrint 2026/2683](https://eprint.iacr.org/2026/2683), search excerpt only), so its results need a second look.
+**Modelling tool (decision BT, 2026-12-01: option 1, in two steps).** The two models are different kinds of problem. The cell-label rules are a state machine with invariants: no process leaves its cell, a child never has more than its parent. The approval protocol is an exchange of messages that an attacker on the network or inside a cell tries to subvert.
+1. **TLA+ for the cell rules and Tamarin for the approval protocol.** For: each model is checked against the right adversary, every state of a small configuration for the first and a symbolic network attacker with cryptography for the second. Against: two tools to learn and keep working; Tamarin may not terminate on a model, and a 2026 paper reports bugs that make it accept false claims ([ePrint 2026/2683](https://eprint.iacr.org/2026/2683), search excerpt only), so its results need a second look. **Chosen.**
 2. **TLA+ for both.** For: one tool and one language, widely used for system designs. Against: the attacker and the cryptography are written by hand, so the protocol result is only as good as that hand-written attacker.
 3. **Alloy for the cell rules.** For: light, quick to write, good at tree-shaped structures. Against: checks small instances only; a smaller community.
 4. **A proof assistant (Isabelle or Lean) for both.** For: proofs that hold at every size, as seL4 has. Against: far more work and skill than one maintainer can spend now.
 
-Written on 2026-12-01 to help the choice: option 1 can be taken in two steps. TLA+ comes first, for the cell rules and for the broker's counters, which are a state machine with crashes and restarts (decision BG). Tamarin comes when the approval protocol's messages are written down, and before that protocol is called stable; until then the protocol is modelled in TLA+ with a hand-written attacker, as in option 2. With one maintainer (decision AW) a model checks something only if that person can read it, which speaks for learning one tool well before a second.
+The two steps: TLA+ comes first, for the cell rules and for the broker's counters, which are a state machine with crashes and restarts (decision BG). Tamarin comes when the approval protocol's messages are written down, and before that protocol is called stable; until then the protocol is modelled in TLA+ with a hand-written attacker, as in option 2. With one maintainer (decision AW) a model checks something only if that person can read it, which speaks for learning one tool well before a second.
 
 None of these tools ships in the system, so the licence rule for base (D2) does not apply to them.
 
 Decision E now reads: new mechanisms start in userland, except the cell label and its accounting (S, T) and load-time verification (K), which are kernel work by decision.
 
 ## Open choices (2026-12-01)
-Seventeen of the choices listed here on 2026-11-30 were decided on 2026-12-01 (decisions AZ to BP). These are still open. Options for each are written where the second column points, recommended first.
+Twenty of the choices listed here on 2026-11-30, and one found in review on 2026-12-01, were decided on 2026-12-01 (decisions AZ to BT). These are still open. Options for each are written where the second column points, recommended first, unless the row says otherwise.
 
 | Choice | Options are in |
 |---|---|
 | Proof that an enrolled key is real hardware; SSH host keys (AJ) | [plan 23](23-build-release.md) |
 | Post-quantum scheme; custody of the post-quantum key (AI) | [plan 14](14-boot-chain.md) |
-| Modelling tool (AO) | "Specifications" above |
-| Interpreters and scripts; how packages add entries (K) | [plan 21](21-logging-audit-integrity.md) |
+| How Perl is covered; the strict mode for interpreters (BR) | [plan 21](21-logging-audit-integrity.md), options to be written when the code has been read |
 | What the second approval mechanism is and what it may approve (BH) | [plan 26](26-ai-agent-safeguards.md) |
 | How a machine leaves the setting in which it cannot depart from the defaults (BN) | [plan 01](01-threat-model.md) |
 | Legal standing of agent-written work; whether Crush may be shipped (BM) | [licensing](licensing.md) |
