@@ -3,6 +3,12 @@
 - Base: BSD-2/3, ISC, MIT, public domain only. Preserve all headers.
 - Toolchain exception: LLVM is Apache-2.0 with LLVM exceptions and is already in OpenBSD base. Rust and its standard library are offered under MIT or Apache-2.0; we take them under MIT. Vendored crates must be available under a base-permitted licence (decision W).
 - Excluded from base: GPL, LGPL, CDDL (e.g. ZFS/dtrace) - reviewability/compat of license; build tools separate.
+- **Open: Perl is kept in base (decision L) and is not under a licence this list allows.** Found by the second automated review of pull request 1 on 2026-12-01 and confirmed in the tree at `5da2b32c6c`: Perl's `README` offers "either" the GNU General Public License, version 1 or later, "or" the "Artistic License" (`gnu/usr.bin/perl/README`). Neither is on the list above, and the first is excluded by name. This is an exception to founding rule D2, and by decision BN an exception is an entry in the decision list. Options, recommended first:
+  1. Record the exception: Perl stays in base for now, taken under the Artistic License, and the entry is looked at again when Perl's place in base is settled (decisions L and BR). For: the plans then say what is true; no work. Against: a founding rule with a standing exception.
+  2. Take Perl out of base: replace the package tools and the nightly security script, which are written in it. For: the rule holds, and the largest interpreter leaves the trusted base, which also answers the open part of decision BR. Against: a large rewrite, and the package tools then differ from OpenBSD's at every merge.
+  3. Ship Perl as a separate set that is installed by default. For: little work. Against: the rule is kept in name only.
+
+  Seen while checking, licences not read: OpenBSD also builds `libreadline`, `libiberty` and `texinfo` from its `gnu/` tree (`gnu/lib/Makefile`, `gnu/usr.bin/Makefile`), and plan 19's list of what moves out of base names none of them. Each needs the same check.
 - Process: license scan in CI; imports require NOTICE entry.
 - Firmware blobs: separate package, redistribution terms checked, hash-pinned.
 - **Open: the legal standing of agent-written work in our own tree.** OpenBSD and NetBSD decline or restrict machine-generated code because its copyright position is unclear (plan 24, decision AR). Most of this repository is written with agents and carries a Mosaic Software SpA copyright notice (decision Y). This is a legal question and needs a lawyer, not an engineer. Options, recommended first:
