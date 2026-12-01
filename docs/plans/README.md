@@ -128,7 +128,7 @@ None of these tools ships in the system, so the licence rule for base (D2) does 
 Decision E now reads: new mechanisms start in userland, except the cell label and its accounting (S, T) and load-time verification (K), which are kernel work by decision.
 
 ## Open choices (2026-12-01)
-Twenty of the choices listed here on 2026-11-30, and one found in review on 2026-12-01, were decided on 2026-12-01 (decisions AZ to BT; BU followed from BN the same day). These are still open. Options for each are written where the second column points, recommended first, unless the row says otherwise. The last five rows were raised by the second automated review of pull request 1.
+Twenty of the choices listed here on 2026-11-30, and one found in review on 2026-12-01, were decided on 2026-12-01 (decisions AZ to BT; BU followed from BN the same day). These are still open. Options for each are written where the second column points, recommended first, unless the row says otherwise. The last six rows were raised by the second automated review of pull request 1.
 
 | Choice | Options are in |
 |---|---|
@@ -139,6 +139,7 @@ Twenty of the choices listed here on 2026-11-30, and one found in review on 2026
 | Legal standing of agent-written work; whether Crush may be shipped (BM) | [licensing](licensing.md) |
 | Perl's licence in base (D2, L) | [licensing](licensing.md) |
 | How a changed machine-local file gets its entry (BR, U) | [plan 21](21-logging-audit-integrity.md) |
-| What tells the bootloader which machine key to trust (U, BA) | [plan 14](14-boot-chain.md) |
+| What tells the bootloader which machine key to trust; what the classical-only exception covers (U, AX, BA) | [plan 14](14-boot-chain.md) |
+| Which shells carry the flag that makes them refuse unlisted files (BR) | [plan 21](21-logging-audit-integrity.md) |
 | How a running VM's disk image is snapshotted (P) | [plan 07](07-filesystems.md) |
 | What a bundle may carry; who chooses the regeneration command (AQ, BL) | [plan 26](26-ai-agent-safeguards.md) |
