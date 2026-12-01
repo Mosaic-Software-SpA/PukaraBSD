@@ -18,8 +18,9 @@
 # Test for fetch-bsd-lists.sh. No outside network: a small NNTP server on
 # the loopback address stands in for the real one and can be told to
 # misbehave. It covers what the server's words may do to a terminal, how a
-# stated wait is honoured, and what Ctrl-C leaves behind. It does not cover
-# the real server, TLS, or a download of any size.
+# stated wait is honoured, what the progress lines say is left, and what
+# Ctrl-C leaves behind. It does not cover the real server, TLS, a download
+# of any size, or whether the ETA comes true.
 #
 # Needs: python3, pgrep.
 
@@ -46,8 +47,8 @@ check() {
 }
 
 # The stand-in server. One group, three articles. Its behaviour is set by
-# the file "mode": hostile (escape sequences in the description and in
-# the articles), refuse (the group is refused, with escape sequences in the
+# the file "mode": many (450 articles, not three), hostile (escape
+# sequences in the description and in the articles), refuse (the group is refused, with escape sequences in the
 # reason), long-wait (refuses GROUP and asks for two days), short-wait (refuses GROUP
 # once and asks for one second), slow (never answers ARTICLE).
 cat >"$T/server.py" <<'EOF'
@@ -74,10 +75,11 @@ def serve(conn):
         cmd = line.decode("ascii", "replace").strip()
         verb = cmd.split(" ")[0].upper()
         m = mode()
+        last = 450 if m == "many" else 3
         if verb == "MODE":
             send("200 ok")
         elif cmd.upper().startswith("LIST ACTIVE"):
-            send("215 list"); send("test.group 3 1 y"); send(".")
+            send("215 list"); send("test.group %d 1 y" % last); send(".")
         elif cmd.upper().startswith("LIST NEWSGROUPS"):
             send("215 list")
             send("test.group A list" + (ESC + " for testing" if m == "hostile" else " for testing"))
@@ -91,10 +93,11 @@ def serve(conn):
             elif m == "refuse":
                 send("411 " + ESC + "no such group, says the server")
             else:
-                send("211 3 1 3 test.group")
+                send("211 %d 1 %d test.group" % (last, last))
         elif verb in ("OVER", "XOVER"):
             send("224 overview")
-            for n in (1, 2, 3):
+            lo, hi = (int(x) for x in cmd.split()[1].split("-"))
+            for n in range(max(1, lo), min(last, hi) + 1):
                 send("%d\tsubject\tauthor\tdate\t<%d@test>\t\t10\t1" % (n, n))
             send(".")
         elif verb == "ARTICLE":
@@ -170,6 +173,20 @@ check "a one-second wait is slept through"          [ "$rc" -eq 0 ]
 check "for at least as long as asked"               [ "$SECONDS" -ge 2 ]
 check "and the log says so"                         grep -q 'rate limited' "$T/e/fetch.log"
 check "then the download goes on"                   [ "$(find "$T/e/gmane" -name '*.eml' | wc -l)" -eq 3 ]
+
+# --- each progress line says what is left and gives an ETA worked out anew
+left() { grep -Eq "$1 fetched this run \\([0-9]+\\.[0-9]{2}/s, ~$2 left, ETA [0-9]+h[0-9]{2}m \\([^)]+ [0-9]{2}:[0-9]{2}\\)\\)\$" "$3"; }
+run many "$T/g" --yes
+check "a longer download ends well"                 [ "$rc" -eq 0 ]
+check "the plan says the ETA comes with the download" grep -q 'shown as the download goes on' "$T/out"
+check "after 200 of 450 articles, 250 are left"     left 200 250 "$T/out"
+check "after 400, 50 are left, with a new ETA"      left 400 50 "$T/out"
+check "the log has the same lines"                  left 400 50 "$T/g/fetch.log"
+run many "$T/h" --yes --max-articles 200
+check "a run stopped part of the way ends well"     [ "$rc" -eq 0 ]
+run many "$T/h" --yes
+check "the next run fetches the rest"               [ "$(find "$T/h/gmane" -name '*.eml' | wc -l)" -eq 450 ]
+check "and counts only what was not cached as left" left 200 50 "$T/out"
 
 # --- Ctrl-C ends the run with status 130
 echo slow >"$T/mode"

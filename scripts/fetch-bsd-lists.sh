@@ -35,6 +35,9 @@
 #     --max-failures consecutive unexplained failures;
 #   * overview (OVER) is fetched first, so it requests only articles that exist;
 #   * use --interval N to add a fixed pause between commands if you prefer;
+#   * every progress line gives the articles still to fetch and an ETA. The
+#     ETA is worked out again each time from the speed of the last ten
+#     minutes, waits included, so it follows the server as the run goes on;
 #   * fully resumable: cached articles are never requested again, so
 #     re-running after Ctrl-C or a crash continues where it stopped. A run
 #     ended by Ctrl-C exits with status 130, so nothing takes it for complete.
@@ -66,7 +69,7 @@ payload="$(mktemp "${TMPDIR:-/tmp}/fetch-bsd-lists.XXXXXX")"
 trap 'rm -f "$payload"' EXIT
 
 cat >"$payload" <<'PY'
-import argparse, os, random, re, socket, ssl, sys, time
+import argparse, collections, os, random, re, socket, ssl, sys, time
 
 PATTERNS = [
     "gmane.os.openbsd.*",            # tech, bugs, misc, announce, source-changes, ports ...
@@ -316,6 +319,47 @@ def fmt_dur(sec):
     return ("%dd " % d if d else "") + "%dh%02dm" % (h, m)
 
 
+class Progress:
+    """What is left to fetch and how fast it is going, for an ETA that keeps up.
+
+    The speed is that of the last WINDOW seconds, not of the whole run, so the
+    ETA follows the server as it speeds up, slows down or makes the run wait.
+    """
+
+    WINDOW = 600.0
+
+    def __init__(self, todo):
+        # todo: for each group, the articles it has that are not cached yet
+        self.todo, self.done, self.samples = dict(todo), 0, collections.deque()
+
+    def step(self, group):
+        """One article of the group was asked for: stored, or found missing."""
+        self.done += 1
+        self.todo[group] = max(0, self.todo[group] - 1)
+        if not self.samples:  # the clock starts at the first answer
+            self.samples.append((time.monotonic(), self.done))
+
+    def finish(self, group):
+        """The group is complete, whatever the count said beforehand."""
+        self.todo[group] = 0
+
+    def report(self):
+        """Speed, articles left and ETA as text, measured now."""
+        now = time.monotonic()
+        self.samples.append((now, self.done))
+        # Keep one sample from before the window, so the speed covers all of it.
+        while len(self.samples) > 2 and self.samples[1][0] <= now - self.WINDOW:
+            self.samples.popleft()
+        then, done_then = self.samples[0]
+        rate = (self.done - done_then) / (now - then) if now > then else 0.0
+        left = sum(self.todo.values())
+        if rate <= 0:
+            return "%.2f/s, ~%d left, ETA unknown" % (rate, left)
+        eta = left / rate
+        return "%.2f/s, ~%d left, ETA %s (%s)" % (
+            rate, left, fmt_dur(eta), time.strftime("%a %H:%M", time.localtime(time.time() + eta)))
+
+
 def main():
     ap = argparse.ArgumentParser(description="Mirror BSD mailing lists from Gmane NNTP, politely.")
     ap.add_argument("--server", default="news.gmane.io")
@@ -384,7 +428,8 @@ def main():
     if a.interval > 0:
         eta = "ETA at least ~%s at %.2fs/request" % (fmt_dur(requests * a.interval * 1.125), a.interval)
     else:
-        eta = "full speed; ETA depends on the server and any rate-limit waits"
+        eta = ("full speed; the ETA depends on the server and any rate-limit waits, "
+               "and is shown as the download goes on")
     print("\n%d groups, ~%d articles to fetch, ~%d requests, %s"
           % (len(plan), total_todo, requests, eta))
     print("group list written to %s" % os.path.join(base, "groups.tsv"))
@@ -396,10 +441,12 @@ def main():
         if input("Start downloading? [y/N] ").strip().lower() not in ("y", "yes"):
             nntp.close(); return
 
-    fetched, started = 0, time.monotonic()
+    fetched = 0
+    progress = Progress({p[0]: max(0, p[1] - p[4]) for p in plan})
     try:
         for g, count, first, last, _ in plan:
             if count == 0 or last < first:
+                progress.finish(g)
                 continue
             gdir = os.path.join(base, safe(g))
             missing_path = os.path.join(gdir, "missing.txt")
@@ -430,19 +477,20 @@ def main():
                     if n in missing or os.path.exists(path):
                         continue
                     art = s.call(nntp.article, n)
+                    progress.step(g)
                     if art is None:
                         missing.add(n); missing_fh.write("%d\n" % n); missing_fh.flush()
                         continue
                     atomic_write(path, art)
                     fetched += 1
                     if fetched % 200 == 0:
-                        rate = fetched / (time.monotonic() - started)
-                        log("%s: article %d/%d, %d fetched this run (%.2f/s)"
-                            % (g, n, last, fetched, rate), logfh)
+                        log("%s: article %d/%d, %d fetched this run (%s)"
+                            % (g, n, last, fetched, progress.report()), logfh)
                     if a.max_articles and fetched >= a.max_articles:
                         log("--max-articles reached", logfh)
                         return
             missing_fh.close()
+            progress.finish(g)
             log("done %s" % g, logfh)
             s.want_group = None
         log("all groups complete; %d articles fetched this run" % fetched, logfh)
