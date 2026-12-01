@@ -110,6 +110,7 @@ Options for each are written where the second column points, recommended first. 
 |---|---|
 | What stands in for the second reviewer (AW) | [plan 23](23-build-release.md) |
 | What the maintainer signs; how the touch rule is checked (Z, AM) | [plan 23](23-build-release.md) |
+| How the host is kept from letting the App approve or merge (AV) | [plan 23](23-build-release.md) |
 | Proof that an enrolled key is real hardware; SSH host keys (AJ) | [plan 23](23-build-release.md) |
 | Which key vouches for a kernel relinked on the machine (AX) | [plan 14](14-boot-chain.md) |
 | Post-quantum scheme; custody of the post-quantum key (AI) | [plan 14](14-boot-chain.md) |
