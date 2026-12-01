@@ -1,0 +1,4 @@
+# Every path, this file included, needs the approval of a person on the
+# maintainers team before it reaches main (decision BQ, see
+# docs/plans/23-build-release.md). The host uses the copy on main.
+* @Mosaic-Software-SpA/maintainers

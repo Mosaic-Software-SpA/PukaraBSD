@@ -78,6 +78,7 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | BN | **Exceptions to the founding rules have two levels, both visible:** an entry in this list for the project, an approved and logged operation on a machine. An operator may instead set a machine so that it cannot depart from the defaults at all. | No rule is weakened silently. How a machine leaves that setting is open (plan 01). |
 | BO | **Control-flow protection: ship what OpenBSD ships, measure kCFI on the debug kernel, then decide.** | Forward-edge protection stays coarse meanwhile (plan 02). |
 | BP | **A protection we add is brought to every tier-1 architecture at once.** | No architecture lags. Three times the work before anything is tested, and builders for arm64 and riscv64 are needed from the start (plan 06). |
+| BQ | **The host is kept from letting the App approve or merge by two settings together:** only the maintainers may push to main, and a code owner, a team of people, must approve every pull request. | Each closes the path alone. A pull request that the maintainer opens can be approved by nobody and goes in by the administrator's right. The settings are made by hand on the host (plan 23). |
 
 ### Founding decisions (D1 to D10)
 Made before the project-level decisions above and moved here from `DECISIONS.md` (decision AU). All are active; the last column says where each is now worked out.
@@ -127,7 +128,6 @@ Seventeen of the choices listed here on 2026-11-30 were decided on 2026-12-01 (d
 
 | Choice | Options are in |
 |---|---|
-| How the host is kept from letting the App approve or merge (AV) | [plan 23](23-build-release.md) |
 | Proof that an enrolled key is real hardware; SSH host keys (AJ) | [plan 23](23-build-release.md) |
 | Post-quantum scheme; custody of the post-quantum key (AI) | [plan 14](14-boot-chain.md) |
 | Modelling tool (AO) | "Specifications" above |
