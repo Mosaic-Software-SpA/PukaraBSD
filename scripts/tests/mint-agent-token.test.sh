@@ -115,8 +115,13 @@ true &
 gone_pid=$!
 wait "$gone_pid"
 printf '[ ! -e "%s/gpgconf-fails" ]\n' "$T" >> "$T/bin/gpgconf"
-printf '#!/bin/sh\nif [ -e "%s/scdaemon-stuck" ]; then echo %s; elif [ -e "%s/scdaemon-ends" ]; then echo %s; else exit 1; fi\n' \
-	"$T" "$$" "$T" "$gone_pid" > "$T/bin/pgrep"
+printf '#!/bin/sh\nif [ -e "%s/scdaemon-two" ]; then echo %s; echo %s; elif [ -e "%s/scdaemon-stuck" ]; then echo %s; elif [ -e "%s/scdaemon-ends" ]; then echo %s; else exit 1; fi\n' \
+	"$T" "$$" "$gone_pid" "$T" "$$" "$T" "$gone_pid" > "$T/bin/pgrep"
+# The agent's answer to "which card daemon is yours" is whatever the file
+# scd-answer holds; without the file it has no answer. With scdaemon-two,
+# pgrep reports both daemons: the one that stays and the one that ends.
+printf '#!/bin/sh\n[ -e "%s/scd-answer" ] || exit 1\ncat "%s/scd-answer"\n' "$T" "$T" > "$T/bin/gpg-connect-agent"
+chmod +x "$T/bin/gpg-connect-agent"
 # shellcheck disable=SC2016  # the text of a script is written, not expanded
 printf '#!/bin/sh\n"%s" "$@"\nrc=$?\n[ ! -e "%s/gpg-fails-late" ] || exit 2\nexit $rc\n' \
 	"$(command -v gpg)" "$T" > "$T/bin/gpg"
@@ -419,6 +424,32 @@ check "and the person is told to unplug the token"  shows 'could not be locked a
 run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
 rm -f "$T/scdaemon-ends"
 check "the card daemon ended when told to: the mint goes on" sh -c "[ $rc -eq 0 ] && [ -s '$T/sbx.log' ]"
+
+# --- two GnuPG homes, each with a card daemon: only the one of the home in
+# use was given the PIN, and the agent of that home says which it is
+: > "$T/scdaemon-two"
+printf 'D %s\nOK\n' "$gone_pid" > "$T/scd-answer"
+: > "$T/sbx.log"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "another home's daemon stays, ours ended: the mint goes on" sh -c "[ $rc -eq 0 ] && [ -s '$T/sbx.log' ]"
+printf 'D %s\nOK\n' "$$" > "$T/scd-answer"
+: > "$T/sbx.log"; : > "$T/requests.log"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "ours is the one that stays: nothing is sent"  nothing_sent
+check "and the person is told to unplug the token"  shows 'could not be locked again: unplug it now'
+true &
+other_gone=$!
+wait "$other_gone"
+printf 'D %s\nOK\n' "$other_gone" > "$T/scd-answer"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "the agent names a process that is no card daemon: nothing is sent" nothing_sent
+printf 'ERR 67108983 No SmartCard daemon <GPG Agent>\nD %s extra\nD\n' "$gone_pid" > "$T/scd-answer"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "the agent's answer is not a process ID: nothing is sent" nothing_sent
+rm -f "$T/scd-answer"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "the agent has no answer: every daemon must be gone, nothing is sent" nothing_sent
+rm -f "$T/scdaemon-two"
 
 # --- a decryption that fails counts, even after it has written the key out
 : > "$T/gpg-fails-late"; : > "$T/gpgconf.log"

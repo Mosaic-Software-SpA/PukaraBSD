@@ -168,12 +168,28 @@ work=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/mint-agent-token.XXXXXXXX"
 # afterwards. Each gets a second and a half to end. A daemon that another
 # program starts in the meantime is a new process that was never given the
 # PIN, so it does not count.
+#
+# A person may have more than one GnuPG home, each with a card daemon of
+# its own, and gpgconf ends only the one of the home in use. So the agent
+# of that home is asked which daemon is its own, and when its answer is
+# one of the daemons found, only that one has to be gone. Without such an
+# answer every daemon found has to be gone, as before.
 unlocked=0
 relock() {
 	[ "$unlocked" -eq 1 ] || return 0
-	local before='' pid try
+	local before='' own='' pid try
 	if command -v pgrep >/dev/null 2>&1; then
 		before=$(pgrep -u "$(id -u)" -x scdaemon 2>/dev/null) || before=''
+	fi
+	if [ -n "$before" ] && command -v gpg-connect-agent >/dev/null 2>&1; then
+		own=$(gpg-connect-agent --no-autostart 'scd getinfo pid' /bye 2>/dev/null |
+			sed -n 's/^D \([0-9][0-9]*\)$/\1/p' | head -n 1) || own=''
+		for pid in $before; do
+			if [ -n "$own" ] && [ "$pid" = "$own" ]; then
+				before=$own
+				break
+			fi
+		done
 	fi
 	gpgconf --kill scdaemon >/dev/null 2>&1 || return 1
 	for pid in $before; do
