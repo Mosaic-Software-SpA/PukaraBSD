@@ -107,6 +107,15 @@ for name in sbx gpgconf; do
 	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/%s.log"\n' "$T" "$name" > "$T/bin/$name"
 	chmod +x "$T/bin/$name"
 done
+# Three more, each switched by a file: gpgconf can be made to fail, pgrep to
+# report a card daemon that is still running, and gpg to fail after it has
+# written its output.
+printf '[ ! -e "%s/gpgconf-fails" ]\n' "$T" >> "$T/bin/gpgconf"
+printf '#!/bin/sh\n[ -e "%s/scdaemon-stuck" ]\n' "$T" > "$T/bin/pgrep"
+# shellcheck disable=SC2016  # the text of a script is written, not expanded
+printf '#!/bin/sh\n"%s" "$@"\nrc=$?\n[ ! -e "%s/gpg-fails-late" ] || exit 2\nexit $rc\n' \
+	"$(command -v gpg)" "$T" > "$T/bin/gpg"
+chmod +x "$T/bin/pgrep" "$T/bin/gpg"
 
 # --- the mock host
 cat > "$T/mock.py" <<'EOF'
@@ -166,6 +175,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+    def reply_raw(self, code, body):
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
     def handle_any(self):
         mode = open(T + "/mode").read().strip()
         auth = self.headers.get("Authorization", "")
@@ -179,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/repos/Org/Repo/installation" and self.command == "GET":
             if mode in MISSING:
                 return self.reply(404, {"message": "Not Found"})
+            if mode == "installation-error":
+                return self.reply_raw(500, b'{"message": "boom \x1b[31m at the first step"}' + b"x" * 2000)
             return self.reply(200, {"id": 4242})
         if mode in MISSING and self.command == "GET" and MISSING[mode] is not None:
             if self.path == "/app":
@@ -198,6 +214,17 @@ class Handler(BaseHTTPRequestHandler):
             if mode == "all-repositories":
                 doc["repository_selection"] = "all"
                 del doc["repositories"]
+            if mode == "all-with-list":       # "all", yet only this repository listed
+                doc["repository_selection"] = "all"
+            if mode == "hostile-grant":
+                doc["permissions"]["evil\x1b[31m"] = "x\x1b[0m"
+                doc["repository_selection"] = "sel\x1b[2J"
+            if mode == "hostile-expiry":
+                doc["expires_at"] = "2030\x1b[5m"
+            if mode == "odd-token":
+                doc["token"] = "ghs_\x1b[31mred"
+            if mode == "token-error":
+                return self.reply_raw(500, b'{"message": "boom \x1b[31m at the token step"}' + b"x" * 2000)
             return self.reply(201, doc)
         self.reply(404, {"message": "not found"})
     do_GET = do_POST = do_DELETE = handle_any
@@ -360,6 +387,64 @@ check "a hostile reply: refused"                    missing hostile-reply
 check "and its control characters are not shown"    no_escape
 check "the host says no more: still refused"        missing no-details
 check "and a plain hint is given"                   shows 'Check that the App is installed on Org'
+check "failures leave no working files behind"      sh -c "[ -z \"\$(ls -A '$T/tmp')\" ]"
+
+# --- the address the credential goes to is checked whole, not by its start
+for bad in "http://127.0.0.1:9@127.0.0.1:${api##*:}" "http://127.0.0.1:9@example.invalid" \
+	"$api/extra" "$api.example.invalid" "https://example.invalid" \
+	"https://api.github.com.example.invalid"; do
+	echo ok > "$T/mode"
+	API=$bad run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+	check "refused before signing: $bad" sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'refusing to send' '$T/err' && ! grep -q Decrypting '$T/err'"
+done
+
+# --- the OpenPGP token is locked again, or nothing is sent
+nothing_sent() { [ "$rc" -ne 0 ] && [ ! -s "$T/requests.log" ] && [ ! -s "$T/sbx.log" ]; }
+: > "$T/gpgconf-fails"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+rm -f "$T/gpgconf-fails"
+check "gpgconf fails: nothing is sent"              nothing_sent
+check "and the person is told to unplug the token"  shows 'could not be locked again: unplug it now'
+: > "$T/scdaemon-stuck"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+rm -f "$T/scdaemon-stuck"
+check "the card daemon is still there: nothing is sent" nothing_sent
+check "and the person is told to unplug the token"  shows 'could not be locked again: unplug it now'
+
+# --- a decryption that fails counts, even after it has written the key out
+: > "$T/gpg-fails-late"; : > "$T/gpgconf.log"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+rm -f "$T/gpg-fails-late"
+check "gpg fails after writing the key: nothing is sent" nothing_sent
+check "and it says so"                              shows 'could not decrypt'
+check "and the token is locked again"               grep -qx -- '--kill scdaemon' "$T/gpgconf.log"
+
+# --- what the host grants, and what of its words reaches the terminal
+not_passed_on() { [ "$rc" -ne 0 ] && [ ! -s "$T/sbx.log" ]; }
+echo all-with-list > "$T/mode"
+run --client-id Iv23test --sandbox testbox
+check "\"all\" with only this repository listed: not passed on" not_passed_on
+check "and it says why"                             shows 'repository_selection=all'
+check "and it is revoked"                           grep -qx 'DELETE /installation/token' "$T/requests.log"
+echo hostile-grant > "$T/mode"
+run --client-id Iv23test --sandbox testbox
+check "a grant full of control characters: not passed on" not_passed_on
+check "and they are not shown"                      no_escape
+echo odd-token > "$T/mode"
+run --client-id Iv23test --sandbox testbox
+check "a token with control characters: not passed on" not_passed_on
+check "and it is not shown"                         no_escape
+echo hostile-expiry > "$T/mode"
+run --client-id Iv23test --sandbox testbox
+check "an odd expiry time does not stop the mint"   sh -c "[ $rc -eq 0 ] && grep -q 'expires at unknown' '$T/err'"
+check "and is not shown"                            no_escape
+for step in installation-error token-error; do
+	echo "$step" > "$T/mode"
+	run --client-id Iv23test --sandbox testbox
+	check "$step: refused, with the host's words shown" sh -c "[ $rc -ne 0 ] && [ ! -s '$T/sbx.log' ] && grep -q 'boom' '$T/err'"
+	check "but not its control characters"              no_escape
+	check "and cut short"                               sh -c "! grep -q 'x\{700\}' '$T/err'"
+done
 check "failures leave no working files behind"      sh -c "[ -z \"\$(ls -A '$T/tmp')\" ]"
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

@@ -31,9 +31,10 @@
 #    asks that token to decrypt it, which needs the token's PIN, and the
 #    key goes down a pipe to openssl for one signature. It is never written
 #    to disk in the clear and this script never holds it. Afterwards the
-#    token is made to forget its PIN. Weaker than way 2: for that moment
-#    the key is in this machine's memory, and no touch is involved unless
-#    the token demands one for decryption.
+#    token is made to forget its PIN; if that cannot be done, nothing is
+#    sent and the person is told to unplug the token. Weaker than way 2:
+#    for that moment the key is in this machine's memory, and no touch is
+#    involved unless the token demands one for decryption.
 #
 # 2. A hardware token that holds the App's key itself (the target). The
 #    key is never read: the token signs through PKCS#11 after a PIN and a
@@ -70,8 +71,8 @@
 #   --cert-name NAME      name (CN) on the certificate that marks the App
 #                         key's token (default pukarabsd-agent)
 #
-# Needs: openssl, curl, python3, base64; gpg for way 1 or pkcs11-tool
-# (OpenSC) for way 2; and sbx unless --print.
+# Needs: openssl, curl, python3, base64; gpg and gpgconf for way 1 or
+# pkcs11-tool (OpenSC) for way 2; and sbx unless --print.
 #
 # Known weakness: `sbx secret set` takes the token as an argument, so for
 # that moment other processes of the same user can read it from the process
@@ -92,7 +93,7 @@ module=${PUKARA_PKCS11_MODULE:-}
 cert_name=pukarabsd-agent
 print_only=0
 # Test hook only: the test suite points this at a mock on the loopback
-# address. Anything else that is not https is refused below.
+# address. Any other value than the real host is refused below.
 api=${PUKARA_GITHUB_API:-https://api.github.com}
 api_version=2026-03-10
 
@@ -124,11 +125,16 @@ done
 if [ "$print_only" -eq 0 ]; then
 	[[ $sandbox =~ ^[A-Za-z0-9._-]+$ ]] || die "--sandbox is missing or malformed (or use --print)"
 fi
-case "$api" in
-https://*)          proto='=https' ;;
-http://127.0.0.1:*) proto='=http' ;;
-*)                  die "refusing to send credentials to $api" ;;
-esac
+# The request credential is sent to this origin, so the whole of it is
+# checked and not its beginning: "http://127.0.0.1:1@example.org" begins
+# like the loopback address and is in fact example.org.
+if [ "$api" = https://api.github.com ]; then
+	proto='=https'
+elif [[ $api =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]]; then
+	proto='=http'
+else
+	die "refusing to send credentials to $api"
+fi
 
 if [ -n "$key_file" ]; then
 	if [ ! -f "$key_file" ] || [ ! -r "$key_file" ]; then
@@ -141,7 +147,9 @@ if [ -n "$key_file" ]; then
 fi
 
 need="openssl curl python3 base64"
-if [ -n "$key_file" ]; then need="$need gpg"; else need="$need pkcs11-tool"; fi
+# gpgconf is what locks the OpenPGP token again, so way 1 does not start
+# without it.
+if [ -n "$key_file" ]; then need="$need gpg gpgconf"; else need="$need pkcs11-tool"; fi
 [ "$print_only" -eq 1 ] || need="$need sbx"
 for tool in $need; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed"
@@ -152,16 +160,30 @@ work=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/mint-agent-token.XXXXXXXX"
 # decryption, and decryption may need no touch: any program of this user
 # could then decrypt the App's key unseen. Ending GnuPG's card daemon makes
 # the token forget the PIN. The daemon starts again by itself when needed.
+#
+# relock returns non-zero when the token may still be unlocked, and leaves
+# the flag set so that the exit handler tries once more. gpgconf reports
+# success even when it ended nothing, so where the process list can be
+# searched, the daemon itself is looked for as well.
 unlocked=0
 relock() {
-	if [ "$unlocked" -eq 1 ] && command -v gpgconf >/dev/null 2>&1; then
-		gpgconf --kill scdaemon >/dev/null 2>&1 || true
+	[ "$unlocked" -eq 1 ] || return 0
+	gpgconf --kill scdaemon >/dev/null 2>&1 || return 1
+	if command -v pgrep >/dev/null 2>&1; then
+		local try
+		for try in 1 2 3 4; do
+			pgrep -u "$(id -u)" -x scdaemon >/dev/null 2>&1 || break
+			[ "$try" -lt 4 ] || return 1
+			sleep 0.5
+		done
 	fi
 	unlocked=0
 }
 cleanup() {
 	rm -rf "$work"
-	relock
+	if ! relock; then
+		say "WARNING: the OpenPGP token may still be unlocked. Unplug it now."
+	fi
 }
 trap cleanup EXIT
 
@@ -180,8 +202,21 @@ api_call() {
 		-H "@$auth" "$@"
 }
 
+# Show a reply from the host on the terminal: its first few hundred bytes,
+# with everything but plain printable characters replaced. Whatever the
+# host sends is data, and a terminal acts on control sequences.
+show_reply() {
+	python3 -I -c '
+import re, sys
+try:
+    text = open(sys.argv[1], "rb").read(600).decode("ascii", "replace")
+except OSError:
+    sys.exit(0)
+print(re.sub(r"[^ -~\n]", "?", text).rstrip())' "$1" >&2 || true
+}
+
 # Read one value out of a JSON file. Python runs isolated (-I) and the file
-# is data only.
+# is data only. The value is printed as it is: callers check it before use.
 json_get() {
 	python3 -I -c '
 import json, sys
@@ -215,11 +250,17 @@ sign_with_encrypted_key() {
 	fi
 	unlocked=1
 	local failed=0
-	openssl dgst -sha256 -sign <(gpg --quiet --decrypt -- "$key_file") \
-		-out "$work/signature" "$work/signing-input" >&2 || failed=1
+	# A pipeline and not a process substitution: with pipefail set, a failure
+	# of gpg counts even when it had already written a key out.
+	gpg --quiet --decrypt -- "$key_file" |
+		openssl dgst -sha256 -sign /dev/stdin \
+			-out "$work/signature" "$work/signing-input" >&2 || failed=1
 	# Lock the token again at once, not when the script ends.
-	relock
-	[ "$failed" -eq 0 ] || die "could not decrypt the App's key, or could not sign with it"
+	relock || die "the OpenPGP token could not be locked again: unplug it now. Nothing was sent to the host"
+	if [ "$failed" -ne 0 ]; then
+		rm -f "$work/signature"
+		die "could not decrypt the App's key, or could not sign with it"
+	fi
 }
 
 # Way 2: a hardware token holds the key and signs through PKCS#11.
@@ -384,7 +425,7 @@ if [ "$status" = 404 ]; then
 	die "the App is not installed on $repo (HTTP 404); no token was asked for"
 fi
 if [ "$status" != 200 ]; then
-	cat "$work/installation.json" >&2 || true
+	show_reply "$work/installation.json"
 	die "looking up the installation on $repo failed (HTTP $status)"
 fi
 installation=$(json_get "$work/installation.json" id) || die "no installation id in the reply"
@@ -399,7 +440,7 @@ status=$(api_call "$work/token.json" "$work/auth-app" -X POST \
 	"$api/app/installations/$installation/access_tokens") || die "could not reach $api"
 rm -f "$work/auth-app"
 if [ "$status" != 201 ]; then
-	cat "$work/token.json" >&2 || true
+	show_reply "$work/token.json"
 	die "the host refused to issue a token (HTTP $status)"
 fi
 
@@ -409,26 +450,45 @@ fi
 # and pull requests (the host adds read-only metadata by itself). The token
 # is written to a file here and never printed by this check.
 if ! python3 -I - "$work/token.json" "$repo" "$work/token" >&2 <<'EOF'
-import json, sys
-doc = json.load(open(sys.argv[1]))
+import json, re, sys
+
+def plain(value):
+    # What the host says ends up on a terminal: plain characters only.
+    return re.sub(r"[^A-Za-z0-9._/:-]", "?", str(value))[:100]
+
+try:
+    doc = json.load(open(sys.argv[1]))
+    if not isinstance(doc, dict):
+        raise ValueError
+except ValueError:
+    print("  the reply is not a JSON object")
+    sys.exit(1)
 want_repo = sys.argv[2].lower()
 allowed = {"contents": "write", "pull_requests": "write", "metadata": "read"}
 problems = []
 token = doc.get("token")
-if not isinstance(token, str) or not token:
-    problems.append("no token in the reply")
+if not isinstance(token, str) or not re.fullmatch(r"[!-~]+", token):
+    problems.append("no usable token in the reply")
+    token = None
 perms = doc.get("permissions")
 if not isinstance(perms, dict) or not perms:
     problems.append("no permissions listed")
 else:
     for name, level in perms.items():
         if allowed.get(name) != level:
-            problems.append("unexpected permission %s=%s" % (name, level))
+            problems.append("unexpected permission %s=%s" % (plain(name), plain(level)))
+# Both must hold: the host says the token is for selected repositories, and
+# the one it lists is ours. A grant for "all" is refused even if only this
+# repository happens to be listed today.
+selection = doc.get("repository_selection")
 repos = doc.get("repositories")
-names = [r.get("full_name", "").lower() for r in repos] if isinstance(repos, list) else None
-if names != [want_repo]:
+names = None
+if isinstance(repos, list):
+    names = [str(r.get("full_name", "")).lower() if isinstance(r, dict) else "?" for r in repos]
+if selection != "selected" or names != [want_repo]:
+    listed = "none listed" if names is None else ", ".join(plain(n) for n in names[:5])
     problems.append("token is not limited to %s (repository_selection=%s, repositories=%s)"
-                    % (sys.argv[2], doc.get("repository_selection"), names))
+                    % (sys.argv[2], plain(selection), listed))
 if token:
     with open(sys.argv[3], "w") as out:
         out.write(token)
@@ -448,6 +508,7 @@ fi
 
 token=$(cat "$work/token")
 expires=$(json_get "$work/token.json" expires_at) || expires=unknown
+[[ $expires =~ ^[0-9TZ:.+-]{1,40}$ ]] || expires=unknown
 
 # ---- 5. Hand it over ------------------------------------------------------
 
