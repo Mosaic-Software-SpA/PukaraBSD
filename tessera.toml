@@ -1,0 +1,5 @@
+# tessera.toml — repository-scoped tessera configuration.
+# Commit this file. See docs/adr/0002-repo-isolation.md.
+
+[repo]
+identity = "github.com/Mosaic-Software-SpA/PukaraBSD"
