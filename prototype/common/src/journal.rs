@@ -57,6 +57,13 @@ pub enum JournalError {
     Io(io::Error),
     /// The journal does not verify; the number is the line, from 1.
     Corrupt { line: u64, reason: String },
+    /// Everything verifies up to a last line that has no newline: a write
+    /// that a crash cut short. `bytes` is the length of that fragment. The
+    /// record was never acknowledged to its writer (`append` returns only
+    /// after a sync), so nothing was done on its strength, and
+    /// `remove_torn_tail` may cut it off. It is reported and not repaired
+    /// silently, because the same bytes can be made by hand.
+    TornTail { line: u64, bytes: u64 },
     /// Another process holds the journal.
     Locked,
     /// A kind or key that the format cannot carry.
@@ -70,6 +77,11 @@ impl fmt::Display for JournalError {
             JournalError::Corrupt { line, reason } => {
                 write!(f, "journal does not verify at line {line}: {reason}")
             }
+            JournalError::TornTail { line, bytes } => write!(
+                f,
+                "journal ends in an unfinished record at line {line} ({bytes} bytes): \
+                 a write was cut short; the records before it verify"
+            ),
             JournalError::Locked => write!(f, "journal is in use by another process"),
             JournalError::BadName(n) => write!(f, "journal: name not allowed: {n:?}"),
         }
@@ -202,9 +214,12 @@ fn read_all(path: &Path) -> Result<Vec<Record>, JournalError> {
         }
         line_no += 1;
         if raw.last() != Some(&b'\n') {
-            // Either the line is longer than the cap, or the last write was
-            // cut short. Both mean the journal cannot be trusted as it is.
-            return Err(corrupt(line_no, "line too long or not ended by a newline"));
+            if raw.len() > MAX_LINE {
+                return Err(corrupt(line_no, "line longer than the cap"));
+            }
+            // No newline and nothing after it: the last write was cut short.
+            // Every record before it has already verified.
+            return Err(JournalError::TornTail { line: line_no, bytes: raw.len() as u64 });
         }
         raw.pop();
         let line = String::from_utf8(raw).map_err(|_| corrupt(line_no, "not UTF-8"))?;
@@ -216,9 +231,31 @@ fn read_all(path: &Path) -> Result<Vec<Record>, JournalError> {
 }
 
 /// Checks the whole chain of the journal at `path` and returns its records.
-/// A missing file is an empty journal.
+/// A missing file is an empty journal. It takes no lock: run against a
+/// journal that is being written, it can see half a record and report
+/// `TornTail` although nothing is wrong.
 pub fn verify(path: &Path) -> Result<Vec<Record>, JournalError> {
     read_all(path)
+}
+
+/// Cuts an unfinished last record off the journal at `path` and returns how
+/// many bytes went. Does nothing, and returns 0, if the journal verifies as
+/// it is; fails if it is corrupt in any other way. Takes the writer's lock,
+/// so it cannot run under a live writer.
+pub fn remove_torn_tail(path: &Path) -> Result<u64, JournalError> {
+    let file = OpenOptions::new().read(true).write(true).open(path)?;
+    lock_exclusive(&file)?;
+    match read_all(path) {
+        Ok(_) => Ok(0),
+        Err(JournalError::TornTail { bytes, .. }) => {
+            let length = file.metadata()?.len();
+            file.set_len(length - bytes)?;
+            file.sync_all()?;
+            read_all(path)?;
+            Ok(bytes)
+        }
+        Err(other) => Err(other),
+    }
 }
 
 /// An open journal that this process alone may append to.
@@ -233,7 +270,11 @@ impl Journal {
     /// Opens the journal, creating it if it is missing, verifies every record
     /// and takes an exclusive lock. Returns the records already in it.
     pub fn open(path: &Path) -> Result<(Journal, Vec<Record>), JournalError> {
-        let file = OpenOptions::new().append(true).create(true).open(path)?;
+        // Owner only: the journal names cells, operations and destinations.
+        let file = {
+            use std::os::unix::fs::OpenOptionsExt;
+            OpenOptions::new().append(true).create(true).mode(0o600).open(path)?
+        };
         lock_exclusive(&file)?;
         // Verify only after the lock is held, so no other writer can add a
         // record between the check and the first append.
@@ -399,7 +440,7 @@ mod tests {
         assert!(verify(&path).is_err());
         let no_final_newline = text.trim_end().to_string();
         fs::write(&path, no_final_newline).unwrap();
-        assert!(verify(&path).is_err());
+        assert!(matches!(verify(&path), Err(JournalError::TornTail { line: 4, .. })));
     }
 
     // Stated limit, kept as a test so that nobody claims otherwise: cutting
@@ -421,6 +462,43 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert_eq!(journal.head(), head_after_one);
         assert_ne!(journal.head(), head_after_two);
+    }
+
+    #[test]
+    fn a_torn_tail_is_reported_and_can_be_cut_off() {
+        let path = scratch("torn");
+        let (mut journal, _) = Journal::open(&path).unwrap();
+        journal.append("a", &[]).unwrap();
+        journal.append("b", &[]).unwrap();
+        let head = journal.head();
+        drop(journal);
+        let whole = fs::read(&path).unwrap();
+        // A third record whose write stopped half way.
+        let mut torn = whole.clone();
+        torn.extend_from_slice(b"3\t1796169600\tc\t");
+        fs::write(&path, &torn).unwrap();
+        assert!(matches!(Journal::open(&path), Err(JournalError::TornTail { line: 3, bytes: 15 })));
+        assert_eq!(remove_torn_tail(&path).unwrap(), 15);
+        assert_eq!(fs::read(&path).unwrap(), whole);
+        assert_eq!(remove_torn_tail(&path).unwrap(), 0);
+        let (journal, records) = Journal::open(&path).unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(journal.head(), head);
+        // A change inside a finished record is not a torn tail and is not cut.
+        let mut bad = whole.clone();
+        bad[5] ^= 1;
+        fs::write(&path, &bad).unwrap();
+        drop(journal);
+        assert!(matches!(remove_torn_tail(&path), Err(JournalError::Corrupt { .. })));
+        assert_eq!(fs::read(&path).unwrap(), bad);
+    }
+
+    #[test]
+    fn the_journal_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = scratch("mode");
+        let (_journal, _) = Journal::open(&path).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
 
     #[test]
