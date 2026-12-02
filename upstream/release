@@ -1,0 +1,7 @@
+# OpenBSD release that PukaraBSD is built on (decision B).
+OPENBSD_RELEASE=8.0
+OPENBSD_RELEASE_SHORT=80
+OPENBSD_ARCH=amd64
+# Used only to cross-check the unpacked source against the local reference
+# clone, when there is one: 8.0 was cut just before this commit.
+OPENBSD_GIT_AFTER_RELEASE=91e6c7e78a8
