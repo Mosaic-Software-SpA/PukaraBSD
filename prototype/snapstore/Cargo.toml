@@ -1,0 +1,10 @@
+[package]
+name = "pukara-snap"
+version = "0.0.0"
+edition = "2021"
+license = "ISC"
+publish = false
+description = "PROTOTYPE of the alpha pass, not to be merged: a content-addressed chunk store for workspace snapshots"
+
+[dependencies]
+pukara-common = { path = "../common" }
