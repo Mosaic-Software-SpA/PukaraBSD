@@ -125,6 +125,37 @@ kill $ph 2>/dev/null
 rm -rf $kt
 
 # ---- no root in a cell -----------------------------------------------------
+# The kernel's own rule, apart from the tool's: the exec that enters a cell
+# fails with EPERM while a user or group ID is 0 (real, effective or saved)
+# or group 0 is a supplementary group. cell-exec refuses ID 0 before the
+# kernel is asked, so these checks use cell-exec-unchecked (for tests only),
+# which sets exactly the IDs given. The command prints a marker, its cell
+# and its IDs. The control runs it as user and group $U with no
+# supplementary group; each refused run differs from the control in one ID.
+# A refusal counts only if the command did not run (no marker) and the
+# failure is the exec's: exit 126 and the launcher's "exec /bin/sh:
+# Operation not permitted", not some other failure of the launcher.
+mark=pukara-cells-test-ran.$$
+probe="echo $mark cell=\$($K cell-self) uid=\$(id -u) gid=\$(id -g) groups=\$(id -G | tr ' ' ,)"
+got=$($K cell-exec-unchecked $A $U $U /bin/sh -c "$probe" 2>&1)
+st=$?
+[ $st = 0 ] && [ "$got" = "$mark cell=$A uid=$U gid=$U groups=$U" ] &&
+    ok "the unchecked launcher starts a command in cell $A as user and group $U" ||
+    bad "the unchecked launcher, user and group $U: exit $st, '$got'"
+kernel_refuses() {
+	what=$1; shift
+	got=$($K cell-exec-unchecked $A "$@" /bin/sh -c "$probe" 2>&1)
+	st=$?
+	case $st:$got in
+	*$mark*) bad "$what: the command ran (exit $st): '$got'" ;;
+	"126:pukara-kctl: exec /bin/sh: Operation not permitted") ok "$what" ;;
+	*) bad "$what: not the exec's refusal (exit $st): '$got'" ;;
+	esac
+}
+kernel_refuses "the kernel refuses user ID 0 in a cell" 0 $U
+kernel_refuses "the kernel refuses group ID 0 in a cell" $U 0
+kernel_refuses "the kernel refuses supplementary group 0 in a cell" $U $U,0
+
 # The set-user-ID copy of id also runs outside a cell, where load-time
 # verification in enforce mode (as on the image) runs only a listed file that
 # cannot change: the copy has id's content, and is made immutable too. It is

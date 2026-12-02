@@ -104,6 +104,8 @@ usage(void)
 {
 	fprintf(stderr,
 	    "usage: pukara-kctl cell-exec [-d dir] [-p promises] cell uid gid command [arg ...]\n"
+	    "       pukara-kctl cell-exec-unchecked cell uid gid[,group ...] command [arg ...]\n"
+	    "           (for tests only: the kernel must refuse what this lets through)\n"
 	    "       pukara-kctl as-user uid gid command [arg ...]\n"
 	    "       pukara-kctl cell-self | cell-of pid | cell-count cell\n"
 	    "       pukara-kctl cell-kill cell | cell-maxproc [n]\n"
@@ -234,6 +236,66 @@ cell_exec(int argc, char **argv)
 	if (promises != NULL && pledge(NULL, promises) == -1)
 		err(1, "pledge ceiling");
 	run(argv + 3, dir);
+}
+
+/*
+ * For tests only: the kernel must refuse what this lets through. It starts
+ * a command in a cell the way cell-exec does, but without the tool's own
+ * refusal of ID 0 and with exactly the IDs given: real, effective and saved
+ * user ID uid; real, effective and saved group ID gid; as supplementary
+ * groups those listed after gid (none if none are). Whenever one of them is
+ * 0, the exec that enters the cell must fail with EPERM; run() then exits
+ * 126.
+ */
+static __dead void
+cell_exec_unchecked(int argc, char **argv)
+{
+	gid_t groups[NGROUPS_MAX], have[NGROUPS_MAX], gid, rgid, egid, sgid;
+	uid_t uid, ruid, euid, suid;
+	char *list, *word;
+	int cell, own, ngroups = 0, n, i;
+
+	if (argc < 5)
+		usage();
+	cell = number(argv[1], 1, INT_MAX, "cell");
+	uid = number(argv[2], 0, UID_MAX - 1, "uid");
+	if ((list = strdup(argv[3])) == NULL)
+		err(1, NULL);
+	gid = number(strsep(&list, ","), 0, GID_MAX - 1, "gid");
+	while ((word = strsep(&list, ",")) != NULL) {
+		if (ngroups == NGROUPS_MAX)
+			errx(2, "more than %d supplementary groups",
+			    NGROUPS_MAX);
+		groups[ngroups++] = number(word, 0, GID_MAX - 1, "group");
+	}
+	if (argv[4][0] != '/')
+		errx(2, "the command must be an absolute path");
+
+	if (get_int(KERN_PUKARA_CELL, 0, 0, &own) == -1)
+		err(1, "this kernel has no cells");
+	if (own != 0)
+		errx(1, "already in cell %d", own);
+	new_session();
+	if (set_int(KERN_PUKARA_CELL, cell, NULL) == -1)
+		err(1, "cannot ask for cell %d", cell);
+	if (setgroups(ngroups, groups) == -1)
+		err(1, "setgroups");
+	if (setresgid(gid, gid, gid) == -1)
+		err(1, "setresgid");
+	if (setresuid(uid, uid, uid) == -1)
+		err(1, "setresuid");
+	/* Exactly the IDs asked for, or nothing runs. */
+	if (getresuid(&ruid, &euid, &suid) == -1 ||
+	    getresgid(&rgid, &egid, &sgid) == -1 ||
+	    (n = getgroups(NGROUPS_MAX, have)) == -1)
+		err(1, "cannot read the IDs back");
+	if (ruid != uid || euid != uid || suid != uid || rgid != gid ||
+	    egid != gid || sgid != gid || n != ngroups)
+		errx(1, "the IDs are not those asked for");
+	for (i = 0; i < n; i++)
+		if (have[i] != groups[i])
+			errx(1, "the groups are not those asked for");
+	run(argv + 4, NULL);
 }
 
 static __dead void
@@ -450,6 +512,8 @@ main(int argc, char **argv)
 	cmd = argv[1];
 	if (strcmp(cmd, "cell-exec") == 0)
 		cell_exec(argc - 1, argv + 1);
+	if (strcmp(cmd, "cell-exec-unchecked") == 0)
+		cell_exec_unchecked(argc - 1, argv + 1);
 	if (strcmp(cmd, "as-user") == 0)
 		as_user(argc - 1, argv + 1);
 	if (strcmp(cmd, "cell-self") == 0) {

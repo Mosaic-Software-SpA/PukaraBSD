@@ -91,10 +91,14 @@ mode=enforce*) ok "the mode is still enforce" ;;
 esac
 
 # Inside a cell nothing is checked, not even the exec that enters it: the
-# cell is its boundary. This copy is neither listed nor immutable.
+# cell is its boundary. This copy is neither listed nor immutable. The cell
+# is killed afterwards, and a destroyed cell stays destroyed until reboot,
+# so each run takes a number of its own, apart from those of cells-test.sh
+# (below 201000): a second run in the same boot must not find it dead.
+c=$((300000 + $$ % 100000))
 cp /bin/echo $d/changed && echo >>$d/changed && chmod 755 $d/changed
-yes "inside a cell an unlisted program runs" $K cell-exec 9 $U $U $d/changed hello
-$K cell-kill 9 >/dev/null 2>&1
+yes "inside a cell an unlisted program runs" $K cell-exec $c $U $U $d/changed hello
+$K cell-kill $c >/dev/null 2>&1
 
 refused=$($K vexec-status | sed 's/.*refused=//')
 [ "$refused" -ge 7 ] && ok "the kernel counted $refused refusals" ||
