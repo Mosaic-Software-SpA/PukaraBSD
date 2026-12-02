@@ -21,3 +21,10 @@
 *.p12
 *.pfx
 *.der
+
+# Alpha pass: downloads, disk images, logs and test keys (large or secret,
+# all regenerable by scripts/alpha/)
+/build/
+
+# Rust build output of the prototypes
+target/
