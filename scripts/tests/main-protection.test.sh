@@ -132,6 +132,53 @@ refused "a team given as @org/name" "$T/plain.json" '@Mosaic-Software-SpA/mainta
 refused "an empty team" "$T/plain.json" ''
 echo '{"message": "Branch not protected", "status": "404"}' >"$T/404.json"
 refused "the host's error reply" "$T/404.json"
+refused "a team with a line break after it" "$T/plain.json" $'maintainers\n'
+
+# Signed commits: the request has no field for the setting, so a branch
+# that requires them is refused; one that does not, or a reply that does
+# not mention them, is carried.
+jq '.required_signatures.enabled = true' "$T/plain.json" >"$T/signed.json"
+refused "required signed commits" "$T/signed.json"
+jq '.required_signatures = {url: "u"}' "$T/plain.json" >"$T/signed-odd.json"
+refused "a signed-commits setting that cannot be read" "$T/signed-odd.json"
+jq 'del(.required_signatures)' "$T/plain.json" >"$T/unsigned.json"
+run "$T/unsigned.json" >"$T/unsigned.out"
+is "a reply that does not mention signed commits is carried" "$T/unsigned.out" '.restrictions.teams == ["maintainers"]'
+
+# A setting that is absent, or not of the expected kind, is never read as
+# "off": for most of them off is the weaker value.
+for name in enforce_admins required_linear_history allow_force_pushes allow_deletions \
+	block_creations required_conversation_resolution lock_branch allow_fork_syncing; do
+	jq --arg n "$name" 'del(.[$n])' "$T/plain.json" >"$T/odd.json"
+	refused "$name absent" "$T/odd.json"
+	jq --arg n "$name" '.[$n] = {url: "u"}' "$T/plain.json" >"$T/odd.json"
+	refused "$name without a value" "$T/odd.json"
+	jq --arg n "$name" '.[$n] = {enabled: null}' "$T/plain.json" >"$T/odd.json"
+	refused "$name set to null" "$T/odd.json"
+	jq --arg n "$name" '.[$n] = {Enabled: true}' "$T/plain.json" >"$T/odd.json"
+	refused "$name spelt differently" "$T/odd.json"
+	jq --arg n "$name" '.[$n] = {enabled: "yes"}' "$T/plain.json" >"$T/odd.json"
+	refused "$name as a word" "$T/odd.json"
+done
+for name in dismiss_stale_reviews require_last_push_approval; do
+	jq --arg n "$name" 'del(.required_pull_request_reviews[$n])' "$T/plain.json" >"$T/odd.json"
+	refused "$name absent" "$T/odd.json"
+	jq --arg n "$name" '.required_pull_request_reviews[$n] = "true"' "$T/plain.json" >"$T/odd.json"
+	refused "$name as a word" "$T/odd.json"
+done
+jq 'del(.required_pull_request_reviews.required_approving_review_count)' "$T/plain.json" >"$T/odd.json"
+refused "the approval count absent" "$T/odd.json"
+for value in '"6"' 1.5 -1 7 null; do
+	jq --argjson v "$value" '.required_pull_request_reviews.required_approving_review_count = $v' \
+		"$T/plain.json" >"$T/odd.json"
+	refused "an approval count of $value" "$T/odd.json"
+done
+echo '{"required_pull_request_reviews": {}}' >"$T/bare.json"
+refused "a reply with nothing but an empty review block" "$T/bare.json"
+jq '.required_pull_request_reviews.required_approving_review_count = 0' "$T/plain.json" >"$T/zero.json"
+run "$T/zero.json" >"$T/zero.out"
+is "an approval count of nought is kept, not raised or dropped" "$T/zero.out" \
+	'.required_pull_request_reviews.required_approving_review_count == 0'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -26,7 +26,12 @@
 # The PUT replaces the whole protection, so anything left out of its body
 # is switched off. For that reason this filter stops with an error, and
 # prints no body, when the description holds something it does not know
-# how to carry: an unknown setting, or required status checks.
+# how to carry: an unknown setting, required status checks, or required
+# signed commits (the request has no field for those).
+#
+# It also stops when a setting it does carry is absent or is not of the
+# expected kind. It never fills in "off" for something it could not read:
+# for most of these settings "off" is the weaker value.
 #
 # Use:
 #     jq --arg team maintainers -f scripts/main-protection.jq before.json
@@ -37,7 +42,23 @@ def known($where; $names):
 	  then error("\($where): settings this filter cannot carry: \($extra | join(", "))")
 	  else . end;
 
-def enabled($name): (.[$name].enabled // false);
+def enabled($name):
+	if (.[$name] | type) == "object" and (.[$name].enabled | type) == "boolean"
+	then .[$name].enabled
+	else error("\($name): expected an object whose \"enabled\" is true or false")
+	end;
+
+def flag($name):
+	if (.[$name] | type) == "boolean" then .[$name]
+	else error("required_pull_request_reviews.\($name): expected true or false")
+	end;
+
+def count($name):
+	if (.[$name] | type) == "number" and .[$name] >= 0 and .[$name] <= 6
+	   and (.[$name] | floor) == .[$name]
+	then .[$name]
+	else error("required_pull_request_reviews.\($name): expected a whole number from 0 to 6")
+	end;
 
 def names: {
 	users: [.users[]?.login],
@@ -45,7 +66,7 @@ def names: {
 	apps: [.apps[]?.slug]
 };
 
-if ($team | test("^[a-z0-9][a-z0-9_-]*$") | not) then
+if ($team | test("\\A[a-z0-9][a-z0-9_-]*\\z") | not) then
 	error("the team is given by its slug: lower-case letters, digits, - and _")
 else . end
 | known("protection"; [
@@ -54,6 +75,10 @@ else . end
 	"required_linear_history", "allow_force_pushes", "allow_deletions",
 	"block_creations", "required_conversation_resolution", "lock_branch",
 	"allow_fork_syncing", "required_signatures"])
+| if has("required_signatures") and
+     ((.required_signatures | type) != "object" or .required_signatures.enabled != false) then
+	error("signed commits are required here, or that setting cannot be read; the request has no field for it, so it may be switched off")
+  else . end
 | if .required_status_checks != null then
 	error("required status checks are set; this filter does not carry them")
   else . end
@@ -69,10 +94,10 @@ else . end
 	required_status_checks: null,
 	enforce_admins: enabled("enforce_admins"),
 	required_pull_request_reviews: ({
-		dismiss_stale_reviews: ($r.dismiss_stale_reviews // false),
+		dismiss_stale_reviews: ($r | flag("dismiss_stale_reviews")),
 		require_code_owner_reviews: true,
-		required_approving_review_count: ($r.required_approving_review_count // 1),
-		require_last_push_approval: ($r.require_last_push_approval // false),
+		required_approving_review_count: ($r | count("required_approving_review_count")),
+		require_last_push_approval: ($r | flag("require_last_push_approval")),
 		dismissal_restrictions:
 			(if $r.dismissal_restrictions then $r.dismissal_restrictions | names else {} end)
 	} + (if $r.bypass_pull_request_allowances
