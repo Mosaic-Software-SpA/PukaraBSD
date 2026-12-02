@@ -10,3 +10,14 @@
 
 # Private operational notes; never published
 /private/
+
+# Key material never belongs in the repository, encrypted or not: even an
+# encrypted key names the key it is encrypted to. The App's key lives
+# outside the tree (decision AV, docs/plans/23-build-release.md).
+*.pem
+*.key
+*.gpg
+*.asc
+*.p12
+*.pfx
+*.der

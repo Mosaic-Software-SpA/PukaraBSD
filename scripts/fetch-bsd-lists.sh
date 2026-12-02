@@ -44,8 +44,22 @@
 #
 # What the server sends is not trusted. Its words reach the terminal, the log
 # and the group list only with every non-printable character replaced by "?",
-# so a reply cannot move the cursor, recolour or rewrite what is shown.
-# Article bytes are stored exactly as received.
+# so a reply cannot move the cursor, recolour or rewrite what is shown; that
+# holds for errors as well, which end the run with one cleaned line and no
+# traceback. Article bytes are stored exactly as received. A line of more
+# than 1 MiB or a reply of more than 64 MiB is treated as a failure, so the
+# server cannot fill memory. A group is stored only if its name is made of
+# letters, digits, ".", "_", "+" and "-" and begins with a letter or digit;
+# any other is skipped, so nothing is written outside its own directory.
+#
+# The default connection is plain text: anyone on the path can read it and
+# change it. --tls checks the server's certificate and name.
+#
+# What a run remembers. An article the server said it does not have is
+# noted in missing.txt and not asked for again; an overview of a full block
+# of a thousand numbers is kept and not asked for again. An overview that
+# came back empty is never kept. --recheck asks again for both: use it when
+# an earlier run may have been lied to, or the server has restored articles.
 #
 # Usage:
 #   scripts/fetch-bsd-lists.sh --plan         # list matching groups, sizes, ETA; no downloads
@@ -60,7 +74,7 @@ set -euo pipefail
 if ! command -v python3 >/dev/null 2>&1; then
   echo "error: python3 is required" >&2; exit 1
 fi
-if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)'; then
+if ! python3 -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)'; then
   echo "error: python3 >= 3.8 is required" >&2; exit 1
 fi
 
@@ -80,6 +94,9 @@ PATTERNS = [
 PRIORITY_RE = re.compile(r"(secur|announce|tech|bugs|kern|unix-dev)")
 CHUNK = 1000
 MAX_WAIT = 86400.0  # a server-stated wait longer than this stops the run
+MAX_LINE = 1 << 20   # bytes in one line from the server
+MAX_REPLY = 64 << 20  # bytes in one multi-line reply (an article, an overview)
+GROUP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")  # names we store
 
 
 def clean(text):
@@ -173,11 +190,13 @@ class NNTP:
 
     def _readline(self):
         try:
-            l = self.f.readline()
+            l = self.f.readline(MAX_LINE + 1)
         except (OSError, socket.timeout) as e:
             raise Transient("recv: %s" % e)
         if not l:
             raise Transient("connection closed by server")
+        if not l.endswith(b"\n"):
+            raise Transient("a line of more than %d bytes, or one cut short" % MAX_LINE)
         return l
 
     def _resp(self):
@@ -191,11 +210,14 @@ class NNTP:
         return code, line
 
     def _multiline(self):
-        out = []
+        out, size = [], 0
         while True:
             l = self._readline()
             if l in (b".\r\n", b".\n"):
                 return out
+            size += len(l)
+            if size > MAX_REPLY:
+                raise Transient("a reply of more than %d bytes" % MAX_REPLY)
             if l.startswith(b".."):
                 l = l[1:]
             out.append(l.rstrip(b"\r\n"))
@@ -209,7 +231,7 @@ class NNTP:
         groups = {}
         for raw in self._multiline():
             parts = raw.decode("utf-8", "replace").split()
-            if len(parts) >= 3:
+            if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
                 groups[parts[0]] = (int(parts[2]), int(parts[1]))  # (first, last)
         return groups
 
@@ -229,10 +251,13 @@ class NNTP:
         self._cmd("GROUP " + group)
         code, line = self._resp()
         if code != 211:
-            raise RuntimeError("cannot select %s: %s" % (group, line))
-        _, count, first, last = line.split()[:4]
+            raise RuntimeError(clean("cannot select %s: %s" % (group, line)))
+        numbers = line.split()[1:4]
+        if len(numbers) != 3 or not all(x.isdigit() for x in numbers):
+            raise RuntimeError(clean("cannot select %s: malformed reply: %s" % (group, line)))
         self.group = group
-        return int(count), int(first), int(last)
+        count, first, last = (int(x) for x in numbers)
+        return count, first, last
 
     def over(self, lo, hi):
         """Overview lines for lo..hi, [] if none, None if OVER is unsupported."""
@@ -373,6 +398,8 @@ def main():
     ap.add_argument("--only", help="regex: keep only matching group names")
     ap.add_argument("--exclude", help="regex: drop matching group names")
     ap.add_argument("--plan", action="store_true", help="show groups, sizes and ETA, then exit")
+    ap.add_argument("--recheck", action="store_true",
+                    help="ask again for articles once reported missing and for kept overviews")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
     ap.add_argument("--max-articles", type=int, default=0, help="stop after N downloads (testing)")
     ap.add_argument("--max-failures", type=int, default=10)
@@ -395,6 +422,9 @@ def main():
     for pat in a.pattern or PATTERNS:
         groups.update(s.call(nntp.list_active, pat))
         descs.update(s.call(nntp.list_newsgroups, pat))
+    for g in sorted(g for g in groups if not GROUP_RE.match(g)):
+        log("skipping a group whose name cannot be stored safely: %r" % g[:80], logfh)
+        del groups[g]
     names = [g for g in groups
              if (not a.only or re.search(a.only, g))
              and not (a.exclude and re.search(a.exclude, g))]
@@ -452,20 +482,23 @@ def main():
             missing_path = os.path.join(gdir, "missing.txt")
             os.makedirs(gdir, exist_ok=True)
             missing = set()
-            if os.path.exists(missing_path):
-                missing = {int(x) for x in open(missing_path).read().split()}
-            missing_fh = open(missing_path, "a")
+            if os.path.exists(missing_path) and not a.recheck:
+                missing = {int(x) for x in open(missing_path).read().split() if x.isdigit()}
+            missing_fh = open(missing_path, "w" if a.recheck else "a")
             s.want_group = g
             log("== %s (%d-%d, %d articles)" % (g, first, last, count), logfh)
             for start in range(first - first % CHUNK, last + 1, CHUNK):
                 lo, hi = max(first, start), min(last, start + CHUNK - 1)
                 complete = start + CHUNK - 1 <= last
                 ov_path = os.path.join(gdir, "overview", "%09d.tsv" % start)
-                if complete and os.path.exists(ov_path):
+                # A kept overview is used only if it holds something: an empty
+                # answer may have been a refusal, and is asked for again.
+                if (complete and not a.recheck and os.path.exists(ov_path)
+                        and os.path.getsize(ov_path) > 0):
                     lines = open(ov_path, "rb").read().splitlines()
                 else:
                     lines = s.call(nntp.over, lo, hi)
-                    if lines is not None and complete:
+                    if lines and complete:
                         atomic_write(ov_path, b"".join(l + b"\n" for l in lines))
                 if lines is None:
                     nums = range(lo, hi + 1)  # server lacks OVER: walk every number
@@ -506,6 +539,10 @@ try:
 except KeyboardInterrupt:
     print("\ninterrupted", file=sys.stderr)
     sys.exit(130)
+except Exception as e:
+    # No traceback: it would print the server's words as they came.
+    print("error: " + clean("%s: %s" % (type(e).__name__, e)), file=sys.stderr)
+    sys.exit(1)
 PY
 
 out_default="$repo_root/mail-archive"

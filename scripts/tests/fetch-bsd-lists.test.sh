@@ -50,12 +50,22 @@ check() {
 # the file "mode": many (450 articles, not three), hostile (escape
 # sequences in the description and in the articles), refuse (the group is refused, with escape sequences in the
 # reason), long-wait (refuses GROUP and asks for two days), short-wait (refuses GROUP
-# once and asks for one second), slow (never answers ARTICLE).
+# once and asks for one second), slow (never answers ARTICLE). The modes
+# for a server that lies or misbehaves: late-refuse (two groups; GROUP is
+# answered twice and refused from then on, with escape sequences),
+# odd-names (the list also holds names that are no directory names),
+# bad-numbers (GROUP answers with a word where a number belongs),
+# endless-line and endless-reply (more bytes than any reply may have), and
+# three with 1200 numbers of which only 2, 3 and 1001 exist: big (honest),
+# big-no-over (OVER says there is nothing) and big-no-article (ARTICLE
+# says there is nothing).
 cat >"$T/server.py" <<'EOF'
 import os, socket, sys, threading, time
 d = sys.argv[1]
 ESC = "\x1b[2J\x1b]52;c;ZXZpbA==\x07"
 refused = []
+selected = []
+BIG = (2, 3, 1001)
 
 def mode():
     try:
@@ -75,11 +85,21 @@ def serve(conn):
         cmd = line.decode("ascii", "replace").strip()
         verb = cmd.split(" ")[0].upper()
         m = mode()
-        last = 450 if m == "many" else 3
+        last = 450 if m == "many" else 1200 if m.startswith("big") else 3
         if verb == "MODE":
             send("200 ok")
         elif cmd.upper().startswith("LIST ACTIVE"):
-            send("215 list"); send("test.group %d 1 y" % last); send(".")
+            send("215 list")
+            if m == "endless-line":
+                conn.sendall(b"x" * (3 << 20))
+                time.sleep(600)
+            if m == "odd-names":
+                for name in ("..", ".", "a/b", "-x", "\u00e9t\u00e9"):
+                    # a line that begins with a dot is sent with one more
+                    send("%s%s 3 1 y" % ("." if name.startswith(".") else "", name))
+            if m == "late-refuse":
+                send("test.other 3 1 y")
+            send("test.group %d 1 y" % last); send(".")
         elif cmd.upper().startswith("LIST NEWSGROUPS"):
             send("215 list")
             send("test.group A list" + (ESC + " for testing" if m == "hostile" else " for testing"))
@@ -92,18 +112,38 @@ def serve(conn):
                 send("400 slow down, retry after 1")
             elif m == "refuse":
                 send("411 " + ESC + "no such group, says the server")
+            elif m == "late-refuse" and len(selected) >= 2:
+                send("411 " + ESC + "gone, says the server")
+            elif m == "bad-numbers":
+                send("211 many 1 3 test.group")
+            elif m.startswith("big"):
+                send("211 %d 1 %d test.group" % (len(BIG), last))
             else:
+                selected.append(1)
                 send("211 %d 1 %d test.group" % (last, last))
         elif verb in ("OVER", "XOVER"):
-            send("224 overview")
             lo, hi = (int(x) for x in cmd.split()[1].split("-"))
+            if m == "big-no-over":
+                send("423 no articles in that range")
+                continue
+            send("224 overview")
             for n in range(max(1, lo), min(last, hi) + 1):
+                if m.startswith("big") and n not in BIG:
+                    continue
                 send("%d\tsubject\tauthor\tdate\t<%d@test>\t\t10\t1" % (n, n))
             send(".")
         elif verb == "ARTICLE":
             if m == "slow":
                 time.sleep(600)
+            if m == "big-no-article":
+                send("430 no such article")
+                continue
             send("220 %s article" % cmd.split()[1])
+            if m == "endless-reply":
+                block = (b"y" * 1022 + b"\r\n") * 1024
+                for _ in range(70):
+                    conn.sendall(block)
+                time.sleep(600)
             send("Subject: " + ESC + "kept as it came"); send(""); send("body"); send(".")
         elif verb == "QUIT":
             send("205 bye"); return
@@ -161,7 +201,7 @@ check "with the server's bytes unchanged"           grep -q $'\x1b' "$T/c/gmane/
 # --- a stated wait is honoured, and a wait too long to sleep stops the run
 SECONDS=0
 run long-wait "$T/d" --yes
-check "a two-day wait stops the run with a failure"  [ "$rc" -ne 0 ] && [ "$rc" -ne 130 ]
+check "a two-day wait stops the run with a failure"  sh -c "[ $rc -ne 0 ] && [ $rc -ne 130 ]"
 check "at once, not after a day"                    [ "$SECONDS" -lt 30 ]
 check "it says how long the server asked for"       grep -q 'wait of 2d 0h00m' "$T/out"
 check "and to run the command again"                grep -q 'same command again' "$T/out"
@@ -187,6 +227,52 @@ check "a run stopped part of the way ends well"     [ "$rc" -eq 0 ]
 run many "$T/h" --yes
 check "the next run fetches the rest"               [ "$(find "$T/h/gmane" -name '*.eml' | wc -l)" -eq 450 ]
 check "and counts only what was not cached as left" left 200 50 "$T/out"
+
+# --- a server that misbehaves after the plan, or sends more than a reply may hold
+stored() { find "$1" -name '*.eml' | wc -l; }
+run late-refuse "$T/i" --yes
+check "a group refused during the download ends the run with a failure" sh -c "[ $rc -ne 0 ] && [ $rc -ne 130 ]"
+check "in one line that names the group"             grep -q '^error: RuntimeError: cannot select test' "$T/out"
+check "with no traceback"                           sh -c "! grep -q Traceback '$T/out'"
+check "and without the server's escape sequences"   no_controls "$T/out"
+run bad-numbers "$T/j" --plan
+check "a word where a number belongs: the group is skipped" sh -c "[ $rc -eq 0 ] && grep -q 'malformed reply' '$T/out' && ! grep -q Traceback '$T/out'"
+SECONDS=0
+run endless-line "$T/k" --yes --max-failures 1
+check "a line without end stops the run"            sh -c "[ $rc -ne 0 ] && [ $rc -ne 130 ]"
+check "because of its length, not after a timeout"  grep -q 'a line of more than 1048576 bytes' "$T/out"
+check "at once"                                     [ "$SECONDS" -lt 4 ]
+run endless-reply "$T/l" --yes --max-failures 1
+check "an article without end stops the run"        sh -c "[ $rc -ne 0 ] && [ $rc -ne 130 ]"
+check "because of its size"                         grep -q 'a reply of more than 67108864 bytes' "$T/out"
+check "and nothing of it is stored"                 [ "$(stored "$T/l")" -eq 0 ]
+
+# --- names in the server's list that are no directory names
+run odd-names "$T/m" --yes
+check "a list with odd names: the run ends well"     [ "$rc" -eq 0 ]
+check "the honest group is stored"                  [ "$(stored "$T/m/gmane/test.group")" -eq 3 ]
+check "nothing is written beside the archive's tree" [ "$(find "$T/m" -mindepth 1 -maxdepth 1 | sort | tr '\n' ' ')" = "$T/m/fetch.log $T/m/gmane " ]
+check "nor into the tree's own top"                 [ "$(find "$T/m/gmane" -mindepth 1 -maxdepth 1 | sort | tr '\n' ' ')" = "$T/m/gmane/groups.tsv $T/m/gmane/test.group " ]
+check "each odd name is reported as skipped"        [ "$(grep -c 'skipping a group whose name' "$T/m/fetch.log")" -eq 5 ]
+
+# --- a run that was lied to does not leave gaps for good
+run big-no-over "$T/n" --yes
+check "told there is nothing, a run stores nothing"  sh -c "[ $rc -eq 0 ] && [ $(stored "$T/n") -eq 0 ]"
+check "and keeps no empty overview"                 [ -z "$(find "$T/n" -path '*/overview/*' -size 0)" ]
+run big "$T/n" --yes
+check "the next honest run fetches all of it"       [ "$(stored "$T/n")" -eq 3 ]
+# An empty overview kept by an earlier version of the script is not believed.
+mkdir -p "$T/p/gmane/test.group/overview"
+: > "$T/p/gmane/test.group/overview/000000000.tsv"
+run big "$T/p" --yes
+check "an empty overview left by an older run is asked for again" [ "$(stored "$T/p")" -eq 3 ]
+run big-no-article "$T/o" --yes
+check "told each article is gone, a run stores nothing" sh -c "[ $rc -eq 0 ] && [ $(stored "$T/o") -eq 0 ]"
+run big "$T/o" --yes
+check "those articles are not asked for again"      [ "$(stored "$T/o")" -eq 0 ]
+run big "$T/o" --yes --recheck
+check "until --recheck asks again"                  [ "$(stored "$T/o")" -eq 3 ]
+check "and forgets what was noted as missing"       [ ! -s "$T/o/gmane/test.group/missing.txt" ]
 
 # --- Ctrl-C ends the run with status 130
 echo slow >"$T/mode"
