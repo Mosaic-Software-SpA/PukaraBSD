@@ -1,29 +1,103 @@
 #!/bin/sh
-# PukaraBSD alpha: runs once, inside the new system, as the last step of the
-# installer (install.sub, finish_up). Everything else the site set changes it
-# changes by carrying a file; this script does only what a file cannot.
+# PukaraBSD alpha: runs once, inside the new system (chrooted into it), as the
+# last step of the installer (install.sub, finish_up). Everything else the
+# site set changes it changes by carrying a file; this script does only what
+# a file cannot. A failure here stops the installer ("install.site failed"),
+# which is what is wanted when the kernels are not where the system expects
+# them.
+#
+# What finish_up has done by now: with more than one processor it made
+# bsd.mp the /bsd and kept bsd as /bsd.sp. With one processor the installer
+# does not offer bsd.mp at all (install.sub adds it to the sets only when
+# NCPU > 1), so /bsd is the plain kernel and the patched one is not on the
+# disk: install the alpha with two or more processors. (The one-processor
+# branch below only covers a bsd.mp that got there some other way.) It
+# wrote /var/db/kernel.SHA256 for the
+# /bsd of that moment. It unpacked the relink kit /usr/share/relink/kernel.tgz
+# (ours, which does nothing) for the kernel it chose, GENERIC or GENERIC.MP,
+# and deleted the kit file. It queued fw_update, "syspatch -c" and the mail
+# of the installer's answers in /etc/rc.firsttime.
 #
 # Copyright (c) 2026 Mosaic Software SpA
 # SPDX-License-Identifier: ISC
 
-# The installer made the multiprocessor kernel /bsd and kept the other one
-# as /bsd.sp. In this release that other one is the rebuilt kernel without
-# the prototype patches: the kernel to fall back to ("boot bsd.base").
+umask 022
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+# In this release bsd.mp is the kernel with our patches, and bsd is the
+# rebuilt kernel without them, the one to fall back to ("boot bsd.base").
+# The installer's choice depends on the number of processors; the result must
+# not. Whatever it chose, /bsd is the patched kernel afterwards.
 if [ -f /bsd.sp ]; then
-	mv /bsd.sp /bsd.base
+	# Two or more processors: /bsd is already bsd.mp.
+	mv /bsd.sp /bsd.base || exit 1
+elif [ -f /bsd.mp ]; then
+	# One processor: /bsd is the plain bsd. Swap.
+	mv /bsd /bsd.base || exit 1
+	mv /bsd.mp /bsd || exit 1
 fi
 chmod 600 /bsd /bsd.base /bsd.rd 2>/dev/null
-sha256 -h /var/db/kernel.SHA256 /bsd
+
+# The installer hashed the /bsd it had at that moment; this is the one that
+# stays. /usr/libexec/reorder_kernel checks it at every boot, and /etc/rc
+# starts that program whatever the kit does.
+(umask 077; sha256 -h /var/db/kernel.SHA256 /bsd) || exit 1
+
+# reorder_kernel looks for the kit under the name of the running kernel
+# (kern.osversion without "#N"), but the installer unpacked only the one for
+# the processor count it saw. Our patched /bsd is GENERIC.MP on every machine,
+# so make both names exist; without it each boot logs a failed relink.
+kits=/usr/share/relink/kernel
+if [ -d $kits ]; then
+	for have in GENERIC GENERIC.MP; do
+		[ -f $kits/$have/Makefile ] && break
+	done
+	for want in GENERIC GENERIC.MP; do
+		[ -f $kits/$want/Makefile ] && continue
+		[ -f $kits/$have/Makefile ] || continue
+		mkdir -p -m 700 $kits/$want &&
+		    cp -Rp $kits/$have/. $kits/$want/ || exit 1
+	done
+fi
 
 # The first boot must not reach for the network: the installer queued
 # fw_update and "syspatch -c" there. OpenBSD's binary patches are also not
 # ours to install: they are signed by a key this system does not trust for
-# that. (The same file would have mailed the installer's answers to root.)
+# that. The same file would have mailed the installer's answers to root; the
+# answers stay in /var/log (install.resp, mode 600).
 rm -f /etc/rc.firsttime
 
 # The relink kits for libraries and for the programs that are relinked at
 # boot stay unused (library_aslr=NO in rc.conf.local); remove them so that
 # nothing can be relinked by mistake into a file the release never signed.
 rm -rf /usr/share/relink/usr
+
+# Last of all: every file on the verification list becomes immutable
+# (chflags schg). The kernel runs or maps as code only a listed file that
+# cannot be changed. The flag stays until the system boots at securelevel 0.
+# A failure is printed and counted, not fatal; check-immutable.sh is the
+# gate that catches it. Files the manifest names that are absent or not
+# regular files are skipped here and fail that gate.
+manifest=/etc/pukara/vexec.manifest
+paths=$(mktemp /tmp/pkr-paths.XXXXXXXXXX) || exit 1
+sed -n 's/^SHA256 (\(.*\)) = [0-9a-f]\{64\}$/\1/p' $manifest >$paths 2>/dev/null
+if [ ! -s $paths ]; then
+	echo "install.site: ERROR: $manifest is missing or lists no files; NOTHING IS IMMUTABLE"
+else
+	flagged=0
+	failed=0
+	while IFS= read -r path; do
+		[ -f "$path" ] && [ ! -h "$path" ] || continue
+		if chflags schg "$path"; then
+			flagged=$((flagged + 1))
+		else
+			echo "install.site: ERROR: chflags schg failed: $path"
+			failed=$((failed + 1))
+		fi
+	done <$paths
+	echo "install.site: $flagged files made immutable, $failed failures"
+fi
+rm -f $paths
 
 exit 0

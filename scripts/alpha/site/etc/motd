@@ -1,5 +1,7 @@
 PukaraBSD 0.0-alpha, over OpenBSD 8.0
 
+PukaraBSD 0.0-alpha, over OpenBSD 8.0
+
 This is a prototype built to find out what the plans miss. It is signed
 with TEST keys whose secret halves lie unprotected on a development
 machine. Do not use it for anything, and do not connect it to a network.
