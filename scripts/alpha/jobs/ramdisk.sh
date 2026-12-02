@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs as root inside the builder guest (builder.py job). Makes the PukaraBSD
 # install kernel: OpenBSD's bsd.rd whose ramdisk trusts only our release key
-# (stages A3 and A8).
+# and installs no set that did not verify (stages A3 and A8, decision AI).
 #
 # Handed over beside this script:
 #   job.conf      REL, RELN, ARCH, KEY_NAME (the public key's file name)
@@ -96,31 +96,45 @@ done
 install -o root -g wheel -m 0644 $KEY_NAME $MNT$KEY
 cmp -s $KEY_NAME $MNT$KEY || die "our key did not land intact"
 
-# ---- 4. install.sub: PUB_KEY names our key ----------------------------------
-# Two assignments, both matched as whole lines so that a changed install.sub
-# fails here instead of being half edited:
+# ---- 4. install.sub: our key, and no unverified set -------------------------
+# Four lines, each matched as a whole line with its leading tabs, so that a
+# changed install.sub fails here instead of being half edited.
+# PUB_KEY, two assignments:
 #  - the default, used for every install and upgrade;
 #  - the bsd.rd-only upgrade (UPGRADE_BSDRD), which reads the NEXT release's
 #    key from the installed system (/mnt/etc/signify). The alpha has one key
 #    and no next one, and a key read from the disk being upgraded is only as
 #    good as that disk. So it, too, uses our key from the ramdisk.
+# The two questions that let a person or a response file install a set that
+# did not verify (decision AI): a set whose checksum is wrong, and a list
+# that is missing or whose signature fails. Each `if` now always takes its
+# abort branch, which is left as it was (clean up; `$AI && exit 1`; return).
+# "Fetching of ... failed. Continue anyway?" stays: going on there drops the
+# set, so nothing unverified is installed.
 cp $MNT/install.sub $W/install.sub.orig
-awk -v key="$KEY" '
+awk -v key="$KEY" -v refuse="PukaraBSD installs no unverified set." '
 $0 == "PUB_KEY=/etc/signify/openbsd-${VERSION}-base.pub" {
 	print "PUB_KEY=" key; n++; next }
 $0 == "\t\t\tPUB_KEY=/mnt/etc/signify/openbsd-$((VERSION + 1))-base.pub" {
 	print "\t\t\tPUB_KEY=" key; n++; next }
+$0 == "\t\t\t\tif ! ask_yn \"Checksum test for $_f failed. Continue anyway?\"; then" {
+	print "\t\t\t\tif echo \"Checksum test for $_f failed. " refuse "\"; then"; n++; next }
+$0 == "\t\t! ask_yn \"$_issue. Continue without verification?\"; then" {
+	print "\t\techo \"$_issue. " refuse "\"; then"; n++; next }
 { print }
-END { if (n != 2) { print "matched " n " of 2 lines" > "/dev/stderr"; exit 1 } }
+END { if (n != 4) { print "matched " n " of 4 lines" > "/dev/stderr"; exit 1 } }
 ' $W/install.sub.orig >$W/install.sub.new || die "install.sub is not as expected"
 grep -n 'openbsd-.*\.pub' $W/install.sub.new && die "install.sub still names an OpenBSD key"
+grep -n -e 'Continue without verification' -e 'Checksum test .* Continue anyway' \
+    $W/install.sub.new && die "install.sub still offers to install an unverified set"
 # Written in place: the file keeps its inode, mode and the links to it.
 cat $W/install.sub.new >$MNT/install.sub
 cmp -s $W/install.sub.new $MNT/install.sub || die "install.sub did not land intact"
 diff -u $W/install.sub.orig $MNT/install.sub >$OUT/install.sub.diff || true
-[ "$(grep -c '^[-+][^-+]' $OUT/install.sub.diff)" = 4 ] ||
-	die "install.sub.diff does not change exactly two lines"
+[ "$(grep -c '^[-+][^-+]' $OUT/install.sub.diff)" = 8 ] ||
+	die "install.sub.diff does not change exactly four lines"
 grep -n PUB_KEY $MNT/install.sub >$OUT/install.sub.pub_key.txt
+grep -n 'installs no unverified set' $MNT/install.sub >>$OUT/install.sub.pub_key.txt
 
 (cd $MNT/etc/signify && ls -l) >$OUT/signify-after.txt
 key_refs after >>$OUT/key-references.txt
