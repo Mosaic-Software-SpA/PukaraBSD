@@ -17,7 +17,8 @@ usage() {
 usage: ${0##*/} [--offline] [SET...]
   SET is one of: install (install$RELN.img), source (sys.tar.gz, src.tar.gz),
   errata (patches/$REL.tar.gz), sets (base$RELN.tgz, man$RELN.tgz: the
-  unchanged userland of the alpha image). Default: install source errata.
+  unchanged userland of the alpha image; bsd.rd: the install kernel that
+  make-ramdisk.sh changes). Default: install source errata.
   --offline  download nothing; verify what is already in $DL
 USAGE
 	exit 2
@@ -127,7 +128,7 @@ for set in "${sets[@]}"; do
 		;;
 	sets)
 		get_sig "$MIRROR/$REL/$ARCH/SHA256.sig" "$arch_sig" "$REL/$ARCH/SHA256.sig"
-		for f in base$RELN.tgz man$RELN.tgz; do
+		for f in base$RELN.tgz man$RELN.tgz bsd.rd; do
 			fetch "$MIRROR/$REL/$ARCH/$f" "$DL/$f"
 			accept "$REL/$ARCH/$f" "$f" "$DL/$f" "$arch_sig"
 		done
