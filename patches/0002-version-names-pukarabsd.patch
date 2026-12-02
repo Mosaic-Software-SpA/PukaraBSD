@@ -1,0 +1,37 @@
+PukaraBSD patch 0002: the kernel says which system it is
+
+Status: tooling, meant for main after review (alpha plan, answer 4).
+Applies to: OpenBSD 8.0 with patch 0001 (patch -p1 in /usr/src).
+
+The second line of the kernel's version string, shown at boot and by
+`sysctl kern.version`, names PukaraBSD and its stage. The first line keeps
+OpenBSD's form exactly, because syspatch, sysupgrade and fw_update read the
+release from it, and uname(1) still answers OpenBSD, because build systems
+and packages test for that name. Renaming the system is a decision for later.
+
+diff --git a/sys/conf/newvers.sh b/sys/conf/newvers.sh
+index 947c604..fe440ed 100644
+--- a/sys/conf/newvers.sh
++++ b/sys/conf/newvers.sh
+@@ -84,6 +84,12 @@ fi
+ ost="OpenBSD"
+ osr="8.0"
+ 
++# PukaraBSD: the name and stage of the system built from this tree. The first
++# line of the version string keeps OpenBSD's form, because programs read it
++# (syspatch, sysupgrade, fw_update); ours is the line under it. uname(1) still
++# answers OpenBSD: build systems and packages test for that name.
++pkr="PukaraBSD 0.0-alpha"
++
+ cat >vers.c <<eof
+ #define STATUS ""			/* release */
+ #if 0
+@@ -98,7 +104,7 @@ const char osversion[] = "${id}#${v}";
+ const char sccs[] =
+     "    @(#)${ost} ${osr}" STATUS " (${id}) #${v}: ${t}\n";
+ const char version[512] =
+-    "${ost} ${osr}" STATUS " (${id}) #${v}: ${t}\n    ${u}@${h}:${d}\n";
++    "${ost} ${osr}" STATUS " (${id}) #${v}: ${t}\n    ${pkr}, ${u}@${h}:${d}\n";
+ eof
+ 
+ # A repeatable build keeps no counter: the number is given, not counted.

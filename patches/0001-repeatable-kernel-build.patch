@@ -1,0 +1,153 @@
+PukaraBSD patch 0001: a kernel build that can be repeated
+
+Status: tooling, meant for main after review (alpha plan, answer 4).
+Applies to: OpenBSD 8.0, sys/ (patch -p1 in /usr/src).
+
+OpenBSD's kernel build is different every time, on purpose and by accident:
+- sys/conf/newvers.sh writes the user, host, directory, date and a build
+  counter into vers.c;
+- the link order is shuffled (sort -R) and five gaps of random size are put
+  between the sections (makegap.sh).
+
+Decision N asks for a rebuild that gives the same bytes, and decision U's
+fallback (a pool of kernels linked in advance) needs a link that can be made
+again from a stated value. So:
+
+- With SOURCE_DATE_EPOCH in the environment, newvers.sh takes the date from
+  it, uses fixed names for user, host and directory, takes the build number
+  from PUKARA_BUILD_NUMBER (default 0) and leaves the counter file alone.
+- With KERNEL_LINK_SEED set, the link order is sort -R with the seed as its
+  random source, and each gap is derived from the seed and the gap's number.
+
+Without those two variables the build behaves as OpenBSD's does. The seed is
+public: it only makes a link repeatable. A machine that relinks its own
+kernel must not set it.
+
+Only amd64's makefile is changed. arm64 and riscv64 have the same lines
+(decision BP asks for all three at once; the alpha departs from that).
+
+diff --git a/sys/arch/amd64/conf/Makefile.amd64 b/sys/arch/amd64/conf/Makefile.amd64
+index 4967bbf..83516e4 100644
+--- a/sys/arch/amd64/conf/Makefile.amd64
++++ b/sys/arch/amd64/conf/Makefile.amd64
+@@ -84,6 +84,13 @@ CMACHFLAGS=	-mcmodel=kernel -mno-red-zone -mno-sse2 -mno-sse -mno-3dnow \
+ 		-mno-mmx -msoft-float -fno-omit-frame-pointer
+ CMACHFLAGS+=	-ffreestanding ${NOPIE_FLAGS}
+ SORTR=		sort -R
++# PukaraBSD: with KERNEL_LINK_SEED set, the random link order is derived from
++# the seed, so that a kernel linked from a stated seed can be linked again and
++# compared (makegap.sh does the same for the gaps). The seed reaches sort(1)
++# as the file lorder.seed, written just before the link.
++.if defined(KERNEL_LINK_SEED) && !empty(KERNEL_LINK_SEED)
++SORTR=		sort -R --random-source=lorder.seed
++.endif
+ .if ${IDENT:M-DNO_PROPOLICE}
+ CMACHFLAGS+=	-fno-stack-protector
+ .endif
+@@ -140,6 +147,7 @@ SYSTEM_DEP=	Makefile ${SYSTEM_OBJ} ld.script
+ SYSTEM_LD_HEAD=	@rm -f $@
+ SYSTEM_LD=	@echo ${LD} ${LINKFLAGS} -o $@ '$${SYSTEM_HEAD} vers.o $${OBJS}'; \
+ 		umask 007; \
++		printf '%s' "${KERNEL_LINK_SEED}" > lorder.seed; \
+ 		echo ${OBJS} param.o ioconf.o vers.o | tr " " "\n" | ${SORTR} > lorder; \
+ 		${LD} ${LINKFLAGS} -o $@ ${SYSTEM_HEAD} `cat lorder`
+ SYSTEM_LD_TAIL=	@${SIZE} $@
+@@ -207,7 +215,8 @@ gapdummy.o:
+ makegap.sh:
+ 	cp $S/conf/makegap.sh $@
+ 
+-MAKE_GAP = LD="${LD}" sh makegap.sh 0xcccccccc gapdummy.o
++MAKE_GAP = LD="${LD}" KERNEL_LINK_SEED="${KERNEL_LINK_SEED}" \
++	sh makegap.sh 0xcccccccc gapdummy.o
+ 
+ gap.o:	Makefile makegap.sh gapdummy.o vers.o
+ 	${MAKE_GAP}
+@@ -350,7 +359,7 @@ dcn401_soc_and_ip_translator.o: $S/dev/pci/drm/amd/display/dc/soc_and_ip_transla
+ 
+ clean:
+ 	rm -f *bsd *bsd.gdb *.[dio] [a-z]*.s assym.* \
+-	    gap.link gapdummy.c ld.script lorder makegap.sh param.c
++	    gap.link gapdummy.c ld.script lorder lorder.seed makegap.sh param.c
+ 
+ cleandir: clean
+ 	rm -f Makefile *.h ioconf.c options machine ${_mach} vers.c
+diff --git a/sys/conf/makegap.sh b/sys/conf/makegap.sh
+index 603d9ee..be04a92 100644
+--- a/sys/conf/makegap.sh
++++ b/sys/conf/makegap.sh
+@@ -1,7 +1,11 @@
+ #!/bin/sh -
+ 
++# PukaraBSD: with KERNEL_LINK_SEED set, each gap is derived from the seed and
++# the number of the gap ($2), so that a kernel linked from a stated seed can
++# be linked again and compared. Without it the gaps are random, as before.
++# The seed is not a secret: it is published with the kernel it names.
+ random_uniform() {
+-	local	_upper_bound
++	local	_upper_bound _digest
+ 
+ 	if [[ $1 -gt 0 ]]; then
+ 		_upper_bound=$(($1 - 1))
+@@ -9,6 +13,13 @@ random_uniform() {
+ 		_upper_bound=0
+ 	fi
+ 
++	if [[ -n ${KERNEL_LINK_SEED:-} ]]; then
++		_digest=`printf '%s:gap:%s' "$KERNEL_LINK_SEED" "$2" |
++		    sha256 | cut -c 1-7`
++		echo $((16#$_digest % (_upper_bound + 1)))
++		return
++	fi
++
+ 	echo `jot -r 1 0 $_upper_bound 2>/dev/null`
+ }
+ 
+@@ -18,11 +29,11 @@ PAGE_SIZE=`sysctl -n hw.pagesize`
+ PAD=$1
+ GAPDUMMY=$2
+ 
+-RANDOM1=`random_uniform $((3 * PAGE_SIZE))`
+-RANDOM2=`random_uniform $PAGE_SIZE`
+-RANDOM3=`random_uniform $PAGE_SIZE`
+-RANDOM4=`random_uniform $PAGE_SIZE`
+-RANDOM5=`random_uniform $PAGE_SIZE`
++RANDOM1=`random_uniform $((3 * PAGE_SIZE)) 1`
++RANDOM2=`random_uniform $PAGE_SIZE 2`
++RANDOM3=`random_uniform $PAGE_SIZE 3`
++RANDOM4=`random_uniform $PAGE_SIZE 4`
++RANDOM5=`random_uniform $PAGE_SIZE 5`
+ 
+ cat > gap.link << __EOF__
+ 
+diff --git a/sys/conf/newvers.sh b/sys/conf/newvers.sh
+index aeb8515..947c604 100644
+--- a/sys/conf/newvers.sh
++++ b/sys/conf/newvers.sh
+@@ -43,6 +43,20 @@ touch version
+ v=`cat version` u=`logname` d=${PWD%/obj} h=`hostname` t=`date`
+ id=`basename "${d}"`
+ 
++# PukaraBSD: a build that is given its date can be repeated. With
++# SOURCE_DATE_EPOCH set, nothing of the machine that builds (user, host,
++# directory, clock, build counter) enters the kernel, so two builds of the
++# same source give the same vers.o.
++repeatable=false
++if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
++	repeatable=true
++	v=${PUKARA_BUILD_NUMBER:-0}
++	u=build
++	h=pukarabsd
++	d=/usr/src/sys/arch/`uname -m`/compile/${id}
++	t=`LC_ALL=C TZ=UTC date -r "${SOURCE_DATE_EPOCH}"`
++fi
++
+ # additional things which need version number upgrades:
+ #	sys/sys/param.h:
+ #		OpenBSD symbol
+@@ -87,4 +101,5 @@ const char version[512] =
+     "${ost} ${osr}" STATUS " (${id}) #${v}: ${t}\n    ${u}@${h}:${d}\n";
+ eof
+ 
+-expr ${v} + 1 > version
++# A repeatable build keeps no counter: the number is given, not counted.
++$repeatable || expr ${v} + 1 > version
