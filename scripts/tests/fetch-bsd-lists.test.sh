@@ -50,7 +50,8 @@ check() {
 # the file "mode": many (450 articles, not three), hostile (escape
 # sequences in the description and in the articles), refuse (the group is refused, with escape sequences in the
 # reason), long-wait (refuses GROUP and asks for two days), short-wait (refuses GROUP
-# once and asks for one second), slow (never answers ARTICLE). The modes
+# once and asks for one second), two-waits (refuses GROUP once with a
+# reply that names two durations), slow (never answers ARTICLE). The modes
 # for a server that lies or misbehaves: late-refuse (two groups; GROUP is
 # answered twice and refused from then on, with escape sequences),
 # odd-names (the list also holds names that are no directory names),
@@ -110,6 +111,9 @@ def serve(conn):
             elif m == "short-wait" and not refused:
                 refused.append(1)
                 send("400 slow down, retry after 1")
+            elif m == "two-waits" and not refused:
+                refused.append(1)
+                send("400 rate: 1 second per request; retry after 3 seconds")
             elif m == "refuse":
                 send("411 " + ESC + "no such group, says the server")
             elif m == "late-refuse" and len(selected) >= 2:
@@ -214,6 +218,22 @@ check "for at least as long as asked"               [ "$SECONDS" -ge 2 ]
 check "and the log says so"                         grep -q 'rate limited' "$T/e/fetch.log"
 check "then the download goes on"                   [ "$(find "$T/e/gmane" -name '*.eml' | wc -l)" -eq 3 ]
 
+SECONDS=0
+run two-waits "$T/q" --yes
+check "a reply that names two durations: the run goes on" sh -c "[ $rc -eq 0 ] && [ $(find "$T/q/gmane" -name '*.eml' | wc -l) -eq 3 ]"
+check "after the longer of the two"                 grep -q 'sleeping 4s as requested' "$T/q/fetch.log"
+check "which it really waited"                      [ "$SECONDS" -ge 4 ]
+
+# --- an archive belongs to one server
+check "the archive notes its server"                [ "$(cat "$T/c/server.txt")" = 127.0.0.1 ]
+before=$(find "$T/c" -type f | sort | xargs cksum)
+run plain "$T/c" --yes --server localhost
+check "another server with the same output directory is refused" sh -c "[ $rc -ne 0 ] && [ $rc -ne 130 ]"
+check "and the reason names both servers"           grep -q 'holds articles from 127.0.0.1.*another --out for localhost' "$T/out"
+check "and nothing in the archive is changed"       [ "$(find "$T/c" -type f | sort | xargs cksum)" = "$before" ]
+run plain "$T/c" --yes
+check "the same server is accepted again"           [ "$rc" -eq 0 ]
+
 # --- each progress line says what is left and gives an ETA worked out anew
 left() { grep -Eq "$1 fetched this run \\([0-9]+\\.[0-9]{2}/s, ~$2 left, ETA [0-9]+h[0-9]{2}m \\([^)]+ [0-9]{2}:[0-9]{2}\\)\\)\$" "$3"; }
 run many "$T/g" --yes
@@ -251,7 +271,7 @@ check "and nothing of it is stored"                 [ "$(stored "$T/l")" -eq 0 ]
 run odd-names "$T/m" --yes
 check "a list with odd names: the run ends well"     [ "$rc" -eq 0 ]
 check "the honest group is stored"                  [ "$(stored "$T/m/gmane/test.group")" -eq 3 ]
-check "nothing is written beside the archive's tree" [ "$(find "$T/m" -mindepth 1 -maxdepth 1 | sort | tr '\n' ' ')" = "$T/m/fetch.log $T/m/gmane " ]
+check "nothing is written beside the archive's tree" [ "$(find "$T/m" -mindepth 1 -maxdepth 1 | sort | tr '\n' ' ')" = "$T/m/fetch.log $T/m/gmane $T/m/server.txt " ]
 check "nor into the tree's own top"                 [ "$(find "$T/m/gmane" -mindepth 1 -maxdepth 1 | sort | tr '\n' ' ')" = "$T/m/gmane/groups.tsv $T/m/gmane/test.group " ]
 check "each odd name is reported as skipped"        [ "$(grep -c 'skipping a group whose name' "$T/m/fetch.log")" -eq 5 ]
 

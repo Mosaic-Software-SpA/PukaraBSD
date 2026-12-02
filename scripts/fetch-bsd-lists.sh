@@ -27,7 +27,8 @@
 #   * when the server refuses with a rate-limit reply (400/403/480/502) whose text
 #     names a wait ("try again in 60 seconds", "wait 5 minutes", "retry after 30"),
 #     it sleeps exactly that long (plus 1 s) and continues at full speed. NNTP has no
-#     standard Retry-After field, so the wait can only come from the reply text;
+#     standard Retry-After field, so the wait can only come from the reply text.
+#     When a reply names more than one duration, the longest is the wait;
 #   * a stated wait of more than one day is never shortened: the run stops and
 #     says when to run the same command again;
 #   * a refusal without a stated wait, or a silent disconnect, falls back to
@@ -54,6 +55,11 @@
 #
 # The default connection is plain text: anyone on the path can read it and
 # change it. --tls checks the server's certificate and name.
+#
+# An archive belongs to one server: its name is kept in server.txt beside
+# the log, and a run against another server with the same --out is refused,
+# because article numbers differ from one server to another. An archive
+# made before this file existed takes the server of the next run.
 #
 # What a run remembers. An article the server said it does not have is
 # noted in missing.txt and not asked for again; an overview of a full block
@@ -129,11 +135,12 @@ _WAIT_BARE_RE = re.compile(r"(?:retry|try again|wait|back off)\D{0,20}?(\d+(?:\.
 
 def parse_wait(text):
     """Seconds a server reply asks us to wait, or None if it states no wait."""
-    m = _WAIT_UNIT_RE.search(text)
-    if m:
-        return float(m.group(1)) * _UNITS[m.group(2).lower()]
-    m = _WAIT_BARE_RE.search(text)  # "retry after 30" with no unit: seconds
-    return float(m.group(1)) if m else None
+    # A reply may name more than one duration ("1 second per request; retry
+    # after 60 seconds"). The longest is taken: waiting too long costs time,
+    # coming back too early breaks the server's limit.
+    waits = [float(n) * _UNITS[u.lower()] for n, u in _WAIT_UNIT_RE.findall(text)]
+    waits += [float(n) for n in _WAIT_BARE_RE.findall(text)]  # no unit: seconds
+    return max(waits) if waits else None
 
 
 class Limiter:
@@ -412,6 +419,19 @@ def main():
     out = os.path.abspath(a.out)
     base = os.path.join(out, "gmane")
     os.makedirs(base, exist_ok=True)
+    # Articles are stored by group and number, and numbers belong to one
+    # server. The archive remembers which, and refuses another.
+    server_path = os.path.join(out, "server.txt")
+    this_server = a.server.strip().lower()
+    if os.path.exists(server_path):
+        kept = open(server_path).read().strip()
+        if kept != this_server:
+            raise SystemExit(clean(
+                "%s holds articles from %s, and article numbers differ from one server to "
+                "another. Use another --out for %s." % (out, kept, this_server)))
+    else:
+        with open(server_path, "w") as f:
+            f.write(this_server + "\n")
     logfh = open(os.path.join(out, "fetch.log"), "a")
 
     nntp = NNTP(a.server, port, a.tls, a.timeout, Limiter(a.interval))
