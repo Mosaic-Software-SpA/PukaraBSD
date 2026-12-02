@@ -1,0 +1,1264 @@
+#!/usr/bin/env python3
+# The acceptance test of the alpha pass ("Done means" in
+# docs/plans/alpha-pass.md): it builds nothing, boots the image under QEMU,
+# runs the checks over the serial console and gives every step PASS, FAIL
+# or SKIP. A SKIP always says why; a step that did not run is never a PASS.
+#
+#   boot-test.sh [--keep] [--only STEP[,STEP]] [--timeout-scale N]
+#
+# The steps, in the order they run:
+#   preflight                     host tools and input files
+#   secure-boot-refuses-unsigned  A7: with Secure Boot on, the firmware refuses
+#                                 OpenBSD's unsigned loader and starts our
+#                                 signed one (needs no image)
+#   boot                          A7, A8: unlock the root volume at the boot
+#                                 loader, boot /bsd, log in as root
+#   kernel-identity               goal 1: the kernel says PukaraBSD; /bsd is ours
+#   installer-verified            A3: the installer kept our signed list
+#   defaults                      A8: no sshd; root on a CRYPTO volume
+#   gate:NAME                     A4: /usr/pukara/libexec/NAME.sh, one step each
+#   vexec                         A6: load-time verification is enforced
+#   cells                         A5: cells-test.sh
+#   prototype:CRATE               A5: the crate's smoke.sh, one step each
+#   shutdown                      halt -p ends QEMU
+#   base-kernel-fallback          /bsd.base boots and has no prototype in it
+# --only takes these names, and "gates" or "prototypes" for all of a kind. A
+# step that needs the logged-in guest brings boot and shutdown with it.
+#
+# Inputs, made by other scripts and only read here: build/images/pukara.qcow2,
+# pukara-vars.fd, pukara-secrets/{passphrase,root-password} and
+# pukara-image.txt (make-image.py); build/release/ (make-release.py); and
+# build/test-keys/OVMF_VARS.secboot.fd (make-test-keys.sh), which step 2 uses
+# while there is no image. The guest runs on a copy-on-write layer over the
+# image and on a copy of its firmware variables, both in
+# build/work/boot-test/RUN/, which is deleted at the end unless --keep.
+#
+# Output: the table on stdout; the table and every command with what it
+# printed in build/logs/boot-test-RUN.txt; each guest's serial console in
+# build/logs/boot-test-RUN-GUEST.console.log, kept because a failure cannot
+# be understood without it. The passphrase and the root password are in none
+# of them: they go to the guest through Guest.send_secret, which logs
+# nothing, and only at prompts that do not echo.
+#
+# QEMU's multi-threaded emulation has been seen to abort by itself (failed
+# assertions while a guest probes its virtio disks). A boot during which
+# QEMU dies is tried once more, and the step says so; a second death fails
+# the step, with QEMU's complaint as the reason.
+#
+# Exit status: 1 if a step failed; else 2 if the image or its secrets are
+# missing and a selected step needed them; else 0 (130 if interrupted).
+#
+# Copyright (c) 2026 Mosaic Software SpA
+# SPDX-License-Identifier: ISC
+
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+
+import guest
+from guest import GuestEnded, GuestError
+
+
+def conf(path):
+    """key=value lines; # starts a comment. A missing file gives {}."""
+    values = {}
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    key, _, value = line.partition("=")
+                    values[key.strip()] = value.strip()
+    return values
+
+
+REL = conf(os.path.join(guest.ROOT, "upstream", "release"))
+RELEASE = os.path.join(guest.BUILD, "release")
+SETS = os.path.join(RELEASE, REL.get("OPENBSD_RELEASE", "8.0"), REL.get("OPENBSD_ARCH", "amd64"))
+SUMMARY = os.path.join(RELEASE, "report", "summary.txt")
+LOADER_SIGNED = os.path.join(RELEASE, "efi", "BOOTX64.EFI")
+LOADER_UNSIGNED = os.path.join(RELEASE, "efi", "BOOTX64.unsigned.EFI")
+IMAGE = os.path.join(guest.IMAGES, "pukara.qcow2")
+IMAGE_VARS = os.path.join(guest.IMAGES, "pukara-vars.fd")
+IMAGE_FACTS = os.path.join(guest.IMAGES, "pukara-image.txt")
+SECRETS = os.path.join(guest.IMAGES, "pukara-secrets")
+TEST_KEYS = os.path.join(guest.BUILD, "test-keys")
+TEST_VARS = os.path.join(TEST_KEYS, "OVMF_VARS.secboot.fd")
+NO_IMAGE = "no image: run scripts/alpha/make-image.py"
+
+# Gates every image carries, and one that is still being added to it.
+GATES = ("check-listening", "check-setuid", "check-sysctl")
+NEW_GATES = ("check-immutable",)
+# Each prototype crate with a smoke test, and the program it tests.
+CRATES = {"broker": "pukara-broker", "egress-proxy": "pukara-egress", "snapstore": "pukara-snap"}
+KCTL = "/usr/pukara/bin/pukara-kctl"
+TESTS = "/usr/pukara/share/tests"
+
+FIXED = ("preflight", "secure-boot-refuses-unsigned", "boot", "kernel-identity",
+         "installer-verified", "defaults", "vexec", "cells", "shutdown", "base-kernel-fallback")
+GROUPS = {"gates": "gate:", "prototypes": "prototype:"}
+NEEDS_NO_IMAGE = ("preflight", "secure-boot-refuses-unsigned")
+
+# A line in which OVMF gives up on a boot option, e.g.
+# BdsDxe: failed to load Boot0001 "UEFI Misc Device" from ...: Access Denied
+REFUSED = re.compile(rb"([^\r\n]*(?:Access Denied|Security Violation|failed to load)[^\r\n]*)\r*\n")
+# OpenBSD's boot loader: its banner, its prompt, its unlock prompt (libsa
+# softraid.c prints "Passphrase: "), and the line where it starts a kernel.
+LOADER = re.compile(rb">> OpenBSD|boot> ")
+PASSPHRASE = re.compile(rb"(?i)passphrase:")
+BOOTING = re.compile(rb"booting (\S+): ")
+# getty's prompt, and login's own after a refusal, but not the "Last login:"
+# line that follows a successful login.
+LOGIN = re.compile(rb"(?<!Last )login: ")
+# Where a boot stops for good before login:, so that the wait for login:
+# ends at once: the kernel's debugger after a panic or a trap ("ddb>" on
+# one processor), the single-user shell rc falls back to, and the kernel's
+# question when it finds no root file system.
+DDB = re.compile(rb"ddb(?:\{\d+\})?> ")
+SINGLE_USER = re.compile(rb"Enter pathname of shell or RETURN for sh: ")
+NO_ROOT = re.compile(rb"root device: ")
+HEX64 = re.compile(r"\b[0-9a-f]{64}\b")
+
+PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
+
+
+def say(message):
+    print(f"boot-test: {message}", flush=True)
+
+
+def rel(path):
+    """A path under the repository as it is typed from the top of it."""
+    relative = os.path.relpath(path, guest.ROOT)
+    return path if relative.startswith("..") else relative
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def clean(data):
+    """Console bytes as plain text: no carriage returns, no terminal escapes,
+    no spinner (a character and a backspace, as the boot loader draws it)."""
+    if isinstance(data, bytes):
+        data = data.decode("utf-8", "replace")
+    data = re.sub(r"\x1b\[[0-9;=?]*[A-Za-z]", "", data)
+    while "\x08" in data:
+        shorter = re.sub(r"[^\n\x08]\x08", "", data)
+        if shorter == data:
+            break
+        data = shorter
+    return data.replace("\r", "")
+
+
+def last_line(text):
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else "(no output)"
+
+
+def hex64(text):
+    found = HEX64.findall(text)
+    return found[-1] if found else None
+
+
+def number(text):
+    found = re.search(r"\d+", text)
+    return int(found.group(0)) if found else None
+
+
+def short(value):
+    return value[:16] + "..." if value else "unknown"
+
+
+def since(started):
+    return int(time.time() - started)
+
+
+def is_verdict(line):
+    """Whether OVMF's line says Secure Boot stopped the loader, as opposed
+    to, say, a boot entry whose file is not there ("Not Found")."""
+    return "Access Denied" in line or "Security Violation" in line
+
+
+def kernel_stopped(data):
+    """If console output shows the kernel stopped in its debugger, the line
+    that says why (the panic, else the trap); else None."""
+    if not DDB.search(data if isinstance(data, bytes) else data.encode()):
+        return None
+    lines = [line.strip() for line in clean(data).splitlines()]
+    for pattern in (r"^panic: ", r"^kernel: .*trap", r"^Stopped at"):
+        found = [line for line in lines if re.search(pattern, line)]
+        if found:
+            return found[-1]
+    return "the kernel stopped in its debugger (ddb)"
+
+
+def read_secret(path):
+    """The first line of a secret file, or None if there is none."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            line = handle.readline().rstrip("\r\n")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return line or None
+
+
+def console_tail(path, count=40):
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return ""
+    lines = [line for line in clean(data).splitlines() if line.strip()]
+    return f"last lines of {rel(path)}:\n" + "\n".join(lines[-count:])
+
+
+def step_order(gates, crates):
+    return (["preflight", "secure-boot-refuses-unsigned", "boot", "kernel-identity",
+             "installer-verified", "defaults"] + [f"gate:{g}" for g in gates]
+            + ["vexec", "cells"] + [f"prototype:{c}" for c in crates]
+            + ["shutdown", "base-kernel-fallback"])
+
+
+class Report:
+    """The result of every step and what its commands printed. Every text
+    passes through scrub(), which takes out any secret."""
+
+    def __init__(self, scrub):
+        self.rows, self.details, self.current = [], {}, None
+        self.scrub = scrub
+
+    def begin(self, step):
+        self.current = step
+
+    def add(self, step, result, note, detail=""):
+        if result == SKIP and not note:
+            note = "(no reason recorded)"
+        # Scrubbed before the spaces are collapsed: a secret may hold spaces.
+        note = " ".join(self.scrub(str(note)).split())
+        self.rows.append((step, result, note))
+        if detail and detail.strip():
+            self.details[step] = self.scrub(detail.strip("\n"))
+        say(f"{result}  {step}: {note}")
+
+    def has(self, step):
+        return any(row[0] == step for row in self.rows)
+
+    def failed(self):
+        return any(row[1] == FAIL for row in self.rows)
+
+
+class Run:
+    """What one run of the test knows, and where it keeps its files."""
+
+    def __init__(self, args):
+        self.args = args
+        self.only = args.only
+        self.stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        self.work = os.path.join(guest.WORK, "boot-test", self.stamp)
+        self.summary = os.path.join(guest.LOGS, f"boot-test-{self.stamp}.txt")
+        self.overlay = os.path.join(self.work, "pukara.qcow2")
+        self.secrets = []
+        self.report = Report(self.scrub)
+        self.guests, self.consoles = [], []
+        self.boot_log = None            # console of the latest boot of the image
+        self.error_step = None
+        # Filled by preflight.
+        self.tools_ok = True
+        self.missing = []
+        self.passphrase = self.password = None
+        self.kernel_sha256 = self.base_kernel_sha256 = self.release_sha256 = None
+        self.release_changed = False
+        self.one_kernel = False
+        self.memory, self.smp = "4G", 4
+        # Filled once the guest is up.
+        self.found_gates, self.found_crates = [], []
+
+    def t(self, seconds):
+        return seconds * self.args.timeout_scale
+
+    def selected(self, step):
+        if not self.only:
+            return True
+        return step in self.only or any(
+            step.startswith(prefix) and group in self.only for group, prefix in GROUPS.items())
+
+    def scrub(self, text):
+        for secret in self.secrets:
+            if len(secret) >= 4:
+                text = text.replace(secret, "<secret>")
+        return text
+
+    def guest(self, label, disks, **options):
+        # stdio_signals=False: resync's Ctrl-C must reach the guest's shell,
+        # not end QEMU.
+        vm = guest.Guest(f"boot-test-{self.stamp}-{label}", disks, stdio_signals=False, **options)
+        self.guests.append(vm)
+        self.consoles.append(vm.log_path)
+        return vm
+
+    def named(self, prefix):
+        return {name[len(prefix):] for name in self.only if name.startswith(prefix)}
+
+    def gates(self):
+        return sorted(set(GATES) | set(NEW_GATES) | set(self.found_gates) | self.named("gate:"))
+
+    def crates(self):
+        return sorted(set(CRATES) | set(self.found_crates) | self.named("prototype:"))
+
+    def order(self):
+        return step_order(self.gates(), self.crates())
+
+    def needs_image(self):
+        return any(self.selected(step) for step in self.order() if step not in NEEDS_NO_IMAGE)
+
+
+class Shell:
+    """The root shell of a booted guest. Keeps every command with what it
+    printed, for the step's details."""
+
+    def __init__(self, run, vm):
+        self.run, self.vm, self.lines = run, vm, []
+
+    def out(self, command, timeout=300):
+        seconds = self.run.t(timeout)
+        try:
+            status, text = self.vm.output(command, timeout=seconds)
+        except GuestEnded as error:
+            self.lines.append(f"$ {command}\n[QEMU ended: {error}]")
+            raise
+        except GuestError:
+            self.lines.append(f"$ {command}\n[no answer in {seconds:.0f} s]")
+            raise GuestError(f"`{command}` gave no answer in {seconds:.0f} s; "
+                             f"see {rel(self.vm.log_path)}") from None
+        text = clean(text).strip("\n")
+        self.lines.append(f"$ {command}\n" + (text + "\n" if text else "") + f"[exit {status}]")
+        return status, text
+
+    def note(self, text):
+        if text:
+            self.lines.append(text)
+
+    def take(self):
+        text, self.lines = "\n".join(self.lines), []
+        return text
+
+
+class Checks:
+    """The parts of one step. It passes only if every part ran and passed;
+    a part that could not run makes it a SKIP, unless another part failed."""
+
+    def __init__(self, shell=None):
+        self.shell, self.parts = shell, []
+
+    def add(self, result, text):
+        self.parts.append((result, text))
+        if self.shell:
+            self.shell.note(f"[{result}] {text}")
+
+    def ok(self, text):
+        self.add(PASS, text)
+
+    def bad(self, text):
+        self.add(FAIL, text)
+
+    def skip(self, text):
+        self.add(SKIP, text)
+
+    def check(self, good, text):
+        self.add(PASS if good else FAIL, text)
+
+    def outcome(self):
+        if not self.parts:
+            return SKIP, "nothing was checked"
+        for result in (FAIL, SKIP):
+            texts = [text for got, text in self.parts if got == result]
+            if texts:
+                return result, "; ".join(texts)
+        return PASS, "; ".join(text for _, text in self.parts)
+
+
+def twice(what, attempt):
+    """attempt(suffix) once, and once more if QEMU itself died during it (see
+    the top of this file). Returns (its result, "" or what happened the first
+    time). A second death is a GuestError whose message is QEMU's complaint."""
+    try:
+        return attempt(""), ""
+    except GuestEnded as error:
+        if not error.reason:
+            raise
+        first = error.reason
+    say(f"{what}: QEMU died ({first}); trying once more")
+    try:
+        return attempt("-retry"), f"retried once: QEMU died the first time ({first})"
+    except GuestEnded as error:
+        if not error.reason:
+            raise
+        raise GuestError(f"QEMU died twice: {error.reason} (the first time: {first})") from None
+
+
+def compare_hash(checks, path, status, output, want, source):
+    have = hex64(output)
+    if status != 0 or not have:
+        checks.bad(f"sha256 -q {path} failed: {last_line(output)}")
+    elif not want:
+        checks.skip(f"sha256 of {path} is {have}, but there is nothing to compare it with ({source})")
+    elif have == want:
+        checks.ok(f"sha256 of {path} is the expected {short(have)}")
+    else:
+        checks.bad(f"sha256 of {path} is {have}, not the expected {want} ({source})")
+
+
+# ---- 1. preflight ------------------------------------------------------------
+
+def release_summary():
+    """The two kernel hashes in make-release.py's report/summary.txt."""
+    found = {}
+    if os.path.isfile(SUMMARY):
+        with open(SUMMARY, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                match = re.fullmatch(r"(kernel \(bsd\.mp\)|base kernel \(bsd\)): ([0-9a-f]{64})", line.strip())
+                if match:
+                    found["kernel" if match.group(1).startswith("kernel") else "base"] = match.group(2)
+    return found
+
+
+def expected_hash(facts, key, from_summary, label, notes):
+    """The image's own record first (pukara-image.txt), then the release's."""
+    value = facts.get(key, "").lower()
+    if value and not HEX64.fullmatch(value):
+        notes.append(f"{key} in pukara-image.txt is not a SHA-256 value: ignored")
+        value = ""
+    if value and from_summary and value != from_summary:
+        notes.append(f"{label}: pukara-image.txt and report/summary.txt disagree; the image's value is used")
+    return value or from_summary or None
+
+
+def preflight(run):
+    step = "preflight"
+    run.report.begin(step)
+    problems, missing_release, notes = [], [], []
+    for tool in ("qemu-system-x86_64", "qemu-img", "mformat", "mmd", "mcopy"):
+        if not shutil.which(tool):
+            problems.append(f"{tool} not found")
+    if not os.path.isfile(guest.OVMF_CODE_SECBOOT):
+        problems.append(f"no Secure Boot firmware at {guest.OVMF_CODE_SECBOOT}")
+    for tool in ("sbverify", "virt-fw-vars"):
+        if not shutil.which(tool):
+            notes.append(f"{tool} not found: step 2 shows less evidence")
+    run.tools_ok = not problems
+
+    for path in (IMAGE, IMAGE_VARS):
+        if not os.path.isfile(path):
+            run.missing.append(rel(path))
+    for name in ("passphrase", "root-password"):
+        path = os.path.join(SECRETS, name)
+        secret = read_secret(path)
+        if secret is None:
+            run.missing.append(rel(path))
+            continue
+        mode = os.stat(path).st_mode & 0o777
+        if mode & 0o077:
+            notes.append(f"{rel(path)} has mode {mode:04o}, not 0600")
+        run.secrets.append(secret)
+        if name == "passphrase":
+            run.passphrase = secret
+        else:
+            run.password = secret
+
+    facts = conf(IMAGE_FACTS)
+    if facts:
+        notes.append(f"{rel(IMAGE_FACTS)}: " + ", ".join(f"{k}={v}" for k, v in sorted(facts.items())))
+    elif os.path.isfile(IMAGE):
+        notes.append(f"no {rel(IMAGE_FACTS)} (or no key in it): defaults and build/release/ are used")
+    summary = release_summary()
+    run.kernel_sha256 = expected_hash(facts, "kernel_sha256", summary.get("kernel"), "kernel (bsd.mp)", notes)
+    run.base_kernel_sha256 = expected_hash(facts, "base_kernel_sha256", summary.get("base"),
+                                           "base kernel (bsd)", notes)
+    hash_list = os.path.join(SETS, "SHA256")
+    for path in (hash_list, SUMMARY, LOADER_SIGNED, LOADER_UNSIGNED):
+        if not os.path.isfile(path):
+            missing_release.append(rel(path))
+    if os.path.isfile(hash_list):
+        run.release_sha256 = sha256_file(hash_list)
+    signed_list = hash_list + ".sig"
+    want = facts.get("release_sha256_sig", "").lower()
+    if want and not HEX64.fullmatch(want):
+        notes.append("release_sha256_sig in pukara-image.txt is not a SHA-256 value: not compared")
+    elif want and os.path.isfile(signed_list):
+        if sha256_file(signed_list) == want:
+            notes.append("build/release/ is the release the image was made from (SHA256.sig matches)")
+        else:
+            run.release_changed = True
+            notes.append("build/release/ is NOT the release the image was made from: the SHA-256 of "
+                         "SHA256.sig differs from release_sha256_sig in pukara-image.txt")
+
+    memory = facts.get("memory", "4G")
+    if re.fullmatch(r"[1-9][0-9]*[MGmg]?", memory):
+        run.memory = memory
+    else:
+        notes.append(f"memory={memory!r} in pukara-image.txt is not a size QEMU takes: 4G is used")
+    smp = facts.get("smp", "4")
+    if smp.isdigit() and 1 <= int(smp) <= 64:
+        run.smp = int(smp)
+    else:
+        notes.append(f"smp={smp!r} in pukara-image.txt is not a processor count: 4 is used")
+
+    # One kernel under two names: base-kernel-fallback then tests /bsd again.
+    run.one_kernel = bool(run.kernel_sha256) and run.kernel_sha256 == run.base_kernel_sha256
+    found = (f"guest {run.memory} and {run.smp} processors; expected kernel {short(run.kernel_sha256)}, "
+             + ("base kernel the SAME file" if run.one_kernel else f"base kernel {short(run.base_kernel_sha256)}")
+             + f", release list {short(run.release_sha256)}")
+    detail = "\n".join(notes + [found, f"image: {rel(IMAGE)}", f"release: {rel(SETS)}"])
+    if problems:
+        run.report.add(step, FAIL, "; ".join(problems), detail)
+    elif run.missing:
+        run.report.add(step, SKIP, f"{NO_IMAGE} (missing: {', '.join(run.missing + missing_release)})", detail)
+    elif missing_release:
+        run.report.add(step, SKIP, f"missing: {', '.join(missing_release)}: the steps that need them say so",
+                       detail)
+    else:
+        run.report.add(step, PASS, f"host tools, image, secrets and release present; {found}", detail)
+
+
+# ---- 2. secure-boot-refuses-unsigned ---------------------------------------
+
+def loader_disk(path, loader):
+    """A raw disk that holds one FAT file system and nothing else, with
+    `loader` at \\EFI\\BOOT\\BOOTX64.EFI, where firmware looks on a disk it
+    has no boot entry for. OVMF takes a disk without a partition table as a
+    "UEFI Misc Device". mtools only: there is no mkfs.fat here."""
+    if os.path.exists(path):
+        os.remove(path)
+    env = dict(os.environ, MTOOLS_SKIP_CHECK="1")
+    for command in (["mformat", "-i", path, "-C", "-T", "131072", "-h", "64", "-s", "32", "::"],
+                    ["mmd", "-i", path, "::/EFI", "::/EFI/BOOT"],
+                    ["mcopy", "-i", path, loader, "::/EFI/BOOT/BOOTX64.EFI"]):
+        subprocess.run(command, check=True, capture_output=True, text=True, env=env)
+
+
+def vars_summary(path):
+    """Whether a variable store has Secure Boot on, and whose certificates
+    are in PK, KEK and db, as virt-fw-vars prints them."""
+    if not shutil.which("virt-fw-vars"):
+        return "virt-fw-vars not found: the store's keys are not listed"
+    result = subprocess.run(["virt-fw-vars", "-i", path, "--print", "-v"], capture_output=True, text=True)
+    name, enabled, certs = None, "not set", {}
+    for line in (result.stdout + result.stderr).splitlines():
+        match = re.match(r"name=(\S+)", line)
+        if match:
+            name = match.group(1)
+        elif name == "SecureBootEnable" and "bool:" in line:
+            enabled = line.split("bool:", 1)[1].strip()
+        elif name in ("PK", "KEK", "db") and line.strip().startswith("subject "):
+            certs.setdefault(name, []).append(line.strip()[len("subject "):])
+    return f"SecureBootEnable {enabled}; " + "; ".join(
+        f"{key}: {' | '.join(certs.get(key, ['nothing']))}" for key in ("PK", "KEK", "db"))
+
+
+def signature_evidence():
+    if not shutil.which("sbverify"):
+        return ["sbverify not found: the loaders' signatures are not shown"]
+
+    def sbverify(*arguments):
+        result = subprocess.run(["sbverify", *arguments], capture_output=True, text=True)
+        # Its warning about gaps between PE sections says nothing here.
+        said = "\n".join(line for line in (result.stdout + result.stderr).splitlines()
+                         if not line.startswith("warning:"))
+        return f"sbverify {' '.join(rel(a) for a in arguments)}: exit {result.returncode}, {last_line(said)}"
+
+    lines = []
+    cert = os.path.join(TEST_KEYS, "db.crt")
+    if os.path.isfile(cert):
+        lines.append(sbverify("--cert", cert, LOADER_SIGNED))
+    lines.append(sbverify("--list", LOADER_UNSIGNED))
+    return lines
+
+
+def try_loader(run, label, loader, variables_source, want_refusal):
+    """Boot a disk that holds nothing but `loader`, with Secure Boot on and
+    a fresh copy of the variables. With want_refusal, watch for 120 s for
+    the firmware's refusal and for any sign of the loader; else wait for the
+    loader's prompt. Returns (as wanted, what was seen). Raises GuestEnded
+    if QEMU itself died before the end."""
+    disk = os.path.join(run.work, label + ".img")
+    loader_disk(disk, loader)
+    variables = os.path.join(run.work, label + "-vars.fd")
+    shutil.copyfile(variables_source, variables)
+    os.chmod(variables, 0o600)
+    vm = run.guest(label, [(disk, "raw", True)], memory="1G", smp=2,
+                   uefi_vars=variables, secure_boot=True)
+    started = time.time()
+    vm.start()
+    try:
+        if want_refusal:
+            window = run.t(120)
+            verdict, other = None, []
+            watched = f"in {window:.0f} s"
+            while since(started) < window:
+                try:
+                    index = vm.expect([REFUSED, LOADER], timeout=max(1, window - since(started)))
+                except GuestEnded as error:
+                    if error.reason:
+                        raise
+                    # The firmware powered off or reset: nothing more can come.
+                    watched = f"before QEMU ended by itself after {since(started)} s"
+                    break
+                except GuestError:
+                    break  # the window is over
+                if index == 1:
+                    return False, f"the loader ran: {clean(vm.child.after)!r} after {since(started)} s"
+                line = clean(vm.child.match.group(1)).strip()
+                if is_verdict(line) and verdict is None:
+                    verdict = f"{line!r} after {since(started)} s"
+                elif not is_verdict(line):
+                    other.append(line)
+            also = f" (also: {'; '.join(other)})" if other else ""
+            if verdict is None:
+                return False, f"no Secure Boot refusal and no loader {watched}{also}"
+            return True, f"{verdict}; no boot> {watched}{also}"
+        seen = []
+        while True:
+            try:
+                index = vm.expect([rb"boot> ", REFUSED], timeout=max(1, run.t(300) - since(started)))
+            except GuestEnded as error:
+                if error.reason:
+                    raise
+                return False, str(error)
+            except GuestError as error:
+                return False, str(error)
+            if index == 0:
+                banner = re.search(r">> OpenBSD[^\n]*", clean(vm.child.before))
+                return True, (f"boot> after {since(started)} s"
+                              + (f" ({banner.group(0).strip()})" if banner else "")
+                              + (f" (before it: {'; '.join(seen)})" if seen else ""))
+            line = clean(vm.child.match.group(1)).strip()
+            if is_verdict(line):
+                return False, f"refused: {line!r}"
+            seen.append(line)  # another boot entry that failed; ours may follow
+    finally:
+        vm.stop()
+
+
+def secure_boot(run):
+    step = "secure-boot-refuses-unsigned"
+    run.report.begin(step)
+    if not run.selected(step):
+        return run.report.add(step, SKIP, "not selected (--only)")
+    if not run.tools_ok:
+        return run.report.add(step, SKIP, "host tools are missing (see preflight)")
+    for path in (LOADER_UNSIGNED, LOADER_SIGNED):
+        if not os.path.isfile(path):
+            return run.report.add(step, SKIP, f"no {rel(path)}: run scripts/alpha/make-release.py")
+    # The image's own variables when they exist, so that this proves what
+    # the image boots with; before that, the store they are made from.
+    source = IMAGE_VARS if os.path.isfile(IMAGE_VARS) else TEST_VARS
+    if not os.path.isfile(source):
+        return run.report.add(step, SKIP, f"no {rel(TEST_VARS)}: run scripts/alpha/make-test-keys.sh")
+    detail = [f"firmware: {guest.OVMF_CODE_SECBOOT}",
+              f"variables: a fresh copy of {rel(source)} for each boot",
+              f"variables hold: {vars_summary(source)}"] + signature_evidence()
+    os.makedirs(run.work, exist_ok=True)
+    try:
+        say(f"{step}: OpenBSD's unsigned loader, watched for {run.t(120):.0f} s")
+        (refused, refusal), first = twice("unsigned loader", lambda suffix: try_loader(
+            run, "sb-unsigned" + suffix, LOADER_UNSIGNED, source, True))
+        say(f"{step}: the signed loader, the control")
+        (reached, control), second = twice("signed loader", lambda suffix: try_loader(
+            run, "sb-signed" + suffix, LOADER_SIGNED, source, False))
+    except subprocess.CalledProcessError as error:
+        return run.report.add(step, SKIP, f"could not make the test disk: {' '.join(error.cmd)}: "
+                              f"{last_line(error.stderr or '')}", "\n".join(detail))
+    except GuestError as error:
+        return run.report.add(step, FAIL, str(error), "\n".join(detail))
+    retries = "; ".join(note for note in (first and f"unsigned: {first}", second and f"signed: {second}") if note)
+    note = (f"unsigned {'refused' if refused else 'NOT refused'}: {refusal}; "
+            f"signed control {'reached' if reached else 'did NOT reach'} the loader: {control}"
+            + (f"; {retries}" if retries else ""))
+    if refused and not reached:
+        note += " (without the control the refusal proves nothing)"
+    run.report.add(step, PASS if refused and reached else FAIL, note, "\n".join(detail + [note]))
+
+
+# ---- 3 to 11: one boot of the image -------------------------------------------
+
+def login(run, vm):
+    """At the login: prompt just seen: log in as root, then plain line input
+    (no line editor redrawing long lines) and a prompt nothing else prints."""
+    vm.sendline("root")
+    vm.expect(rb"Password:", timeout=run.t(300))
+    vm.send_secret(run.password + "\r")
+    if vm.expect([rb"Login incorrect", LOGIN, rb"# "], timeout=run.t(300)) != 2:
+        raise GuestError(f"{vm.name}: root could not log in; see {rel(vm.log_path)}")
+    vm.sendline("set +o emacs +o vi; PS1='PKR''> '")
+    vm.shell_prompt(run.t(120))
+
+
+def unlock_and_boot(run, vm, kernel, started, seen):
+    """From power-on to the line where the boot loader starts a kernel. The
+    loader asks for the passphrase when it first reads the encrypted volume
+    (/etc/boot.conf), before its prompt; the other order works too. Returns
+    what it boots, such as sr0a:/bsd."""
+    asked = prompts = 0
+    while True:
+        index = vm.expect([PASSPHRASE, rb"boot> ", BOOTING, rb"(?i)incorrect passphrase", REFUSED],
+                          timeout=run.t(900))
+        if index == 0:
+            if asked:
+                raise GuestError(f"{vm.name}: the boot loader asked for the passphrase again; see {rel(vm.log_path)}")
+            asked = 1
+            vm.send_secret(run.passphrase + "\r")
+            seen.append(f"passphrase asked after {since(started)} s")
+        elif index == 1:
+            prompts += 1
+            if prompts > 1:
+                raise GuestError(f"{vm.name}: the boot loader came back to its prompt: no kernel was loaded; "
+                                 f"see {rel(vm.log_path)}")
+            if kernel:
+                # Any key stops the countdown; the line is the command.
+                vm.sendline("boot " + kernel)
+        elif index == 2:
+            booted = clean(vm.child.match.group(1))
+            if kernel and not booted.endswith(":" + kernel):
+                raise GuestError(f"{vm.name}: the boot loader started {booted}, not {kernel}; see {rel(vm.log_path)}")
+            if not asked:
+                seen.append("the boot loader asked for no passphrase")
+            seen.append(f"{booted} booted after {since(started)} s")
+            return booted
+        elif index == 3:
+            raise GuestError(f"{vm.name}: the boot loader did not take the passphrase; see {rel(vm.log_path)}")
+        else:
+            line = clean(vm.child.match.group(1)).strip()
+            if is_verdict(line):
+                raise GuestError(f"{vm.name}: Secure Boot refused the image's loader: {line!r}; see {rel(vm.log_path)}")
+            seen.append(f"firmware: {line!r}")
+
+
+def boot_image(run, label, kernel=None, fresh=False):
+    """Power on the image with Secure Boot on, unlock its root volume at the
+    boot loader, boot `kernel` (or let the loader's countdown boot /bsd), log
+    in as root and set the known prompt. Returns (guest, evidence, details).
+    On an error the guest is stopped and GuestError raised (GuestEnded if
+    QEMU ended). fresh: this boot is the retry after QEMU died, so it starts
+    from a new layer over the image, not from the disk the dead guest left
+    unclean (a failed file system check would stop the boot short of
+    login:); the old layer stays beside it until the end."""
+    run.boot_log = None
+    os.makedirs(run.work, exist_ok=True)
+    if fresh and os.path.exists(run.overlay):
+        os.replace(run.overlay, os.path.join(run.work, f"before-{label}.qcow2"))
+    if not os.path.exists(run.overlay):
+        # QEMU writes only to this layer; the image under it is only read.
+        made = subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
+                               "-b", IMAGE, run.overlay], capture_output=True, text=True)
+        if made.returncode != 0:
+            raise GuestError(f"qemu-img could not make a layer over {rel(IMAGE)}: {last_line(made.stderr)}")
+    variables = os.path.join(run.work, label + "-vars.fd")
+    shutil.copyfile(IMAGE_VARS, variables)
+    os.chmod(variables, 0o600)
+    vm = run.guest(label, [(run.overlay, "qcow2", False)], memory=run.memory, smp=run.smp,
+                   uefi_vars=variables, secure_boot=True)
+    run.boot_log = vm.log_path
+    seen = [f"Secure Boot firmware, a copy of {rel(IMAGE_VARS)}"
+            + (", a new layer over the image" if fresh else "")]
+    started = time.time()
+    vm.start()
+    try:
+        say(f"{label}: firmware, boot loader, passphrase (up to {run.t(900):.0f} s)")
+        booted = unlock_and_boot(run, vm, kernel, started, seen)
+        say(f"{label}: {booted} booting; waiting up to {run.t(1800):.0f} s for login:")
+        index = vm.expect([LOGIN, DDB, SINGLE_USER, NO_ROOT], timeout=run.t(1800))
+        if index:
+            why = (kernel_stopped(vm.child.before + vm.child.after) if index == 1
+                   else "rc fell back to the single-user shell" if index == 2
+                   else "the kernel found no root file system and asks for a root device")
+            raise GuestError(f"{vm.name}: the boot stopped short of login: after {since(started)} s: {why}; "
+                             f"see {rel(vm.log_path)}")
+        console = clean(vm.child.before)
+        seen.append(f"login: after {since(started)} s")
+        login(run, vm)
+        seen.append("root logged in")
+    except GuestError:
+        vm.stop()
+        raise
+    lines = [line for line in console.splitlines()
+             if re.search(r"(?i)pukara|securelevel|softraid|vexec|hashes given", line)]
+    return vm, "; ".join(seen), ("console during boot, the lines that name pukara, softraid, vexec or the "
+                                 "securelevel, or count the hashes given to the kernel:\n" + "\n".join(lines))
+
+
+def boot_session(run, label, fresh=False):
+    """boot_image, then find which gates and smoke tests the image has."""
+    vm, evidence, detail = boot_image(run, label, fresh=fresh)
+    shell = Shell(run, vm)
+    try:
+        _, listing = shell.out("ls -1 /usr/pukara/libexec")
+        run.found_gates = re.findall(r"^(check-[\w.-]+)\.sh$", listing, re.M)
+        _, listing = shell.out(f"ls -1 {TESTS}/*/smoke.sh")
+        run.found_crates = re.findall(rf"^{TESTS}/([\w.-]+)/smoke\.sh$", listing, re.M)
+    except GuestError:
+        vm.stop()
+        raise
+    return vm, shell, evidence, detail + "\n" + shell.take()
+
+
+def resync(run, vm):
+    """After a command timed out: interrupt it with a Ctrl-C (it reaches the
+    guest: see Run.guest) and find the prompt again. False if the shell does
+    not answer."""
+    try:
+        if not vm.child.isalive():
+            return False
+        vm.send("\x03")
+        time.sleep(2)
+        vm.sendline("echo PKR''SYNC")
+        vm.expect(rb"PKRSYNC\r*\n", timeout=run.t(120))
+        vm.shell_prompt(run.t(60))
+        return True
+    except (GuestError, OSError):
+        return False
+
+
+def step_kernel(run, shell):
+    checks = Checks(shell)
+    _, version = shell.out("sysctl -n kern.version")
+    line = next((line.strip() for line in version.splitlines() if "PukaraBSD" in line), None)
+    checks.check(line is not None, f"kern.version says {line!r}" if line
+                 else f"kern.version does not say PukaraBSD: {last_line(version)!r}")
+    status, output = shell.out("sha256 -q /bsd")
+    compare_hash(checks, "/bsd", status, output, run.kernel_sha256,
+                 "kernel_sha256 of pukara-image.txt, else 'kernel (bsd.mp)' of report/summary.txt")
+    return checks.outcome()
+
+
+def step_installer(run, shell):
+    checks = Checks(shell)
+    status, output = shell.out("sha256 -q /var/db/installed.SHA256")
+    shell.out("cat /var/db/installed.SHA256")
+    compare_hash(checks, "/var/db/installed.SHA256", status, output, run.release_sha256,
+                 f"the SHA-256 of {rel(os.path.join(SETS, 'SHA256'))} on this host")
+    result, note = checks.outcome()
+    if result == FAIL and run.release_changed:
+        note += " (build/release/ changed after the image was made: see preflight)"
+    return result, note
+
+
+def step_defaults(run, shell):
+    checks = Checks(shell)
+    _, flags = shell.out("rcctl get sshd flags")
+    checks.check(flags.strip() == "NO", f"rcctl get sshd flags: {flags.strip() or '(nothing)'}")
+    _, processes = shell.out("ps -axo pid,comm | awk '$2 ~ /^sshd/'")
+    checks.check(not processes.strip(), "no sshd process" if not processes.strip()
+                 else f"sshd runs: {' '.join(processes.split())}")
+    _, volumes = shell.out("bioctl softraid0")
+    crypto = {disk: state for state, disk in re.findall(
+        r"^softraid0\s+\d+\s+(\S+)\s+\d+\s+(sd\d+)\s+CRYPTO\s*$", volumes, re.M)}
+    _, mounts = shell.out("mount")
+    root = re.search(r"^/dev/(sd\d+)[a-p] on / ", mounts, re.M)
+    if not crypto:
+        checks.bad(f"bioctl softraid0 shows no CRYPTO volume: {last_line(volumes)}")
+    elif not root:
+        checks.bad("mount does not show / on an sd disk")
+    elif root.group(1) not in crypto:
+        checks.bad(f"/ is on {root.group(1)}, not on a CRYPTO volume ({', '.join(sorted(crypto))})")
+    else:
+        checks.ok(f"/ is on {root.group(1)}, a CRYPTO volume of softraid0 ({crypto[root.group(1)]})")
+    return checks.outcome()
+
+
+def gate_step(name):
+    def step(run, shell):
+        path = f"/usr/pukara/libexec/{name}.sh"
+        if name not in run.found_gates:
+            if name in NEW_GATES:
+                return SKIP, "not in this image"
+            return FAIL, f"{path} is not in this image"
+        status, output = shell.out(f"sh {path} </dev/null 2>&1", timeout=1800)
+        return (PASS if status == 0 else FAIL), f"exit {status}: {last_line(output)}"
+    return step
+
+
+def step_vexec(run, shell):
+    # Only what the alpha plan states (A6); the kernel's rules are changing.
+    checks = Checks(shell)
+    manifest = "/etc/pukara/vexec.manifest"
+    status, output = shell.out(f"{KCTL} vexec-status")
+    state = re.search(r"mode=(\S+) hashes=(\d+) refused=(\d+)", output)
+    _, lines = shell.out(f"wc -l <{manifest}")
+    _, distinct = shell.out(f"awk '{{print $NF}}' {manifest} | sort -u | wc -l")
+    lines, distinct = number(lines), number(distinct)
+    refused = int(state.group(3)) if state else None
+    if status != 0 or not state:
+        checks.bad(f"{KCTL} vexec-status: {last_line(output)}")
+    elif state.group(1) != "enforce":
+        checks.bad(f"mode={state.group(1)}, not enforce")
+    elif lines is None:
+        checks.bad(f"cannot count the lines of {manifest}")
+    elif int(state.group(2)) == lines:
+        checks.ok(f"mode=enforce with {lines} hashes, one for each line of {manifest}")
+    elif int(state.group(2)) == distinct:
+        # The kernel keeps a hash that is listed twice (two names for the
+        # same content) once, so it counts the different hashes.
+        checks.ok(f"mode=enforce with {distinct} hashes: every different hash of the {lines} lines "
+                  f"of {manifest}")
+    else:
+        checks.bad(f"mode=enforce, but {state.group(2)} hashes for {lines} lines ({distinct} different) "
+                   f"in {manifest}")
+
+    status, output = shell.out("cp /bin/echo /tmp/x.$$ && echo >>/tmp/x.$$ && chmod 755 /tmp/x.$$")
+    if status != 0:
+        checks.bad(f"could not make a changed copy of /bin/echo: {last_line(output)}")
+    else:
+        status, output = shell.out("/tmp/x.$$ hi")
+        ran = status == 0 or re.search(r"^hi$", output, re.M)
+        _, after = shell.out(f"{KCTL} vexec-status")
+        shell.out("rm -f /tmp/x.$$")
+        later = re.search(r"refused=(\d+)", after)
+        counted = (f"; the kernel's refusals went from {refused} to {later.group(1)}"
+                   if later and refused is not None else "")
+        checks.check(not ran, (f"a changed copy of /bin/echo ran (exit {status})" if ran else
+                               f"a changed copy of /bin/echo did not run (exit {status}: "
+                               f"{last_line(output)}){counted}"))
+
+    test = f"{TESTS}/vexec-test.sh"
+    status, _ = shell.out(f"test -f {test}")
+    if status != 0:
+        checks.bad(f"{test} is not in this image")
+    else:
+        status, output = shell.out(f"sh {test} </dev/null 2>&1", timeout=1800)
+        checks.check(status == 0, f"vexec-test.sh exit {status}: {last_line(output)}")
+    return checks.outcome()
+
+
+def step_cells(run, shell):
+    test = f"{TESTS}/cells-test.sh"
+    status, _ = shell.out(f"test -f {test}")
+    if status != 0:
+        return FAIL, f"{test} is not in this image"
+    status, output = shell.out(f"sh {test} </dev/null 2>&1", timeout=1800)
+    return (PASS if status == 0 else FAIL), f"exit {status}: {last_line(output)}"
+
+
+def prototype_step(crate):
+    def step(run, shell):
+        smoke = f"{TESTS}/{crate}/smoke.sh"
+        if crate not in run.found_crates:
+            return FAIL, f"{smoke} is not in this image"
+        program = f"/usr/pukara/bin/{CRATES.get(crate, 'pukara-' + crate)}"
+        status, _ = shell.out(f"test -x {program}")
+        if status != 0:
+            if crate not in CRATES:
+                return SKIP, f"no program known for this crate ({program} is not there): add it to CRATES"
+            return FAIL, f"{program} is not in this image"
+        # Each smoke test makes its own directory under /tmp, finds its
+        # workers beside itself ($0), and is given the program by full path.
+        status, output = shell.out(f"(cd /tmp && exec sh {smoke} {program}) </dev/null 2>&1", timeout=1800)
+        return (PASS if status == 0 else FAIL), f"exit {status}: {last_line(output)}"
+    return step
+
+
+def halt(run, vm):
+    """halt -p, and QEMU must end by itself. Returns the seconds it took."""
+    started = time.time()
+    vm.sendline("halt -p")
+    vm.wait_exit(run.t(300))
+    reason = vm.abnormal_end()
+    if reason:
+        raise GuestEnded(f"{vm.name}: QEMU died after halt -p ({reason}); see {rel(vm.log_path)}", reason)
+    return since(started)
+
+
+def step_shutdown(run, shell):
+    return PASS, f"QEMU exited {halt(run, shell.vm)} s after halt -p"
+
+
+def session(run):
+    names = run.order()[2:-1]   # boot ... shutdown
+    if not any(run.selected(name) for name in names):
+        for name in names:
+            run.report.add(name, SKIP, "not selected (--only)")
+        return
+    if run.missing or not run.tools_ok:
+        reason = NO_IMAGE if run.missing else "host tools are missing (see preflight)"
+        for name in names:
+            run.report.add(name, SKIP, reason)
+        return
+
+    run.report.begin("boot")
+    try:
+        (vm, shell, evidence, detail), retried = twice(
+            "boot", lambda suffix: boot_session(run, "boot" + suffix, fresh=bool(suffix)))
+    except GuestError as error:
+        run.report.add("boot", FAIL, str(error), console_tail(run.boot_log) if run.boot_log else "")
+        for name in run.order()[3:-1]:
+            run.report.add(name, SKIP, "no shell: the boot step failed")
+        return
+    run.report.add("boot", PASS, evidence + (f"; {retried}" if retried else ""), detail)
+    spare = 0 if retried else 1     # QEMU may die once in all
+
+    plan = ([("kernel-identity", step_kernel), ("installer-verified", step_installer),
+             ("defaults", step_defaults)]
+            + [(f"gate:{name}", gate_step(name)) for name in run.gates()]
+            + [("vexec", step_vexec), ("cells", step_cells)]
+            + [(f"prototype:{crate}", prototype_step(crate)) for crate in run.crates()]
+            + [("shutdown", step_shutdown)])
+    dead, again, index = None, {}, 0
+    while index < len(plan):
+        name, function = plan[index]
+        run.report.begin(name)
+        # shutdown always runs: it ends the session.
+        if not run.selected(name) and name != "shutdown":
+            run.report.add(name, SKIP, "not selected (--only)")
+            index += 1
+            continue
+        if dead:
+            run.report.add(name, SKIP, dead)
+            index += 1
+            continue
+        try:
+            result, note = function(run, shell)
+        except GuestEnded as error:
+            if error.reason and spare:
+                spare = 0
+                shell.note(f"QEMU died during this step ({error.reason}); booting again to run it once more")
+                vm.stop()
+                try:
+                    vm, new_shell, evidence, detail = boot_session(run, "boot-again", fresh=True)
+                except GuestError as failure:
+                    result, note = FAIL, f"QEMU died ({error.reason}), and booting again failed: {failure}"
+                    dead = f"no guest: QEMU died during {name}"
+                else:
+                    new_shell.lines = shell.lines + [f"booted again: {evidence}", detail]
+                    shell, again[name] = new_shell, error.reason
+                    continue
+            elif error.reason:
+                result, note = FAIL, f"QEMU died a second time: {error.reason}"
+                dead = f"no guest: QEMU died during {name}"
+            else:
+                result, note = FAIL, str(error)
+                dead = f"no guest: QEMU ended during {name}"
+        except GuestError as error:
+            result, note = FAIL, str(error)
+            stopped = kernel_stopped(vm.child.before or b"")
+            if stopped:
+                note += f"; the kernel stopped: {stopped}"
+                dead = f"no shell: the kernel stopped during {name}"
+            elif not resync(run, vm):
+                dead = f"no shell: it stopped answering during {name}"
+        if name in again:
+            note += f" (run twice: QEMU died during the first run, {again[name]})"
+        run.report.add(name, result, note, shell.take())
+        index += 1
+    vm.stop()
+
+
+# ---- 12. base-kernel-fallback -------------------------------------------------
+
+def base_attempt(run, label, fresh=False):
+    vm, evidence, detail = boot_image(run, label, kernel="/bsd.base", fresh=fresh)
+    shell = Shell(run, vm)
+    shell.note(detail)
+    checks = Checks(shell)
+    try:
+        status, _ = shell.out(f"test -x {KCTL}")
+        if status != 0:
+            checks.bad(f"{KCTL} is not in the image: the kernel cannot be asked")
+        else:
+            status, output = shell.out(f"{KCTL} vexec-status 2>&1")
+            # It must run and be told no by the kernel; 126 and up mean the
+            # shell could not run it or it was killed, which shows nothing.
+            if status == 0:
+                checks.bad(f"pukara-kctl vexec-status works on /bsd.base: {last_line(output)}")
+            elif status < 126:
+                checks.ok(f"pukara-kctl vexec-status fails, as it must here (exit {status}: {last_line(output)})")
+            else:
+                checks.bad(f"pukara-kctl could not run on /bsd.base (exit {status}: {last_line(output)})")
+        status, output = shell.out("sha256 -q /bsd.base")
+        compare_hash(checks, "/bsd.base", status, output, run.base_kernel_sha256,
+                     "base_kernel_sha256 of pukara-image.txt, else 'base kernel (bsd)' of report/summary.txt")
+        shell.out("sysctl -n kern.version")
+        checks.ok(f"halt -p ended QEMU after {halt(run, vm)} s")
+    except GuestEnded as error:
+        if error.reason:
+            raise
+        checks.bad(str(error))
+    except GuestError as error:
+        checks.bad(str(error))
+    finally:
+        vm.stop()
+    result, note = checks.outcome()
+    return result, f"{evidence}; {note}", shell.take()
+
+
+def base_kernel(run):
+    step = "base-kernel-fallback"
+    run.report.begin(step)
+    if not run.selected(step):
+        return run.report.add(step, SKIP, "not selected (--only)")
+    if run.missing:
+        return run.report.add(step, SKIP, NO_IMAGE)
+    if not run.tools_ok:
+        return run.report.add(step, SKIP, "host tools are missing (see preflight)")
+    try:
+        (result, note, detail), retried = twice(
+            step, lambda suffix: base_attempt(run, "base" + suffix, fresh=bool(suffix)))
+    except GuestError as error:
+        return run.report.add(step, FAIL, str(error), console_tail(run.boot_log) if run.boot_log else "")
+    if run.one_kernel:
+        # Not a failure of this step, but its PASS must not read as proof
+        # that the image has a prototype kernel and a different fallback.
+        note += "; but /bsd.base is the same file as /bsd (kernel_sha256 = base_kernel_sha256)"
+    run.report.add(step, result, note + (f"; {retried}" if retried else ""), detail)
+
+
+# ---- the end -----------------------------------------------------------------
+
+def scrub_files(paths, secrets):
+    """The secrets went out unlogged, at prompts that do not echo; if a guest
+    echoed one all the same, take it out of the log and say so."""
+    touched = []
+    for path in paths:
+        try:
+            with open(path, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            continue
+        scrubbed = data
+        for secret in secrets:
+            if len(secret) >= 4:
+                scrubbed = scrubbed.replace(secret.encode(), b"<secret>")
+        if scrubbed != data:
+            with open(path, "wb") as handle:
+                handle.write(scrubbed)
+            touched.append(rel(path))
+    return touched
+
+
+def finish(run, interrupted):
+    order = run.order()
+    reason = interrupted or (f"not run: boot-test error in {run.error_step}" if run.error_step else "not run")
+    for step in order:
+        if not run.report.has(step):
+            run.report.add(step, SKIP, reason)
+    position = {step: index for index, step in enumerate(order)}
+    rows = sorted(run.report.rows, key=lambda row: position.get(row[0], len(position)))
+    touched = scrub_files(run.consoles, run.secrets)
+    if not run.args.keep:
+        shutil.rmtree(run.work, ignore_errors=True)
+        try:
+            os.rmdir(os.path.dirname(run.work))
+        except OSError:
+            pass
+    if interrupted:
+        code, meaning = 130, "interrupted"
+    elif run.report.failed():
+        code, meaning = 1, "a step failed"
+    elif run.missing and run.needs_image():
+        code, meaning = 2, "no step failed, but the image or its secrets are missing"
+    else:
+        code, meaning = 0, "no step failed"
+
+    width = max(len(row[0]) for row in rows)
+    table = [f"PukaraBSD alpha boot test, run {run.stamp}", "",
+             f"{'step':<{width}}  result  reason or key evidence"]
+    table += [f"{step:<{width}}  {result:<6}  {note}" for step, result, note in rows]
+    table += ["", f"exit status {code}: {meaning}"]
+    if touched:
+        table.append(f"WARNING: a guest echoed a secret into {', '.join(touched)}; it was taken out of the log")
+    table.append(f"details: {rel(run.summary)}")
+    consoles = [rel(path) for path in run.consoles if os.path.exists(path)]
+    if consoles:
+        table.append("serial consoles: " + " ".join(consoles))
+    if run.args.keep and os.path.isdir(run.work):
+        table.append(f"kept: {rel(run.work)}")
+    text = "\n".join(table) + "\n"
+    details = [f"\n---- {step}\n{run.report.details[step]}" for step, _, _ in rows if step in run.report.details]
+    os.makedirs(os.path.dirname(run.summary), exist_ok=True)
+    with open(run.summary, "w", encoding="utf-8") as handle:
+        handle.write(run.scrub(text + "\nDetails of each step: the commands run in the guest and what they "
+                               "printed.\n" + "\n".join(details) + "\n"))
+    print("\n" + run.scrub(text), end="", flush=True)
+    return code
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # Not argparse's 2: that status says the image is missing.
+        self.print_usage(sys.stderr)
+        self.exit(64, f"{self.prog}: error: {message}\n")
+
+
+def parse_args():
+    parser = Parser(
+        prog="boot-test.sh",
+        description="Boot the PukaraBSD alpha image under QEMU and run the acceptance checks over its "
+                    "serial console. Builds nothing.")
+    parser.add_argument("--keep", action="store_true",
+                        help="keep build/work/boot-test/RUN (the overlay, the firmware variables and the "
+                             "test disks of this run); the logs in build/logs are always kept")
+    parser.add_argument("--only", action="append", default=[], metavar="STEP[,STEP]",
+                        help="run only these steps (for development); 'gates' and 'prototypes' name all "
+                             "of a kind")
+    parser.add_argument("--timeout-scale", type=float, default=1.0, metavar="N",
+                        help="multiply every timeout by N")
+    args = parser.parse_args()
+    only = set()
+    for item in args.only:
+        for name in item.split(","):
+            name = name.strip()
+            if name.endswith(".sh"):
+                name = name[:-3]
+            if not name:
+                continue
+            if name not in FIXED and name not in GROUPS and not re.fullmatch(r"(gate|prototype):[\w.-]+", name):
+                parser.error(f"--only: no step called {name!r}")
+            only.add(name)
+    if args.only and not only:
+        parser.error("--only: no step named")
+    if not args.timeout_scale > 0:
+        parser.error("--timeout-scale must be more than 0")
+    args.only = only
+    return args
+
+
+def main():
+    args = parse_args()
+    run = Run(args)
+    say(f"run {run.stamp}: details will be in {rel(run.summary)}")
+    interrupted = None
+    try:
+        for phase in (preflight, secure_boot, session, base_kernel):
+            try:
+                phase(run)
+            except Exception as error:
+                # A fault of this script, not of the system under test: it
+                # must not let the run pass.
+                step = run.report.current or phase.__name__
+                run.error_step = step
+                for vm in run.guests:
+                    vm.stop()
+                if run.report.has(step):
+                    # The step has its result; the fault came after it.
+                    run.report.add("boot-test", FAIL, f"boot-test error after {step}: {error!r}",
+                                   traceback.format_exc())
+                else:
+                    run.report.add(step, FAIL, f"boot-test error: {error!r}", traceback.format_exc())
+    except KeyboardInterrupt:
+        interrupted = "not run: the test was interrupted"
+    finally:
+        for vm in run.guests:
+            vm.stop()
+    sys.exit(finish(run, interrupted))
+
+
+if __name__ == "__main__":
+    main()
