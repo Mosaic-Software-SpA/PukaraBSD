@@ -1,0 +1,99 @@
+PukaraBSD patch 0003: a kernel build that does not depend on its directory
+
+Status: tooling, meant for main after review (alpha plan, answer 4).
+Applies to: OpenBSD 8.0 with the kernel errata and patches 0001-0002, sys/ (patch -p1 in /usr/src).
+
+Patches 0001 and 0002 make vers.c and the link order repeatable, but two
+builds of the same source in two directories still gave two kernels. In the
+first two-tree run of stage A2, tree a was built in /usr/src and tree b in
+/usr/pukara/tree-b/src. vers.c and lorder were the same, yet every object
+file differed and so did the kernels (33447228 and 33459524 bytes).
+
+The cause: Makefile.amd64 sets S to the absolute path of the source tree,
+so the compiler is given absolute file names, and the tree's directory
+enters every object in three ways:
+- __FILE__, which panic, KASSERT and similar messages use: 758 strings in
+  the kernel of tree b held "tree-b";
+- the debug information (objects are compiled with -g): file names, and
+  the compilation directory, which is the object directory;
+- the names of the RETGUARD cookies. The compiler names each function's
+  cookie from a hash of the module name and the function name, and the
+  module name is the source file name as the compiler was given it. With
+  other names the cookies are shared differently between functions, so
+  the code and the size of .openbsd.randomdata change.
+
+The fix, in a repeatable build only (SOURCE_DATE_EPOCH set, the same
+switch as in 0001):
+- The makefile makes a link sys-src in the object directory that points to
+  the source tree, and S names that link. make and the compiler run in the
+  object directory, so the compiler is given sys-src/kern/kern_malloc.c
+  and the like in every tree, and the module names, and with them the
+  cookie names, are the same.
+- The compiler gets -ffile-prefix-map options that write the source tree
+  (sys-src, and its real path in case it shows up) as /usr/src/sys, and the
+  object directory as /usr/src/sys/arch/amd64/compile/NAME/obj. That is
+  the directory make names in an ordinary build in /usr/src: make reaches
+  the object directory through the obj link and sets PWD to that name, and
+  the compiler takes its working directory from PWD. -ffile-prefix-map
+  covers both __FILE__ (-fmacro-prefix-map) and the debug information
+  (-fdebug-prefix-map). So panic messages read as in an OpenBSD kernel.
+The options go into CFLAGS and AFLAGS, so every compiler run of the kernel
+build gets them: C and assembler files, genassym, gapdummy.c, and the files
+config(8) writes (ioconf.c) or copies (param.c), which are compiled in the
+object directory under relative names.
+
+Nothing else carries a path into the kernel: genassym only writes numbers
+into assym.h; ctfstrip's label is the version string, made repeatable by
+0001; the link and the strip add no paths.
+
+The RETGUARD cookies of a repeatable build are not those of an ordinary
+build in /usr/src, since the module names differ. Each cookie still gets
+its own random value at boot; only the way functions share cookies is
+fixed by the file names instead of by the directory.
+
+Without SOURCE_DATE_EPOCH the build behaves as OpenBSD's does.
+
+diff --git a/sys/arch/amd64/conf/Makefile.amd64 b/sys/arch/amd64/conf/Makefile.amd64
+index 83516e4..9785e0b 100644
+--- a/sys/arch/amd64/conf/Makefile.amd64
++++ b/sys/arch/amd64/conf/Makefile.amd64
+@@ -117,6 +117,30 @@ DEBUG?=		-g
+ COPTIMIZE?=	-O2
+ CFLAGS=		${DEBUG} ${CWARNFLAGS} ${CMACHFLAGS} ${COPTIMIZE} ${COPTS} ${PIPE}
+ AFLAGS=		-D_LOCORE -x assembler-with-cpp ${CWARNFLAGS} ${CMACHFLAGS}
++# PukaraBSD: a repeatable build (SOURCE_DATE_EPOCH set, as for newvers.sh)
++# must not depend on the directory of the tree. Two things carry it:
++# - The file name the compiler is given names its module, and the compiler
++#   derives the name of each function's RETGUARD cookie from the module name.
++#   So the sources are reached through the link sys-src in the object
++#   directory, and S names that link, relative to the object directory, where
++#   make and the compiler run.
++# - __FILE__ (panic and KASSERT messages) and the debug information hold file
++#   names and the compiler's working directory: the object directory as make
++#   names it (make sets PWD to it). -ffile-prefix-map covers both. The source
++#   tree is written as /usr/src/sys and the object directory as
++#   /usr/src/sys/arch/amd64/compile/NAME/obj, the names an ordinary build in
++#   /usr/src uses.
++.if defined(SOURCE_DATE_EPOCH) && !empty(SOURCE_DATE_EPOCH)
++_SYSDIR:=	$S
++_SYSLINK!=	ln -sfn ${_SYSDIR} sys-src && echo sys-src
++S=		${_SYSLINK}
++_OBJNAME=	/usr/src/sys/arch/${_mach}/compile/${.OBJDIR:S,/obj$,,:T}/obj
++FILE_PREFIX_MAP=	-ffile-prefix-map=sys-src=/usr/src/sys \
++		-ffile-prefix-map=${_SYSDIR}=/usr/src/sys \
++		-ffile-prefix-map=${.OBJDIR}=${_OBJNAME}
++CFLAGS+=	${FILE_PREFIX_MAP}
++AFLAGS+=	${FILE_PREFIX_MAP}
++.endif
+ LINKFLAGS=	-T ld.script -X --warn-common -nopie
+ # propagate failure like ENOSPC on relink
+ LINKFLAGS+=	--no-mmap-output-file
+@@ -362,7 +386,7 @@ clean:
+ 	    gap.link gapdummy.c ld.script lorder lorder.seed makegap.sh param.c
+ 
+ cleandir: clean
+-	rm -f Makefile *.h ioconf.c options machine ${_mach} vers.c
++	rm -f Makefile *.h ioconf.c options machine ${_mach} vers.c sys-src
+ 
+ depend obj:
+ 
