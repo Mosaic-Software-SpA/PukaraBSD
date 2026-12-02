@@ -23,6 +23,16 @@
 #   - only the team named in $team may push.
 # Every other setting is carried over as it is.
 #
+# One setting is refused although the request could carry it: an App on the
+# list of those who may bypass pull requests. Whoever is on that list needs
+# no pull request and so no review, which leaves the push restriction as the
+# only thing between that App and the branch. Decision BQ wants each of the
+# two settings to hold alone. People and teams on the list are carried: the
+# decision is about Apps, and the maintainer goes around the review by the
+# administrator's right in any case. The App is not dropped from the list
+# either, because that would change a setting nobody asked to change: the
+# filter stops, and the list is corrected on the host first.
+#
 # The PUT replaces the whole protection, so anything left out of its body
 # is switched off. For that reason this filter stops with an error, and
 # prints no body, when the description holds something it does not know
@@ -101,7 +111,10 @@ else . end
 		dismissal_restrictions:
 			(if $r.dismissal_restrictions then $r.dismissal_restrictions | names else {} end)
 	} + (if $r.bypass_pull_request_allowances
-	     then {bypass_pull_request_allowances: ($r.bypass_pull_request_allowances | names)}
+	     then ($r.bypass_pull_request_allowances | names) as $bypass
+	          | if ($bypass.apps | length) > 0
+	            then error("required_pull_request_reviews.bypass_pull_request_allowances: an App may bypass pull requests here (\($bypass.apps | tojson)), so review by a code owner would not bind it; take it off that list on the host first")
+	            else {bypass_pull_request_allowances: $bypass} end
 	     else {} end)),
 	restrictions: {users: [], teams: [$team], apps: []},
 	required_linear_history: enabled("required_linear_history"),

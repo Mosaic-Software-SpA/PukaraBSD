@@ -99,7 +99,7 @@ jq '.enforce_admins.enabled = true
     | .required_pull_request_reviews.dismissal_restrictions =
         {url: "https://api.github.com/x", users: [{login: "ann", id: 1}], teams: [{slug: "core", id: 2}], apps: []}
     | .required_pull_request_reviews.bypass_pull_request_allowances =
-        {users: [], teams: [], apps: [{slug: "some-app", id: 3}]}
+        {users: [{login: "ann", id: 1}], teams: [{slug: "core", id: 2}], apps: []}
     | .restrictions =
         {url: "https://api.github.com/x", users: [{login: "bob"}], teams: [], apps: [{slug: "pukarabsd-agent"}]}' \
 	"$T/plain.json" >"$T/full.json"
@@ -111,7 +111,7 @@ is "a count of two is kept" "$T/full.out" '.required_pull_request_reviews.requir
 is "dismissal restrictions are carried by name" "$T/full.out" \
 	'.required_pull_request_reviews.dismissal_restrictions == {users: ["ann"], teams: ["core"], apps: []}'
 is "the bypass list is carried by name" "$T/full.out" \
-	'.required_pull_request_reviews.bypass_pull_request_allowances == {users: [], teams: [], apps: ["some-app"]}'
+	'.required_pull_request_reviews.bypass_pull_request_allowances == {users: ["ann"], teams: ["core"], apps: []}'
 is "earlier push access is replaced, the App's included" "$T/full.out" \
 	'.restrictions == {users: [], teams: ["maintainers"], apps: []}'
 
@@ -133,6 +133,32 @@ refused "an empty team" "$T/plain.json" ''
 echo '{"message": "Branch not protected", "status": "404"}' >"$T/404.json"
 refused "the host's error reply" "$T/404.json"
 refused "a team with a line break after it" "$T/plain.json" $'maintainers\n'
+
+# An App that may bypass pull requests needs no review, so with it on the
+# list the code-owner setting would not hold alone (decision BQ). It is
+# refused, not dropped: people and teams on the list are carried, an App
+# never is, whatever its name and whoever stands beside it.
+bypass() { # bypass FILE LIST: plain.json with LIST as its bypass list
+	jq --argjson list "$2" '.required_pull_request_reviews.bypass_pull_request_allowances = $list' \
+		"$T/plain.json" >"$1"
+}
+bypass "$T/bypass.json" '{"users": [], "teams": [], "apps": [{"slug": "pukarabsd-agent", "id": 3}]}'
+refused "the agent App on the bypass list" "$T/bypass.json"
+bypass "$T/bypass.json" '{"users": [], "teams": [], "apps": [{"slug": "some-app", "id": 4}]}'
+refused "any other App on the bypass list" "$T/bypass.json"
+bypass "$T/bypass.json" '{"users": [{"login": "ann"}], "teams": [{"slug": "core"}], "apps": [{"slug": "some-app"}]}'
+refused "an App on the bypass list beside people" "$T/bypass.json"
+bypass "$T/bypass.json" '{"users": [], "teams": [], "apps": [{"id": 3}]}'
+refused "an App on the bypass list that has no name" "$T/bypass.json"
+bypass "$T/bypass.json" '{"users": [], "teams": [], "apps": [{"slug": "a\u001b[2Jb"}]}'
+refused "an App whose name holds an escape sequence" "$T/bypass.json"
+said=$(run "$T/bypass.json" 2>&1) || true
+case $said in *$'\x1b'*) bad "the refusal shows the escape sequence as it came" ;; *) ok ;; esac
+case $said in *'take it off that list'*) ok ;; *) bad "the refusal does not say what to do" ;; esac
+bypass "$T/bypass.json" '{"users": [], "teams": [], "apps": []}'
+run "$T/bypass.json" >"$T/bypass.out"
+is "an empty bypass list is carried as empty" "$T/bypass.out" \
+	'.required_pull_request_reviews.bypass_pull_request_allowances == {users: [], teams: [], apps: []}'
 
 # Signed commits: the request has no field for the setting, so a branch
 # that requires them is refused; one that does not, or a reply that does
