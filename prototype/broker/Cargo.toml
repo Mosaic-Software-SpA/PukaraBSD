@@ -1,0 +1,10 @@
+[package]
+name = "pukara-broker"
+version = "0.0.0"
+edition = "2021"
+license = "ISC"
+publish = false
+description = "PROTOTYPE of the alpha pass, not to be merged: counted approvals for typed operations"
+
+[dependencies]
+pukara-common = { path = "../common" }
