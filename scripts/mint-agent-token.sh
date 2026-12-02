@@ -211,13 +211,23 @@ work=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/mint-agent-token.XXXXXXXX"
 # The caller decides what that means; after a decryption that succeeded it
 # means the key was read without the token, or the daemon is out of sight,
 # and nothing is sent.
+#
+# That holds only when the process list was in fact searched. pgrep exits
+# with status 1 when nothing matches; with any other failure it has not
+# told us anything, and neither has a machine without pgrep. Then, unless
+# the agent names its daemon, relock returns 1 and the flag stays set: the
+# token may be unlocked, whether the decryption succeeded or not.
 unlocked=0
 relock() {
 	[ "$unlocked" -eq 1 ] || return 0
-	local found='' own='' before pid try searched=0
+	local found='' own='' before pid try searched=0 status=0
 	if command -v pgrep >/dev/null 2>&1; then
-		searched=1
-		found=$(pgrep -u "$(id -u)" -x scdaemon 2>/dev/null) || found=''
+		found=$(pgrep -u "$(id -u)" -x scdaemon 2>/dev/null) || status=$?
+		case $status in
+		0) searched=1 ;;
+		1) searched=1; found='' ;;
+		*) found='' ;;
+		esac
 	fi
 	if command -v gpg-connect-agent >/dev/null 2>&1; then
 		own=$(gpg-connect-agent --no-autostart 'scd getinfo pid' /bye 2>/dev/null |

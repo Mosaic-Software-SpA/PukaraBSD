@@ -123,11 +123,13 @@ gone_pid=$!
 wait "$gone_pid"
 printf '[ ! -e "%s/gpgconf-fails" ]\n' "$T" >> "$T/bin/gpgconf"
 # Unless told otherwise pgrep reports one card daemon that ends when told
-# to; with scdaemon-none it reports none. With gpg-slow, gpg waits three
+# to; with scdaemon-none it reports none, as the real one does, with status
+# 1; with pgrep-broken it fails with status 3 and reports nothing, as the
+# real one does when it cannot read the process list. With gpg-slow, gpg waits three
 # seconds before it decrypts, as it would at a PIN prompt, and leaves the
 # file gpg-started when the wait begins.
-printf '#!/bin/sh\nif [ -e "%s/scdaemon-two" ]; then echo %s; echo %s; elif [ -e "%s/scdaemon-stuck" ]; then echo %s; elif [ -e "%s/scdaemon-none" ]; then exit 1; else echo %s; fi\n' \
-	"$T" "$$" "$gone_pid" "$T" "$$" "$T" "$gone_pid" > "$T/bin/pgrep"
+printf '#!/bin/sh\n[ ! -e "%s/pgrep-broken" ] || exit 3\nif [ -e "%s/scdaemon-two" ]; then echo %s; echo %s; elif [ -e "%s/scdaemon-stuck" ]; then echo %s; elif [ -e "%s/scdaemon-none" ]; then exit 1; else echo %s; fi\n' \
+	"$T" "$T" "$$" "$gone_pid" "$T" "$$" "$T" "$gone_pid" > "$T/bin/pgrep"
 # The agent's answer to "which card daemon is yours" is whatever the file
 # scd-answer holds; without the file it has no answer. With scdaemon-two,
 # pgrep reports both daemons: the one that stays and the one that ends.
@@ -481,6 +483,27 @@ run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
 check "the agent alone names the daemon, and it stays: nothing is sent" nothing_sent
 check "and the person is told to unplug the token"  shows 'could not be locked again: unplug it now'
 rm -f "$T/scd-answer" "$T/scdaemon-none"
+
+# --- the search for card daemons fails. That is not a search that found
+# none: whether a daemon holds the PIN is not known, so nothing is sent, and
+# the person is told to unplug the token even when the decryption failed.
+: > "$T/pgrep-broken"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "the search for card daemons fails: nothing is sent" nothing_sent
+check "and the person is told to unplug the token"  shows 'could not be locked again: unplug it now'
+check "and it is not taken for a key read without a token" sh -c "! grep -q 'no card daemon can be found' '$T/err'"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/locked-key.gpg"
+check "not decrypted and the search fails: nothing is sent" sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'could not decrypt' '$T/err'"
+check "and the person is still told to unplug the token" shows 'could not be locked again: unplug it now'
+check "by the exit handler as well, which tried once more" shows 'WARNING: the OpenPGP token may still be unlocked'
+printf 'D %s\nOK\n' "$gone_pid" > "$T/scd-answer"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "the search fails, the agent names the daemon, and it ended: the mint goes on" sh -c "[ $rc -eq 0 ] && [ -s '$T/sbx.log' ]"
+printf 'D %s\nOK\n' "$$" > "$T/scd-answer"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "the search fails, the agent names the daemon, and it stays: nothing is sent" nothing_sent
+check "and the person is told to unplug the token"  shows 'could not be locked again: unplug it now'
+rm -f "$T/scd-answer" "$T/pgrep-broken"
 
 # --- a signal while gpg waits for the PIN. The script must not end, and
 # must not lock the token, before gpg has finished; otherwise gpg would
