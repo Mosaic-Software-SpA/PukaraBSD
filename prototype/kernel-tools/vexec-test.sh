@@ -3,7 +3,9 @@
 #
 # Tests of load-time verification (kernel patch 0101), run as root outside
 # every cell on a booted image whose rc.securelevel has loaded the signed
-# list and set the mode to "enforce".
+# list and set the mode to "enforce", at securelevel 1, with the base
+# system immutable (install.site). It leaves immutable files under
+# /tmp/pukara-vexec-immutable (see below).
 #
 #   sh vexec-test.sh [path of pukara-kctl]
 #
@@ -28,34 +30,57 @@ esac
 
 d=/tmp/pukara-vexec-test
 rm -rf $d && mkdir -m 755 $d
+# Immutable copies go in a directory of their own, new for each run. At
+# securelevel 1 the flag cannot be cleared, so these files stay until they
+# are cleared at securelevel 0 (single-user) and removed.
+imm=/tmp/pukara-vexec-immutable/run.$$
+mkdir -p -m 755 $imm
+log_has() { dmesg | tail -40 | grep -q "$1"; }
 
-# An exact copy has the listed content. The list holds content, not paths.
+# Only code that cannot change runs: a listed hash is not enough.
 cp /bin/echo $d/same
-yes "an exact copy of a listed program runs" $d/same hello
+no "an exact copy of a listed program that can change is refused" $d/same hello
+log_has "same by .*: not immutable" && ok "the log says it is not immutable" ||
+    bad "the log does not say 'not immutable'"
+
+# The list holds content, not paths: an immutable exact copy runs.
+cp /bin/echo $imm/same && chflags schg $imm/same
+yes "an immutable exact copy of a listed program runs" $imm/same hello
+no "an immutable file cannot be opened for writing" sh -c "echo >>$imm/same"
+yes "it still runs" $imm/same hello
 
 # One byte added to the end: the program would still work, the hash differs.
-cp /bin/echo $d/changed && echo >>$d/changed
-no "a changed copy of a listed program is refused" $d/changed hello
+cp /bin/echo $imm/changed && echo >>$imm/changed && chflags schg $imm/changed
+no "an immutable changed copy of a listed program is refused" $imm/changed hello
+log_has "changed by .*: not listed" && ok "the log says it is not listed" ||
+    bad "the log does not say 'not listed'"
 # The same file again: a refusal must not have been cached as an approval.
-no "it is refused the second time too" $d/changed hello
+no "it is refused the second time too" $imm/changed hello
 
-printf '#!/bin/sh\necho unlisted script ran\n' >$d/script && chmod 755 $d/script
-no "a script that is not listed is refused when executed" $d/script
-yes "the same script still runs when a listed shell is told to read it" /bin/sh $d/script
+# Open for writing before it became immutable: the open descriptor could
+# still change it, so it is refused until the descriptor is closed.
+cp /bin/echo $imm/held
+exec 3>>$imm/held
+chflags schg $imm/held
+no "a listed immutable file that is open for writing is refused" $imm/held hello
+log_has "held by .*: open for writing" && ok "the log says it is open for writing" ||
+    bad "the log does not say 'open for writing'"
+exec 3>&-
+yes "once it is closed it runs" $imm/held hello
 
-# A listed file, changed after it verified once: the cache must notice.
-cp /bin/echo $d/later
-yes "a second exact copy runs" $d/later hello
-echo >>$d/later
-no "after its content changed it is refused" $d/later hello
+printf '#!/bin/sh\necho unlisted script ran\n' >$imm/script &&
+    chmod 755 $imm/script && chflags schg $imm/script
+no "a script that is not listed is refused when executed" $imm/script
+yes "the same script still runs when a listed shell is told to read it" /bin/sh $imm/script
 
 # What the run-time linker does with a shared library: map it as code.
-no "a file that is not listed cannot be mapped as code" $K try-mmap-exec $d/changed
-yes "a listed file can" $K try-mmap-exec /bin/echo
+no "a file that is not listed cannot be mapped as code" $K try-mmap-exec $imm/changed
+no "a listed file that can change cannot be mapped as code" $K try-mmap-exec $d/same
+yes "a listed immutable file can" $K try-mmap-exec /bin/echo
 # A file is verified when it is mapped as code. Mapped as data it was not
 # verified, so it cannot become code later, listed or not.
 no "a file mapped as data cannot be made code afterwards" \
-    $K try-mprotect-exec $d/changed
+    $K try-mprotect-exec $imm/changed
 no "not even a listed one" $K try-mprotect-exec /bin/echo
 
 # The mode only rises, and the list is closed.
@@ -65,13 +90,14 @@ mode=enforce*) ok "the mode is still enforce" ;;
 *) bad "the mode changed" ;;
 esac
 
-# Inside a cell nothing is checked: the cell is its boundary.
-chmod 755 $d/changed
+# Inside a cell nothing is checked, not even the exec that enters it: the
+# cell is its boundary. This copy is neither listed nor immutable.
+cp /bin/echo $d/changed && echo >>$d/changed && chmod 755 $d/changed
 yes "inside a cell an unlisted program runs" $K cell-exec 9 $U $U $d/changed hello
 $K cell-kill 9 >/dev/null 2>&1
 
 refused=$($K vexec-status | sed 's/.*refused=//')
-[ "$refused" -ge 5 ] && ok "the kernel counted $refused refusals" ||
+[ "$refused" -ge 7 ] && ok "the kernel counted $refused refusals" ||
     bad "the kernel counted $refused refusals"
 rm -rf $d
 [ $failed = 0 ] && echo "vexec: all checks passed" || echo "vexec: SOME CHECKS FAILED"

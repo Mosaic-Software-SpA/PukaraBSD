@@ -52,6 +52,18 @@
 #define KERN_PUKARA_VEXEC_COUNT		7
 #define KERN_PUKARA_VEXEC_DENIED	8
 
+/*
+ * OpenBSD's headers name no largest uid or gid. Both are 32-bit unsigned
+ * there, and -1 means "leave unchanged" to setresuid(2) and setresgid(2),
+ * so the largest one accepted is one less than that.
+ */
+#ifndef UID_MAX
+#define UID_MAX		UINT_MAX
+#endif
+#ifndef GID_MAX
+#define GID_MAX		UINT_MAX
+#endif
+
 #define HASHLEN		32
 #define BATCH		1024		/* hashes per sysctl call */
 #define MAXHASHES	65536
@@ -96,7 +108,7 @@ usage(void)
 	    "       pukara-kctl cell-self | cell-of pid | cell-count cell\n"
 	    "       pukara-kctl cell-kill cell | cell-maxproc [n]\n"
 	    "       pukara-kctl vexec-add manifest | vexec-mode report|enforce\n"
-	    "       pukara-kctl vexec-status\n"
+	    "       pukara-kctl vexec-status | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
 	    "           try-mmap-exec file\n");
 	exit(2);
@@ -139,9 +151,42 @@ run(char **argv, const char *dir)
 }
 
 /*
- * Enter a cell: name the cell (it takes effect at exec), give up root,
- * exec. If anything fails nothing runs: there is no fallback outside a
- * cell (decision R, "fail closed").
+ * Give the process a session of its own, so that the cell shares no
+ * session, process group or controlling terminal with the launcher. A
+ * process group leader cannot start a session; then fork once: the child
+ * goes on in a new session, the parent waits and exits as the child did
+ * (128 + the signal if it was killed).
+ */
+static void
+new_session(void)
+{
+	pid_t pid;
+	int status;
+
+	if (setsid() != -1)
+		return;
+	if (errno != EPERM)
+		err(1, "setsid");
+	switch (pid = fork()) {
+	case -1:
+		err(1, "fork");
+	case 0:
+		if (setsid() == -1)
+			err(1, "setsid");
+		return;
+	}
+	while (waitpid(pid, &status, 0) == -1)
+		if (errno != EINTR)
+			err(1, "waitpid");
+	if (WIFSIGNALED(status))
+		exit(128 + WTERMSIG(status));
+	exit(WEXITSTATUS(status));
+}
+
+/*
+ * Enter a cell: a session of its own, name the cell (it takes effect at
+ * exec), give up root, exec. If anything fails nothing runs: there is no
+ * fallback outside a cell (decision R, "fail closed").
  */
 static __dead void
 cell_exec(int argc, char **argv)
@@ -177,6 +222,7 @@ cell_exec(int argc, char **argv)
 		err(1, "this kernel has no cells");
 	if (own != 0)
 		errx(1, "already in cell %d", own);
+	new_session();
 	if (set_int(KERN_PUKARA_CELL, cell, NULL) == -1)
 		err(1, "cannot ask for cell %d", cell);
 	drop_to(uid, gid);
@@ -325,8 +371,10 @@ vexec_status(void)
 	    get_int(KERN_PUKARA_VEXEC_COUNT, 0, 0, &count) == -1 ||
 	    get_int(KERN_PUKARA_VEXEC_DENIED, 0, 0, &denied) == -1)
 		err(1, "this kernel has no load-time verification");
-	printf("mode=%s hashes=%d refused=%d\n",
-	    mode >= 0 && mode <= 2 ? names[mode] : "?", count, denied);
+	/* The kernel's count of refusals is unsigned. */
+	printf("mode=%s hashes=%d refused=%u\n",
+	    mode >= 0 && mode <= 2 ? names[mode] : "?", count,
+	    (unsigned int)denied);
 	return (0);
 }
 
@@ -443,6 +491,11 @@ main(int argc, char **argv)
 	}
 	if (strcmp(cmd, "vexec-status") == 0)
 		return (vexec_status());
+	if (strcmp(cmd, "session") == 0) {
+		/* For tests: this process's session ID. */
+		printf("%d\n", (int)getsid(0));
+		return (0);
+	}
 	if (strcmp(cmd, "try-attach") == 0 && argc == 3)
 		return (try_attach(number(argv[2], 1, INT_MAX, "pid")));
 	if (strcmp(cmd, "try-mprotect-exec") == 0 && argc == 3)

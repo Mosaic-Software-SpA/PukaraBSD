@@ -38,6 +38,12 @@ got=$($K cell-exec $A $U $U /bin/sh -c "$K cell-self" 2>&1)
 no "a process in a cell cannot name another cell for itself" \
     $K cell-exec $A $U $U $K cell-exec $B $U $U /usr/bin/true
 no "the tool refuses user ID 0 in a cell" $K cell-exec $A 0 $U /usr/bin/true
+no "the tool refuses group ID 0 in a cell" $K cell-exec $A $U 0 /usr/bin/true
+own=$($K session 2>&1)
+got=$($K cell-exec $A $U $U $K session 2>&1)
+[ -n "$got" ] && [ "$got" != "$own" ] &&
+    ok "a command started in a cell has a session of its own" ||
+    bad "the cell's session is '$got', the launcher's '$own'"
 
 # ---- two cells, the same user ID -------------------------------------------
 $K cell-exec $A $U $U /bin/sleep 600 &
@@ -74,6 +80,33 @@ no "from cell $B, a process of cell $A cannot be traced" \
     $K cell-exec $B $U $U $K try-attach $pa
 yes "outside a cell, the same user may trace it" \
     $K as-user $U $U $K try-attach $pa
+
+# ---- the host, seen from a cell --------------------------------------------
+# A host process of the same user: from a cell it must not exist.
+$K as-user $U $U /bin/sleep 600 &
+ph=$!
+sleep 1
+got=$($K cell-exec $B $U $U /bin/kill -0 $ph 2>&1)
+case $got in
+*"No such process"*) ok "from cell $B, a host process does not exist for kill" ;;
+*) bad "from cell $B, kill of a host process says '$got'" ;;
+esac
+np=99998
+while kill -0 $np 2>/dev/null; do np=$((np - 1)); done
+got=$($K cell-exec $B $U $U /bin/kill -0 $np 2>&1)
+case $got in
+*"No such process"*) ok "the same answer as for a process that does not exist" ;;
+*) bad "kill of a missing process says '$got'" ;;
+esac
+kt=/tmp/pukara-cells-test.kt
+rm -rf $kt && mkdir -m 1777 $kt
+no "from cell $B, ktrace of a host process is refused" \
+    $K cell-exec $B $U $U /usr/bin/ktrace -f $kt/cell -p $ph
+yes "outside a cell, the same user may ktrace it" \
+    $K as-user $U $U /usr/bin/ktrace -f $kt/host -p $ph
+$K as-user $U $U /usr/bin/ktrace -c -p $ph >/dev/null 2>&1
+kill $ph 2>/dev/null
+rm -rf $kt
 
 # ---- no root in a cell -----------------------------------------------------
 suid=/tmp/pukara-cells-test.id

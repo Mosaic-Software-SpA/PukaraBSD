@@ -3,7 +3,9 @@
 # from the verified release source plus errata plus our patches.
 #
 # Handed over beside this script:
-#   job.conf       CONFIG, TREES ("a", "a b"), PROTOTYPE (yes/no), alpha.conf values
+#   job.conf       CONFIG, TREES ("a", "a b"), PROTOTYPE (yes/no),
+#                  OBJECTS (empty, or "x.o y.o": build only those objects,
+#                  with no link), alpha.conf values
 #   sys.tar.gz     the release's kernel source
 #   SHA256.lock    its expected hash
 #   errata.tar.gz  OpenBSD's errata for the release (optional)
@@ -14,6 +16,7 @@
 
 set -eu
 . ./job.conf
+OBJECTS=${OBJECTS:-}
 
 OUT=/job/out
 STORE=/usr/pukara
@@ -140,6 +143,24 @@ build() {
 	chown build:wobj $BSDOBJDIR && chmod 770 $BSDOBJDIR || return 1
 	make obj >/dev/null || { echo "build $tag: make obj failed"; return 1; }
 	make config || { echo "build $tag: make config failed"; return 1; }
+	if [ -n "$OBJECTS" ]; then
+		# Objects only: a quick compile check, with no link and no bsd.
+		log "build $tag: make -j$JOBS $OBJECTS in $dir"
+		if ! SOURCE_DATE_EPOCH=$PUKARA_SOURCE_DATE_EPOCH \
+		    PUKARA_BUILD_NUMBER=$PUKARA_BUILD_NUMBER \
+		    KERNEL_LINK_SEED=$PUKARA_KERNEL_LINK_SEED \
+		    make -j$JOBS $OBJECTS >$OUT/make-$tag.log 2>&1; then
+			echo "build $tag: objects FAILED; errors and warnings:"
+			grep -n -E 'error:|warning:|\*\*\*' $OUT/make-$tag.log |
+			    head -100
+			cd /
+			return 1
+		fi
+		grep -n -E 'warning:' $OUT/make-$tag.log | head -100 || true
+		log "build $tag: objects done"
+		cd /
+		return 0
+	fi
 	log "build $tag: make -j$JOBS in $dir"
 	start=$(date +%s)
 	if ! SOURCE_DATE_EPOCH=$PUKARA_SOURCE_DATE_EPOCH \
@@ -181,7 +202,7 @@ for tree in $TREES; do
 	build $root $tree || status=1
 done
 
-if [ $status = 0 ] && [ "$TREES" != "${TREES% *}" ]; then
+if [ $status = 0 ] && [ -z "$OBJECTS" ] && [ "$TREES" != "${TREES% *}" ]; then
 	first=${TREES%% *}
 	for tree in ${TREES#* }; do
 		if cmp -s $OUT/$first/bsd $OUT/$tree/bsd; then
