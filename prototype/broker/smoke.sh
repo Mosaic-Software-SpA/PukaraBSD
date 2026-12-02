@@ -88,13 +88,15 @@ start_server() {
 ssh-keygen -q -t ed25519 -N '' -C throwaway-smoke-key -f "$tmp/key" </dev/null || exit 2
 printf 'approver namespaces="pukara-approval-v1" %s\n' "$(cut -d ' ' -f 1,2 "$tmp/key.pub")" >"$tmp/signers"
 
-# The two shipped workers, copied so that the table names real paths, and
-# the directory they write to.
-mkdir "$tmp/workers" "$tmp/egress"
-cp "$here/workers/egress-allow.sh" "$here/workers/egress-deny.sh" "$tmp/workers/"
-chmod 755 "$tmp/workers/egress-allow.sh" "$tmp/workers/egress-deny.sh"
+# The two shipped workers, used in place and named by their real path. The
+# kernel of the image runs only a file that is on its signed list and
+# immutable (or on a read-only mount), so a copy made here would be refused;
+# the shipped files, in the source tree or installed, are the ones that run.
+# The directory they write to is separate, and made here.
+workers=$(cd "$here/workers" && pwd -P)
+mkdir "$tmp/egress"
 for op in egress-allow egress-deny; do
-	printf '%s %s %s %s\n' "$op" "$("$bin" sha256 "$tmp/workers/$op.sh")" "$tmp/workers/$op.sh" "$tmp/egress"
+	printf '%s %s %s %s\n' "$op" "$("$bin" sha256 "$workers/$op.sh")" "$workers/$op.sh" "$tmp/egress"
 done >"$tmp/workers.table"
 
 if start_server; then
