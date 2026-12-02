@@ -3,7 +3,9 @@
 #
 # Tests of the cell label of kernel patch 0101, run as root, outside every
 # cell, on a booted image. Prints one line per check and exits 0 only if
-# every check passed.
+# every check passed. Load-time verification may be off or on. It leaves an
+# immutable set-user-ID copy of id under /usr/pukara/test-immutable (see
+# below).
 #
 #   sh cells-test.sh [path of pukara-kctl]
 #
@@ -12,7 +14,12 @@
 
 K=${1:-/usr/pukara/bin/pukara-kctl}
 U=20007		# an unprivileged user ID, the same in both cells on purpose
-A=7 B=8		# two cells
+# Two cells of this run. The test destroys both, and a destroyed cell stays
+# destroyed until reboot (the kernel never reuses a killed cell number), so
+# each run takes numbers of its own: a second run in the same boot must not
+# find its cells dead.
+A=$((1000 + 2 * ($$ % 100000)))
+B=$((A + 1))
 failed=0
 ok()  { echo "ok: $*"; }
 bad() { echo "FAIL: $*"; failed=1; }
@@ -76,10 +83,19 @@ got=$($K cell-exec $B $U $U /bin/ps -axo pid 2>/dev/null | grep -cx " *1")
     bad "from cell $B, ps lists init"
 no "from cell $B, the cell of a process of cell $A cannot be asked" \
     $K cell-exec $B $U $U $K cell-of $pa
+# While kern.global_ptrace is 0, OpenBSD's default, an unprivileged user may
+# trace only its own descendants: the ordinary rules would then refuse both
+# attaches below, and the first would show nothing about cells. Root may set
+# it at any securelevel; it is 1 for these two checks only.
+gp=$(sysctl -n kern.global_ptrace)
+sysctl kern.global_ptrace=1 >/dev/null 2>&1 ||
+    bad "kern.global_ptrace cannot be set to 1: the next two checks mean nothing"
 no "from cell $B, a process of cell $A cannot be traced" \
     $K cell-exec $B $U $U $K try-attach $pa
 yes "outside a cell, the same user may trace it" \
     $K as-user $U $U $K try-attach $pa
+sysctl kern.global_ptrace=$gp >/dev/null 2>&1 ||
+    bad "kern.global_ptrace could not be set back to '$gp'"
 
 # ---- the host, seen from a cell --------------------------------------------
 # A host process of the same user: from a cell it must not exist.
@@ -109,17 +125,45 @@ kill $ph 2>/dev/null
 rm -rf $kt
 
 # ---- no root in a cell -----------------------------------------------------
-suid=/tmp/pukara-cells-test.id
-cp /usr/bin/id $suid && chown root:wheel $suid && chmod 4755 $suid
+# The set-user-ID copy of id also runs outside a cell, where load-time
+# verification in enforce mode (as on the image) runs only a listed file that
+# cannot change: the copy has id's content, and is made immutable too. It is
+# on /usr because the image mounts /tmp, /var, /home, /usr/obj and /usr/src
+# nosuid, where it would not run as its owner; / and /usr itself allow
+# set-ID. At securelevel 1 the flag cannot be cleared, so the copy goes in a
+# directory of its own, new for each run (mode 755, so that user $U can reach
+# it), and stays until it is cleared at securelevel 0 (single-user) and
+# removed. The boot test runs its gates
+# (check-setuid: set-ID files must be in the release's inventory;
+# check-immutable: immutable files must be listed) before this test, on a new
+# layer over the image each run, so a leftover copy never meets them. The run
+# inside a cell needs none of this: the kernel does not check there.
+imm=/usr/pukara/test-immutable/run.$$
+install -d -o root -g wheel -m 755 ${imm%/*} $imm
+suid=$imm/id
+cp /usr/bin/id $suid && chown root:wheel $suid && chmod 4755 $suid &&
+    chflags schg $suid
 got=$($K as-user $U $U $suid -u 2>&1)
 [ "$got" = 0 ] && ok "outside a cell a set-user-ID program runs as its owner" ||
-    bad "outside a cell the set-user-ID copy of id prints '$got' (is /tmp nosuid?)"
+    bad "outside a cell the set-user-ID copy of id prints '$got' (is /usr nosuid?)"
 got=$($K cell-exec $A $U $U $suid -u 2>&1)
 [ "$got" = $U ] && ok "inside a cell the set-user-ID bit is ignored" ||
     bad "inside a cell the set-user-ID copy of id prints '$got'"
-rm -f $suid
-no "inside a cell a privileged sysctl is refused" \
-    $K cell-exec $A $U $U /sbin/sysctl kern.hostname=taken
+# This check looks at the outcome rather than at an exit status: the value
+# must not have changed, and the message must carry the kernel's refusal
+# (a launcher that failed would leave the value alone too).
+hn=$(sysctl -n kern.hostname)
+got=$($K cell-exec $A $U $U /sbin/sysctl kern.hostname=pukara-cells-test 2>&1)
+now=$(sysctl -n kern.hostname)
+if [ "$now" != "$hn" ]; then
+	bad "inside a cell a privileged sysctl set kern.hostname to '$now'"
+	hostname "$hn"
+else
+	case $got in
+	*"Operation not permitted"*) ok "inside a cell a privileged sysctl is refused" ;;
+	*) bad "inside a cell, a privileged sysctl says '$got'" ;;
+	esac
+fi
 no "inside a cell the mode of load-time verification cannot be set" \
     $K cell-exec $A $U $U $K vexec-mode enforce
 no "inside a cell another cell cannot be killed" \

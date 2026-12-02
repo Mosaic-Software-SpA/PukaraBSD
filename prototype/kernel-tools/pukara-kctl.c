@@ -143,8 +143,12 @@ run(char **argv, const char *dir)
 
 	if (dir != NULL && chdir(dir) == -1)
 		err(1, "chdir %s", dir);
-	/* Nothing of the launcher's open files reaches the command. */
-	if (closefrom(3) == -1)
+	/*
+	 * Nothing of the launcher's open files reaches the command.
+	 * closefrom(2) fails with EBADF when no descriptor from 3 up is
+	 * open: then there is nothing to close.
+	 */
+	if (closefrom(3) == -1 && errno != EBADF)
 		err(1, "closefrom");
 	execve(argv[0], argv, env);
 	err(126, "exec %s", argv[0]);
