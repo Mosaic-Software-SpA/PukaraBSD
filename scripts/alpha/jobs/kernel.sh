@@ -132,11 +132,14 @@ build() {
 		mkdir -p $dir
 		echo '.include "../Makefile.inc"' >$dir/Makefile
 	fi
-	cd $dir
-	export BSDSRCDIR=$root BSDOBJDIR=$root/obj
-	mkdir -p $BSDOBJDIR
-	make obj >/dev/null
-	make config
+	cd $dir || return 1
+	# "make obj" creates the object directory as the user build, as on any
+	# OpenBSD system, so the directory above it must belong to that user.
+	export BSDSRCDIR=$root BSDOBJDIR=${root%/src}/obj
+	mkdir -p $BSDOBJDIR || return 1
+	chown build:wobj $BSDOBJDIR && chmod 770 $BSDOBJDIR || return 1
+	make obj >/dev/null || { echo "build $tag: make obj failed"; return 1; }
+	make config || { echo "build $tag: make config failed"; return 1; }
 	log "build $tag: make -j$JOBS in $dir"
 	start=$(date +%s)
 	if ! SOURCE_DATE_EPOCH=$PUKARA_SOURCE_DATE_EPOCH \
@@ -150,14 +153,20 @@ build() {
 	fi
 	log "build $tag: done in $(( $(date +%s) - start )) s"
 	mkdir -p $OUT/$tag
-	cp obj/bsd $OUT/$tag/bsd
-	[ -f obj/bsd.gdb ] && : # the debug kernel stays in the guest
+	# The stripped kernel comes back; the debug kernel stays in the guest.
+	cp obj/bsd $OUT/$tag/bsd || return 1
 	(cd obj && sha256 bsd *.o | sort) >$OUT/$tag/objects.sha256
 	cp obj/lorder $OUT/$tag/lorder
 	cp obj/vers.c $OUT/$tag/vers.c
 	sha256 -q obj/bsd >$OUT/$tag/bsd.sha256
 	cd /
 }
+
+if [ "$JOBS" = 1 ] && [ "$(sysctl -n hw.ncpufound)" != 1 ]; then
+	echo "this guest runs the uniprocessor kernel on several processors:"
+	echo "install the builder again (builder.py install --force)"
+	exit 1
+fi
 
 status=0
 for tree in $TREES; do

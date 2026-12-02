@@ -89,6 +89,8 @@ def tar_from_disk(path, dest):
     with tarfile.open(path, "r:", ignore_zeros=False) as tar:
         for info in tar:
             name = info.name
+            while name.startswith("./"):
+                name = name[2:]
             parts = name.split("/")
             if (
                 not info.isfile()

@@ -28,6 +28,7 @@ done
     die "the release source is not verified: run fetch-release.sh source"
 
 name=kernel-$config
+[ "$prototype" = yes ] && name=$name-prototype
 job=$WORK/$name
 rm -rf "$job" "$job-out"
 mkdir -p "$job"
@@ -45,4 +46,7 @@ tar -C "$ROOT" --sort=name --owner=0 --group=0 --numeric-owner \
 	echo "PROTOTYPE=$prototype"
 } >"$job/job.conf"
 
-python3 "$ALPHA_DIR/builder.py" job "$job" --name "$name" --out "$job-out" --out-mb 512
+# A layer of its own that is kept, so that the next build of the same kind
+# compiles only what changed.
+python3 "$ALPHA_DIR/builder.py" job "$job" --name "$name" --disk "$name" \
+    --out "$job-out" --out-mb 512 ${PUKARA_SMP:+--smp "$PUKARA_SMP"}

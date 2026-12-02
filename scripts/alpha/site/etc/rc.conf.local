@@ -1,0 +1,10 @@
+# PukaraBSD alpha defaults (site set). See /etc/pukara/release.
+
+# No relinking of libraries and programs at boot. Decision U wants relinked
+# files signed with a key in the machine's TPM, which needs a driver that
+# does not exist yet; an unsigned relinked libc would not be on the list for
+# load-time verification, and nothing would run.
+library_aslr=NO
+
+# No sound server on a system without sound.
+sndiod_flags=NO

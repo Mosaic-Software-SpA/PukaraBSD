@@ -8,6 +8,13 @@
 #                                 in DIR is handed over, and whatever the job
 #                                 puts in /job/out comes back into D
 #
+# A job never writes to the installed builder image. It runs on a copy-on-write
+# layer over it: a throwaway one by default, so that each job starts from the
+# same clean builder, or a named one (--disk NAME) that is kept between jobs,
+# for work that is worth keeping (a compiled kernel tree). Jobs on different
+# layers can run at the same time. `--extra-disk PATH` attaches one more disk
+# (sd3, sd4, ...) that the job may read and write in place.
+#
 # The install image must already be verified (fetch-release.sh). The sets on
 # it carry no signature of their own, so the installer is told to go on
 # without one: the image as a whole was checked against the signed list.
@@ -43,7 +50,10 @@ RELEASE = REL["OPENBSD_RELEASE"]
 SHORT = REL["OPENBSD_RELEASE_SHORT"]
 ARCH = REL["OPENBSD_ARCH"]
 
-BUILDER_DISK = os.path.join(guest.IMAGES, "builder.qcow2")
+# PUKARA_BUILDER=NAME selects another installed builder (builder_NAME.qcow2),
+# so that one can be kept clean while another holds a compiled tree.
+BUILDER_NAME = "builder" + ("_" + os.environ["PUKARA_BUILDER"] if os.environ.get("PUKARA_BUILDER") else "")
+BUILDER_DISK = os.path.join(guest.IMAGES, BUILDER_NAME + ".qcow2")
 INSTALL_IMAGE = os.path.join(guest.BUILD, "upstream", f"install{SHORT}.img")
 
 # One root filesystem: the builder is a workshop, not a model system.
@@ -119,13 +129,19 @@ def install(args):
         fail(f"{INSTALL_IMAGE} is missing: run fetch-release.sh install first")
     if os.path.exists(BUILDER_DISK) and not args.force:
         fail(f"{BUILDER_DISK} exists; --force replaces it")
-    work = os.path.join(guest.WORK, "builder-install")
+    if os.path.exists(BUILDER_DISK):
+        # Layers made over the old image are worthless over a new one.
+        for entry in os.listdir(guest.IMAGES):
+            if entry.startswith(BUILDER_NAME + "-") and entry.endswith(".qcow2"):
+                os.remove(os.path.join(guest.IMAGES, entry))
+        os.remove(BUILDER_DISK)
+    work = os.path.join(guest.WORK, BUILDER_NAME + "-install")
     password = secrets.token_urlsafe(18)
     write(os.path.join(work, "install.conf"), response_file(password), 0o600)
     write(os.path.join(work, "disklabel.template"), DISKLABEL_TEMPLATE)
     write(os.path.join(work, "rc.local"), RC_LOCAL)
     # Console password of this throwaway guest; it has no network device.
-    write(os.path.join(guest.BUILD, "builder-root-password"), password + "\n", 0o600)
+    write(os.path.join(guest.BUILD, BUILDER_NAME + "-root-password"), password + "\n", 0o600)
     handover = os.path.join(work, "handover.img")
     guest.tar_to_disk(handover, {
         name: os.path.join(work, name)
@@ -133,10 +149,13 @@ def install(args):
     }, size_mb=8)
     guest.make_disk(BUILDER_DISK, args.size)
 
-    vm = Guest("builder-install",
+    # Two processors, so that the installer picks the multiprocessor kernel
+    # for the installed system (with one, the builder would compile on one).
+
+    vm = Guest(BUILDER_NAME + "-install",
                [(BUILDER_DISK, "qcow2", False), (INSTALL_IMAGE, "raw", True),
                 (handover, "raw", True)],
-               memory="2G", smp=1, boot_disk=1)
+               memory="2G", smp=2, boot_disk=1)
     started = time.time()
     vm.start()
     try:
@@ -163,6 +182,18 @@ def install(args):
     print(f"builder installed in {int(time.time() - started)} s: {BUILDER_DISK}")
 
 
+def layer(name):
+    """A copy-on-write layer over the builder image. The image under it must
+    never change again, so it is made read-only here."""
+    import subprocess
+    path = os.path.join(guest.IMAGES, f"{BUILDER_NAME}-{name}.qcow2")
+    if not os.path.exists(path):
+        os.chmod(BUILDER_DISK, 0o444)
+        subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
+                        "-b", BUILDER_DISK, path], check=True)
+    return path
+
+
 def job(args):
     if not os.path.exists(BUILDER_DISK):
         fail(f"{BUILDER_DISK} is missing: run `builder.py install` first")
@@ -181,22 +212,30 @@ def job(args):
     guest.tar_to_disk(in_disk, files)
     guest.blank_disk(out_disk, args.out_mb)
 
-    vm = Guest("builder-" + name,
-               [(BUILDER_DISK, "qcow2", False), (in_disk, "raw", True),
-                (out_disk, "raw", False)],
-               memory=args.memory, smp=args.smp)
+    system_disk = layer(args.disk or f"tmp-{name}-{os.getpid()}")
+    disks = [(system_disk, "qcow2", False), (in_disk, "raw", True), (out_disk, "raw", False)]
+    for extra in args.extra_disk or []:
+        path, _, mode = extra.partition(":")
+        if not os.path.exists(path):
+            fail(f"extra disk {path} is missing")
+        disks.append((os.path.abspath(path), "qcow2" if path.endswith(".qcow2") else "raw", mode == "ro"))
+    vm = Guest(BUILDER_NAME + "-" + name, disks, memory=args.memory, smp=args.smp)
     started = time.time()
     vm.start()
     try:
         # The installed system already has its console on the serial port.
-        vm.expect(r"PKR-JOB-START", timeout=1800)
+        vm.expect(r"PKR-JOB-START", timeout=args.boot_timeout)
         vm.expect(rb"PKR-JOB-END status=(\d+)", timeout=args.timeout)
         status = int(vm.child.match.group(1))
         vm.wait_exit(600)
     except GuestError as error:
         vm.stop()
+        if not args.disk:
+            os.remove(system_disk)
         fail(str(error))
     vm.stop()
+    if not args.disk:
+        os.remove(system_disk)
     taken = guest.tar_from_disk(out_disk, out_dir)
     os.remove(in_disk)
     os.remove(out_disk)
@@ -221,6 +260,10 @@ def main():
     p.add_argument("--memory", default="8G")
     p.add_argument("--smp", type=int, default=None)
     p.add_argument("--timeout", type=int, default=24 * 3600)
+    p.add_argument("--boot-timeout", type=int, default=1800,
+                   help="seconds to wait for the guest to boot and start the job")
+    p.add_argument("--disk", help="name of a layer that is kept between jobs")
+    p.add_argument("--extra-disk", action="append", help="PATH or PATH:ro, attached after the job disks")
     p.set_defaults(func=job)
     args = parser.parse_args()
     args.func(args)

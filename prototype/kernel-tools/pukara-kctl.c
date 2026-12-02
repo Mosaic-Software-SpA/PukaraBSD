@@ -97,7 +97,8 @@ usage(void)
 	    "       pukara-kctl cell-kill cell | cell-maxproc [n]\n"
 	    "       pukara-kctl vexec-add manifest | vexec-mode report|enforce\n"
 	    "       pukara-kctl vexec-status\n"
-	    "       pukara-kctl try-attach pid | try-mprotect-exec file\n");
+	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
+	    "           try-mmap-exec file\n");
 	exit(2);
 }
 
@@ -368,6 +369,24 @@ try_mprotect_exec(const char *path)
 	return (0);
 }
 
+/* For tests: map a file as code, which is what the run-time linker does. */
+static int
+try_mmap_exec(const char *path)
+{
+	void *p;
+	int fd;
+
+	if ((fd = open(path, O_RDONLY)) == -1)
+		err(1, "%s", path);
+	p = mmap(NULL, 4096, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, 0);
+	if (p == MAP_FAILED) {
+		printf("mmap refused: %s\n", strerror(errno));
+		return (1);
+	}
+	printf("mmap allowed\n");
+	return (0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -428,5 +447,7 @@ main(int argc, char **argv)
 		return (try_attach(number(argv[2], 1, INT_MAX, "pid")));
 	if (strcmp(cmd, "try-mprotect-exec") == 0 && argc == 3)
 		return (try_mprotect_exec(argv[2]));
+	if (strcmp(cmd, "try-mmap-exec") == 0 && argc == 3)
+		return (try_mmap_exec(argv[2]));
 	usage();
 }

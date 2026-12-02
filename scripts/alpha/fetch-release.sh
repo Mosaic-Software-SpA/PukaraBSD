@@ -16,7 +16,8 @@ usage() {
 	cat >&2 <<USAGE
 usage: ${0##*/} [--offline] [SET...]
   SET is one of: install (install$RELN.img), source (sys.tar.gz, src.tar.gz),
-  errata (patches/$REL.tar.gz). Default: install source errata.
+  errata (patches/$REL.tar.gz), sets (base$RELN.tgz, man$RELN.tgz: the
+  unchanged userland of the alpha image). Default: install source errata.
   --offline  download nothing; verify what is already in $DL
 USAGE
 	exit 2
@@ -27,7 +28,7 @@ sets=()
 for arg in "$@"; do
 	case $arg in
 	--offline) offline=true ;;
-	install|source|errata) sets+=("$arg") ;;
+	install|source|errata|sets) sets+=("$arg") ;;
 	*) usage ;;
 	esac
 done
@@ -123,6 +124,13 @@ for set in "${sets[@]}"; do
 		fetch "$MIRROR/$REL/$ARCH/install$RELN.img" "$DL/install$RELN.img"
 		accept "$REL/$ARCH/install$RELN.img" "install$RELN.img" \
 		    "$DL/install$RELN.img" "$arch_sig"
+		;;
+	sets)
+		get_sig "$MIRROR/$REL/$ARCH/SHA256.sig" "$arch_sig" "$REL/$ARCH/SHA256.sig"
+		for f in base$RELN.tgz man$RELN.tgz; do
+			fetch "$MIRROR/$REL/$ARCH/$f" "$DL/$f"
+			accept "$REL/$ARCH/$f" "$f" "$DL/$f" "$arch_sig"
+		done
 		;;
 	source)
 		get_sig "$MIRROR/$REL/SHA256.sig" "$rel_sig" "$REL/SHA256.sig"

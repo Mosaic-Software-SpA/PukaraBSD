@@ -1,0 +1,29 @@
+#!/bin/sh
+# PukaraBSD alpha: runs once, inside the new system, as the last step of the
+# installer (install.sub, finish_up). Everything else the site set changes it
+# changes by carrying a file; this script does only what a file cannot.
+#
+# Copyright (c) 2026 Mosaic Software SpA
+# SPDX-License-Identifier: ISC
+
+# The installer made the multiprocessor kernel /bsd and kept the other one
+# as /bsd.sp. In this release that other one is the rebuilt kernel without
+# the prototype patches: the kernel to fall back to ("boot bsd.base").
+if [ -f /bsd.sp ]; then
+	mv /bsd.sp /bsd.base
+fi
+chmod 600 /bsd /bsd.base /bsd.rd 2>/dev/null
+sha256 -h /var/db/kernel.SHA256 /bsd
+
+# The first boot must not reach for the network: the installer queued
+# fw_update and "syspatch -c" there. OpenBSD's binary patches are also not
+# ours to install: they are signed by a key this system does not trust for
+# that. (The same file would have mailed the installer's answers to root.)
+rm -f /etc/rc.firsttime
+
+# The relink kits for libraries and for the programs that are relinked at
+# boot stay unused (library_aslr=NO in rc.conf.local); remove them so that
+# nothing can be relinked by mistake into a file the release never signed.
+rm -rf /usr/share/relink/usr
+
+exit 0

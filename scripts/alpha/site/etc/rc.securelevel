@@ -1,0 +1,23 @@
+# PukaraBSD alpha prototype: hand the list for load-time verification to the
+# kernel. /etc/rc reads this file just before it raises the securelevel.
+#
+# This is later than it should be: everything that ran before this point ran
+# unverified, and root could have loaded another list first. In the design
+# the boot loader hands the kernel a list that the firmware has measured.
+(
+	kctl=/usr/pukara/bin/pukara-kctl
+	list=/etc/pukara/vexec.manifest
+	key=/etc/signify/pukara-test-release.pub
+	mode=$(cat /etc/pukara/vexec.mode 2>/dev/null)
+	if [ ! -x $kctl ] || ! $kctl vexec-status >/dev/null 2>&1; then
+		echo "pukara: this kernel has no load-time verification (bsd.base?)"
+	elif [ "$mode" != report ] && [ "$mode" != enforce ]; then
+		echo "pukara: load-time verification is off (/etc/pukara/vexec.mode)"
+	elif ! signify -V -q -p $key -x $list.sig -m $list; then
+		# Fail closed would mean stopping the boot here. The prototype
+		# only says so, loudly, and the boot test fails on it.
+		echo "pukara: THE VERIFICATION LIST DOES NOT VERIFY; NOTHING IS ENFORCED"
+	else
+		$kctl vexec-add $list && $kctl vexec-mode $mode
+	fi
+) 2>&1 | sed 's/^/pukara: /;s/^pukara: pukara: /pukara: /'
