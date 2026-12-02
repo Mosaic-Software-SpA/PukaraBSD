@@ -85,7 +85,7 @@ The four questions this plan asked were answered the same day; each answer is th
 |---|---|---|---|---|
 | A0 | Workbench | done | The 8.0 install image and source tarballs verified against `openbsd-80-base.pub` and were locked; the refusal paths are untested | 24cc6c1, 46a1fcf |
 | A1 | Builder guest (X) | done | Unmodified 8.0 installed unattended under emulation in 284 s, with no network device; every later build ran in it | 6a14f53, 46a1fcf |
-| A2 | Rebuild (step 1) | done | Two trees under two host names gave the same kernel, SHA-256 `c3e8cd86…`, with all 2485 objects identical | 6a14f53, bdcea77 |
+| A2 | Rebuild (step 1) | done | Two trees under two host names gave the same kernel, SHA-256 `c3e8cd86…`, with all 2485 objects identical; the prototype kernel, built the same way, also repeats (`5b1a5000…`) | 6a14f53, bdcea77 |
 | A3 | Signing (step 2) | done in part | With one byte of the site set changed, the installer stopped ("Checksum test for site80.tgz failed. PukaraBSD installs no unverified set.") and unpacked nothing; the signed bytes do not yet name the algorithm and key (AI) | 46a1fcf, dbbc47c, 4a0f31d, cfb3bc4, bfec02e, fa9bb41 |
 | A4 | Tests (step 3) | done in part | The set-ID, listening, sysctl and immutable-file gates pass in the boot test; the mitigation check (S1) runs at release assembly and only reports | 46a1fcf, dbbc47c, 80f16c6, d3a0cf5 |
 | A5 | Cells and services (step 4) | done | `cells-test.sh` (37 checks) and the broker, egress-proxy and snapshot-store smoke tests pass on the image | e22b288, 8e219d7, 501860c, d48b5b1, d028b6f, 22de8b1, cccd7d5, 4d45159, 3d47d5f, e14e27b |
@@ -94,6 +94,6 @@ The four questions this plan asked were answered the same day; each answer is th
 | A8 | Installer (step 7) | done | The image installs unattended (encrypted root, `sshd` off, nothing listening, every set verified) and the boot test passes on it | 80f16c6, cfb3bc4, bfec02e, fa9bb41 |
 | A9 | Write-up | done | The plan sets no check; the write-up is [alpha-pass-report.md](../research/alpha-pass-report.md) | |
 
-The done means is met: `scripts/alpha/boot-test.sh` exited 0 with all 17 steps passed in run 20261202T145350Z, and again, after the image was raised to securelevel 2 (d8328bf), in run 20261202T151808Z.
+The done means is met: `scripts/alpha/boot-test.sh` exited 0 with all 17 steps passed in run 20261202T145350Z, and again, after the image was raised to securelevel 2 (d8328bf), in run 20261202T151808Z. The final image (mounts `noexec` as plans 07 and 26 say, a58953c; the prototype kernel a clean build that two trees repeat, `5b1a5000…`) passed in run 20261202T182412Z.
 
 Write-up: [../research/alpha-pass-report.md](../research/alpha-pass-report.md).
