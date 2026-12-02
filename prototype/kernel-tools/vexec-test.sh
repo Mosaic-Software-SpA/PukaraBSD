@@ -3,7 +3,7 @@
 #
 # Tests of load-time verification (kernel patch 0101), run as root outside
 # every cell on a booted image whose rc.securelevel has loaded the signed
-# list and set the mode to "enforce", at securelevel 1, with the base
+# list and set the mode to "enforce", at securelevel 2 (the first run of it, on the builder guest, was at 1), with the base
 # system immutable (install.site). It leaves immutable files under
 # /tmp/pukara-vexec-immutable (see below).
 #
@@ -31,7 +31,7 @@ esac
 d=/tmp/pukara-vexec-test
 rm -rf $d && mkdir -m 755 $d
 # Immutable copies go in a directory of their own, new for each run. At
-# securelevel 1 the flag cannot be cleared, so these files stay until they
+# securelevel 1 or 2 the flag cannot be cleared, so these files stay until they
 # are cleared at securelevel 0 (single-user) and removed.
 imm=/tmp/pukara-vexec-immutable/run.$$
 mkdir -p -m 755 $imm

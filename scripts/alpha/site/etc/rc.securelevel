@@ -1,7 +1,8 @@
 # PukaraBSD alpha prototype: hand the list for load-time verification to the
 # kernel. /etc/rc runs this file with sh(1), as a child process (it is not
 # sourced), after the early daemons and before the network daemons, just
-# before it raises the securelevel to 1. Its exit status is not looked at.
+# before it would raise the securelevel to 1. Its exit status is not looked
+# at. At its end this file raises the securelevel to 2 itself.
 #
 # This is later than it should be: everything that ran before this point ran
 # unverified, and root could have loaded another list first. In the design
@@ -28,3 +29,13 @@
 		$kctl vexec-add $list && $kctl vexec-mode $mode
 	fi
 ) 2>&1 | sed 's/^/pukara: /;s/^pukara: pukara: /pukara: /'
+
+# Plan 02 ("securelevel >=2 default after boot") and decision AB keep
+# securelevel 2. The list is loaded and the mode raised above, before this.
+# Over level 1, level 2 makes the raw disk devices read-only even when they
+# are not mounted (so no file system can be made or repaired after boot),
+# stops the clock being set back, and freezes the pf rules until reboot.
+# /etc/rc selects level 1 only if this file left the level at 0, so setting
+# 2 here is the documented way. A failure is printed and does not stop the boot.
+sysctl kern.securelevel=2 >/dev/null 2>&1 ||
+	echo "pukara: could not raise kern.securelevel to 2"

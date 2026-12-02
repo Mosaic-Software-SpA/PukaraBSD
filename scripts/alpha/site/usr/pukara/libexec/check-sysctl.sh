@@ -9,7 +9,8 @@
 # sys/kern/kern_sysctl.c, sys/uvm/uvm_mmap.c, sys/dev/dt/dt_dev.c,
 # sys/ddb/db_usrreq.c, sys/kern/kern_sched.c, sys/arch/amd64/amd64/machdep.c).
 # The gate is about what could change, not about what the alpha changes.
-# kern.securelevel is 1 only after /etc/rc has finished its early steps: the
+# kern.securelevel is 2 only after /etc/rc has run rc.securelevel (stock
+# OpenBSD would have 1 here): the
 # gate is meant for a booted system, not for single-user mode.
 #
 # Copyright (c) 2026 Mosaic Software SpA
@@ -30,7 +31,7 @@ want() {
 		status=1
 	fi
 }
-want kern.securelevel 1 "the kernel's own files and memory are closed to root"
+want kern.securelevel 2 "kernel files and memory closed to root; raw disks read-only, clock not set back, pf rules fixed (plan 02, decision AB)"
 want kern.allowkmem 0 "no /dev/mem and /dev/kmem"
 want kern.nosuidcoredump 1 "no core files of set-ID programs"
 want kern.wxabort 0 "a write-and-execute mapping fails with an error; 1 would kill the process"

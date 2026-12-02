@@ -161,7 +161,7 @@ kernel_refuses "the kernel refuses supplementary group 0 in a cell" $U $U,0
 # cannot change: the copy has id's content, and is made immutable too. It is
 # on /usr because the image mounts /tmp, /var, /home, /usr/obj and /usr/src
 # nosuid, where it would not run as its owner; / and /usr itself allow
-# set-ID. At securelevel 1 the flag cannot be cleared, so the copy goes in a
+# set-ID. Above securelevel 0 the flag cannot be cleared (the image runs at 2), so the copy goes in a
 # directory of its own, new for each run (mode 755, so that user $U can reach
 # it), and stays until it is cleared at securelevel 0 (single-user) and
 # removed. The boot test runs its gates
