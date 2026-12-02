@@ -62,6 +62,7 @@ The maintainer's instruction is to accept every default. For the pass that means
 | U, BA, BW | Signed relinking with the machine's TPM key | No relinking at all |
 | AJ, Q | FIDO2 keys with a PIN and a touch | Software Ed25519 keys in tests |
 | Z, AZ | Review of changes to the trusted base, a day's wait, an uninvolved agent | Not applied to prototype code, which is never merged as it is (answer 4); applied in full to anything that is |
+| Plans 07, 26 | Default mounts `nosuid,nodev,noexec` where applicable (`/tmp`, `/home`, `/var`); `/home` stays `noexec,nosuid,nodev` | The installer's automatic layout: `/tmp`, `/home`, `/var`, `/usr/obj` and `/usr/src` are `nodev,nosuid` but not `noexec`, because the tests and the boot test run files from `/tmp` and the workspace file system of decision AB does not exist yet |
 
 ## Answers of the maintainer (2026-12-02)
 The four questions this plan asked were answered the same day; each answer is the option that was listed first. They settle how the alpha is run, not anything in the decision list.
@@ -79,3 +80,21 @@ The four questions this plan asked were answered the same day; each answer is th
 - **Mirror access.** If the approval does not come, the pass stops at A0 and the remaining stages are written and tested as far as they can be without a guest.
 - **A kernel prototype that does not boot.** The unmodified rebuilt kernel is kept as `bsd.base` in the image, and the boot test falls back to it and reports the prototype as failed.
 - **Secure Boot with the OpenBSD bootloader** has not been tried by this project. If the firmware refuses it for a reason other than the signature, A7 is recorded as failed with the firmware's message.
+
+## Status (2026-12-02)
+| | Stage | Status | Check, and what it showed | Commits |
+|---|---|---|---|---|
+| A0 | Workbench | done | The 8.0 install image and source tarballs verified against `openbsd-80-base.pub` and were locked; the refusal paths are untested | 24cc6c1, 46a1fcf |
+| A1 | Builder guest (X) | done | Unmodified 8.0 installed unattended under emulation in 284 s, with no network device; every later build ran in it | 6a14f53, 46a1fcf |
+| A2 | Rebuild (step 1) | done | Two trees under two host names gave the same kernel, SHA-256 `c3e8cd86…`, with all 2485 objects identical | 6a14f53, bdcea77 |
+| A3 | Signing (step 2) | done in part | With one byte of the site set changed, the installer stopped ("Checksum test for site80.tgz failed. PukaraBSD installs no unverified set.") and unpacked nothing; the signed bytes do not yet name the algorithm and key (AI) | 46a1fcf, dbbc47c, 4a0f31d, cfb3bc4, bfec02e, fa9bb41 |
+| A4 | Tests (step 3) | done in part | The set-ID, listening, sysctl and immutable-file gates pass in the boot test; the mitigation check (S1) runs at release assembly and only reports | 46a1fcf, dbbc47c, 80f16c6, d3a0cf5 |
+| A5 | Cells and services (step 4) | done | `cells-test.sh` (37 checks) and the broker, egress-proxy and snapshot-store smoke tests pass on the image | e22b288, 8e219d7, 501860c, d48b5b1, d028b6f, 22de8b1, cccd7d5, 4d45159, 3d47d5f, e14e27b |
+| A6 | Load-time verification (step 5) | done in part | Under enforce a changed copy of `/bin/echo` did not run and `vexec-test.sh` (23 checks) passed; the list is loaded late, by `rc.securelevel`, not in early boot | e22b288, 8e219d7, 80f16c6, 501860c |
+| A7 | Verified boot (step 6) | done | With only our test keys enrolled, the firmware refused the unsigned loader ("Access Denied") and started the signed one | 46a1fcf, dbbc47c, d3a0cf5 |
+| A8 | Installer (step 7) | done | The image installs unattended (encrypted root, `sshd` off, nothing listening, every set verified) and the boot test passes on it | 80f16c6, cfb3bc4, bfec02e, fa9bb41 |
+| A9 | Write-up | done | The plan sets no check; the write-up is [alpha-pass-report.md](../research/alpha-pass-report.md) | |
+
+The done means is met: `scripts/alpha/boot-test.sh` exited 0 with all 17 steps passed in run 20261202T145350Z, and again, after the image was raised to securelevel 2 (d8328bf), in run 20261202T151808Z.
+
+Write-up: [../research/alpha-pass-report.md](../research/alpha-pass-report.md).
