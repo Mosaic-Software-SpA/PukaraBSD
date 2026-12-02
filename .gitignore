@@ -28,3 +28,6 @@
 
 # Rust build output of the prototypes
 target/
+
+# Python byte code
+__pycache__/
