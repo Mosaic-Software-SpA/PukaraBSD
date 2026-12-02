@@ -4,8 +4,12 @@
 # Tests of load-time verification (kernel patch 0101), run as root outside
 # every cell on a booted image whose rc.securelevel has loaded the signed
 # list and set the mode to "enforce", at securelevel 2 (the first run of it, on the builder guest, was at 1), with the base
-# system immutable (install.site). It leaves immutable files under
-# /tmp/pukara-vexec-immutable (see below).
+# system immutable (install.site). Every file it runs or maps is on /usr, not
+# on /tmp: the image mounts /tmp, /home and /var noexec (plans 07 and 26), and
+# there the exec fails with EACCES before load-time verification is asked, so
+# a refusal by the kernel (EPERM, counted) could not be tested. /usr allows
+# execution. It leaves immutable files under /usr/pukara/test-immutable (see
+# below).
 #
 #   sh vexec-test.sh [path of pukara-kctl]
 #
@@ -28,13 +32,16 @@ mode=enforce*) ok "the mode is enforce" ;;
 *) bad "the mode is not enforce"; echo "vexec: SOME CHECKS FAILED"; exit 1 ;;
 esac
 
-d=/tmp/pukara-vexec-test
+# Both directories are on /usr (see the header); /usr/pukara/test-work and
+# /usr/pukara/test-immutable may not exist yet.
+d=/usr/pukara/test-work/vexec.$$
+install -d -o root -g wheel -m 755 ${d%/*}
 rm -rf $d && mkdir -m 755 $d
 # Immutable copies go in a directory of their own, new for each run. At
 # securelevel 1 or 2 the flag cannot be cleared, so these files stay until they
 # are cleared at securelevel 0 (single-user) and removed.
-imm=/tmp/pukara-vexec-immutable/run.$$
-mkdir -p -m 755 $imm
+imm=/usr/pukara/test-immutable/vexec.$$
+install -d -o root -g wheel -m 755 ${imm%/*} $imm
 log_has() { dmesg | tail -40 | grep -q "$1"; }
 
 # Only code that cannot change runs: a listed hash is not enough.

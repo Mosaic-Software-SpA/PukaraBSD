@@ -62,7 +62,6 @@ The maintainer's instruction is to accept every default. For the pass that means
 | U, BA, BW | Signed relinking with the machine's TPM key | No relinking at all |
 | AJ, Q | FIDO2 keys with a PIN and a touch | Software Ed25519 keys in tests |
 | Z, AZ | Review of changes to the trusted base, a day's wait, an uninvolved agent | Not applied to prototype code, which is never merged as it is (answer 4); applied in full to anything that is |
-| Plans 07, 26 | Default mounts `nosuid,nodev,noexec` where applicable (`/tmp`, `/home`, `/var`); `/home` stays `noexec,nosuid,nodev` | The installer's automatic layout: `/tmp`, `/home`, `/var`, `/usr/obj` and `/usr/src` are `nodev,nosuid` but not `noexec`, because the tests and the boot test run files from `/tmp` and the workspace file system of decision AB does not exist yet |
 
 ## Answers of the maintainer (2026-12-02)
 The four questions this plan asked were answered the same day; each answer is the option that was listed first. They settle how the alpha is run, not anything in the decision list.

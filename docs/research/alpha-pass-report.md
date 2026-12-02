@@ -152,7 +152,7 @@ A concern is in 5.1 only if the plans do not cover it; where they do, it is in 5
 - **Install kernel** (finding 37): the release's `bsd.rd` is OpenBSD's own `RAMDISK_CD` binary with our ramdisk, and that ramdisk is 92% full, which bears on the size cost of option 1.
 - **Interpreters** (decision BR): the gap is confirmed at run time. **Journal anchor** (decision BG, finding 14): a cut at a record boundary verifies.
 - **Firmware** (finding 12): the first-boot fetch is gone with `rc.firsttime`; the guest needs no firmware, and real machines will.
-- **Mounts** (plan 07: "default mounts nosuid,nodev,noexec where applicable (/tmp,/home,/var)"; plan 26: "/home stays noexec,nosuid,nodev"): the image keeps the installer's layout, nodev and nosuid without noexec (section 7).
+- **Mounts** (plan 07: "default mounts nosuid,nodev,noexec where applicable (/tmp,/home,/var)"; plan 26: "/home stays noexec,nosuid,nodev"): met at the end of the pass. `install.site` adds `noexec` to the fstab lines of `/tmp`, `/home` and `/var`, which the installer had mounted `nodev,nosuid`. The tests moved to `/usr`, which allows execution. The boot test (run 20261202T175242Z) shows all three mounted `nodev,noexec,nosuid`, and the kernel's own refusal of a changed program (EPERM, counted) still passes (section 7).
 - **Errata** (finding 33): the 9 userland errata are not on the image, because only the kernel is rebuilt.
 
 ### 5.3 The alpha's own prototypes
@@ -177,7 +177,7 @@ What the full system needs to be usable as it is. *Sources* marks what the plans
 7. **A lasting record of refusals** (concern 5): one hash-chained stream with a reader. *Sources:* plan 21, findings 14 and 26. *Judgement:* a status command that prints the release, the kernel's hash, the verification mode, the refusal count and the cells, which the boot test already collects.
 8. **Recovery and maintenance.** The `bsd.base` fallback works, and only securelevel 0 clears immutable flags. Finding 4 recommends a separate measured recovery boot that always asks for the passphrase and can only re-enrol keys and reinstall. *Sources.*
 9. **Verify before touching the disk:** check `SHA256.sig` and every set on the medium before partitioning. *Sources:* plan 14.
-10. **Mounts as plan 07 says:** `noexec` on `/tmp`, `/home` and `/var`, once the tests run from elsewhere and decision AB's workspace file system exists. *Sources.*
+10. **Mounts as plan 07 says:** `noexec` on `/tmp`, `/home` and `/var`. Done at the end of the pass: the tests run from `/usr`, and the boot test (run 20261202T175242Z) checks the mounts. Decision AB's workspace file system is still to build. *Sources.*
 11. **Name and identity.** Much still says OpenBSD: the installer's welcome, the install kernel, the firmware boot entry, the loader banner, the banner before login (the plan wanted the login banner to say PukaraBSD) and `uname`. Decision AT still needs a trademark search before a release. *Sources.*
 12. **The boot test as the gate for every change.** It builds nothing, needs no network, and exits 0 only when the whole chain holds. Where CI runs is an open choice in the decision list. *Judgement.*
 
@@ -229,9 +229,8 @@ Departures from recorded decisions: the plan's table, then those the pass added.
 | AO (added) | "The cell system calls" | A sysctl node (`pinsyscalls`) |
 | BS, plan 21 (added) | Package entries valid only inside a cell; only workspace files exempt | Nothing checked inside a cell |
 | BS, A6 (added) | Lists taken in only at early boot | Loaded late by `rc.securelevel` |
-| Plans 07, 26 (added) | `noexec` on `/tmp`, `/home`, `/var` | `nodev,nosuid` only: the tests run files from `/tmp`, and decision AB's workspace file system does not exist yet |
 
-Securelevel 1, against plan 02 and decision AB, was a departure found and fixed during the pass (d8328bf), so it is not in the table.
+Two departures were found and fixed during the pass, so they are not in the table: securelevel 1, against plan 02 and decision AB (fixed in d8328bf), and mounts without `noexec`, against plans 07 and 26 (fixed at the end of the pass; boot test run 20261202T175242Z).
 
 ## 8. Decisions to put now
 Recommended option first.
@@ -297,7 +296,7 @@ The pass ended at about 15:22 UTC with the plan's "done means" met. The first fu
 5. **Securelevel 2** (d8328bf). The image had run at 1, OpenBSD's default, until the specification update (1d77716) found it. `rc.securelevel` now raises the level to 2 after it has loaded the list and raised the mode, and `check-sysctl.sh` wants 2; a failure to raise it is printed and does not stop the boot. `make-image.py all` took 6 m 31 s, with the tamper check passed. Boot test run 20261202T151808Z exited 0 with all 17 steps passed in 3 m 50 s, and the sysctl gate printed "ok: kern.securelevel=2" after the prototype kernel booted. Its 17 rows match the table above, except that `check-sysctl` shows `kern.securelevel=2`, the rebuilt release's list is `203c5925…`, and `bsd.base` reached `login:` after 31 s.
 
 **Still open at the end.**
-- **Mounts.** `/tmp`, `/home` and `/var` lack `noexec` (section 7). Moving the tests off `/tmp` and building decision AB's workspace file system are early follow-ups.
+- **Mounts.** Met at the end of the pass: `/tmp`, `/home` and `/var` are `noexec` and the tests run from `/usr` (boot test run 20261202T175242Z). Decision AB's workspace file system is still to build.
 - **The prototype kernel** is an incremental build; only the base kernel has been built repeatably.
 - **Evidence.** The release, the image and the boot-test logs are in the git-ignored `build/` directory; the run id names the log. Nothing was pushed.
 - **Choices.** Every choice in section 7 stays open, and the decisions in section 8 are to be put.

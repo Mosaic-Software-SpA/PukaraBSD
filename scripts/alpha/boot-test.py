@@ -872,6 +872,16 @@ def step_defaults(run, shell):
         checks.bad(f"/ is on {root.group(1)}, not on a CRYPTO volume ({', '.join(sorted(crypto))})")
     else:
         checks.ok(f"/ is on {root.group(1)}, a CRYPTO volume of softraid0 ({crypto[root.group(1)]})")
+    # Plans 07 and 26: /tmp, /home and /var do not allow execution.
+    for mp in ("/tmp", "/home", "/var"):
+        line = re.search(rf"^\S+ on {mp} type \S+ \(([^)]*)\)", mounts, re.M)
+        if not line:
+            checks.bad(f"mount does not show {mp} as a file system of its own")
+            continue
+        options = {o.strip() for o in line.group(1).split(",")}
+        missing = [o for o in ("noexec", "nosuid", "nodev") if o not in options]
+        checks.check(not missing, f"{mp} is mounted {', '.join(sorted(options))}" if not missing else
+                     f"{mp} is not {', '.join(missing)} (mount: {line.group(1)})")
     return checks.outcome()
 
 
@@ -914,14 +924,19 @@ def step_vexec(run, shell):
         checks.bad(f"mode=enforce, but {state.group(2)} hashes for {lines} lines ({distinct} different) "
                    f"in {manifest}")
 
-    status, output = shell.out("cp /bin/echo /tmp/x.$$ && echo >>/tmp/x.$$ && chmod 755 /tmp/x.$$")
+    # The copy is on /usr: /tmp is noexec on the image (plans 07 and 26), and
+    # there the exec would fail with "Permission denied" before the kernel
+    # checks the file, so its refusal and its count would not be tested.
+    probe = "/usr/pukara/test-work/x.$$"
+    status, output = shell.out(f"install -d -o root -g wheel -m 755 /usr/pukara/test-work && "
+                               f"cp /bin/echo {probe} && echo >>{probe} && chmod 755 {probe}")
     if status != 0:
         checks.bad(f"could not make a changed copy of /bin/echo: {last_line(output)}")
     else:
-        status, output = shell.out("/tmp/x.$$ hi")
+        status, output = shell.out(f"{probe} hi")
         ran = status == 0 or re.search(r"^hi$", output, re.M)
         _, after = shell.out(f"{KCTL} vexec-status")
-        shell.out("rm -f /tmp/x.$$")
+        shell.out(f"rm -f {probe}")
         later = re.search(r"refused=(\d+)", after)
         counted = (f"; the kernel's refusals went from {refused} to {later.group(1)}"
                    if later and refused is not None else "")
