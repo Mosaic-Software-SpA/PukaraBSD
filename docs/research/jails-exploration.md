@@ -21,8 +21,11 @@ feature (DragonFly inherited them), so using them means porting.
 
 A kernel object (`struct prison`) attached to a process's credentials. It is
 inherited across fork and exec and cannot be left. That is the property
-PukaraBSD is missing: OpenBSD clears `unveil` on exec
-([plan 26](../plans/26-ai-agent-safeguards.md)). Keyed on that object, the
+PukaraBSD wants for a cell. OpenBSD has no such object: `pledge` and `unveil`
+restrict a process, and an `unveil` list is kept across exec only when
+execpromises are set (corrected on 2026-12-01: this note first said that
+OpenBSD clears `unveil` on exec; see
+[plan 26](../plans/26-ai-agent-safeguards.md)). Keyed on that object, the
 kernel enforces:
 
 - a filesystem root the process cannot leave;

@@ -1,5 +1,5 @@
 # Component plans
-The [pre-build audit](pre-build-audit.md) records the findings behind decisions X onward.
+The [pre-build audit](pre-build-audit.md) records the findings behind decisions X onward. The [second audit](second-audit.md) of 2026-12-01 records 41 further findings in the plans, each with options; none of them is decided yet.
 Each plan: scope, upstream, historical lessons, decisions (most secure option), compat, tests, open questions.
 
 01 threat-model · 02 kernel-core · 03 syscall-interface · 04 process-credentials-sandboxing · 05 libc-allocator · 06 compiler-toolchain · 07 filesystems · 08 storage-crypto · 09 networking-stack · 10 packet-filter · 11 wireless-bluetooth · 12 crypto-libs · 13 ssh-remote-access · 14 boot-chain · 15 packages-updates · 16 hardware-driver-framework · 17 arch-ports · 18 virtualization · 19 userland-base · 20 authentication · 21 logging-audit-integrity · 22 fuzzing-testing · 23 build-release · 24 vulnerability-response · 25 documentation · **26 ai-agent-safeguards** · licensing
@@ -9,11 +9,11 @@ This is the only decision list (decision AU). Rule: when two or more options are
 
 | | Decision | Consequence |
 |---|---|---|
-| A | **Fork OpenBSD.** NetBSD is a source of selected pieces (rump, veriexec, kernel sanitizers), each ported deliberately; it is not a second base. | One upstream to track. Anything a plan takes from NetBSD is porting work with no upstream maintainer for the result. |
+| A | **Fork OpenBSD.** NetBSD is a reference for selected pieces, each taken deliberately; it is not a second base. As later decisions settled them: the kernel address sanitizer is ported (J), rump is not (I), and load-time verification is our own code with veriexec as the reference (K). | One upstream to track. Anything a plan takes from NetBSD is porting work with no upstream maintainer for the result. |
 | B | **Follow OpenBSD releases, plus security errata as they appear.** | Two merge points a year. Some upstream fixes never become errata, so plan 24 keeps a memory-safety watch on the development branch. |
 | C | **Minimal audited base; the rest as packages.** Base keeps the kernel, libc, crypto libraries, ssh, pf and core tools. | The fuzz and review gates (plan 22) apply to base. The exact base/package list is still to be drawn up (plan 19). |
 | D | **Tier-1 hardware uses OpenBSD's own drivers, on a short supported list.** No NetBSD driver ports for tier 1. | Less hardware. Ported drivers can only be tier 2 (plan 16). |
-| E | **New mechanisms start in userland.** The counted broker is built on existing pledge/unveil; kernel enforcement is added only where a bypass is demonstrated. | No userland-wide sweep up front (plan 26). |
+| E | **New mechanisms start in userland.** The counted broker is built on existing pledge/unveil; kernel enforcement is added only where a bypass is demonstrated. | No userland-wide sweep up front (plan 26). Amended: S, T and K are kernel work by decision (see below the table). |
 | F | **Inherit upstream errata; run our own process for code we changed or added.** Our own automated bug-finding is added once base is stable. | Response load follows our divergence (plan 24). |
 | G | **Graphics and desktop are phase 2**, out of tier 1 (plan 16). | Tier 1 is text console and serial. |
 | H | **Foreign filesystems go through fuse(4)** with a sandboxed server each; in-kernel msdos only for our own EFI system partition. | Servers must be written or packaged; FAT and ISO 9660 first (plan 07). |
@@ -28,7 +28,7 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | P | **Workspace snapshots use a content-addressed chunk store** kept by a snapshot daemon outside every cell. | Deduplicated and incremental without a new filesystem (plan 07). |
 | Q | **Approval path:** signed standing policy plus a separate approval session by default; a reserved console screen and a separate display device are optional, chosen at setup and changeable later. | Plan 26. |
 | R | **Default cell policy** is the most secure setting that still lets a coding agent work; it fails closed. | Plan 26. |
-| S | **Cells use a minimal kernel label built from OpenBSD's own parts, with no root inside.** FreeBSD jails are not ported. | First planned kernel change; the exception to E (plan 26). |
+| S | **Cells use a minimal kernel label built from OpenBSD's own parts, with no root inside.** FreeBSD jails are not ported. | First planned change to what the kernel enforces; the exception to E. The reason first recorded, that `unveil` does not survive exec, was wrong ([second audit](second-audit.md), finding 17); the label is needed for what `unveil` does not cover (plan 26). |
 | T | **Resource caps are enforced in the kernel on the cell tree.** | Human caps all agents; agents cap sub-agents within their share (plan 04). |
 | U | **Signed relinking:** verify inputs, sign outputs with a TPM key locked after early boot; a release-signed pool where there is no TPM. | Needs a real TPM driver and bootloader verification (plan 14). |
 | V | **A VM wraps the cell on amd64 bare metal;** elsewhere the cell is the boundary and the level is reported. Policy may require the VM level and then fails closed. | Plan 26. |
@@ -44,20 +44,20 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | AF | **Tier-1 storage: passphrase disk encryption as shipped, TPM sealing later, no suspend or hibernate.** | Plans 02, 08. |
 | AG | **Two sshd instances, both off until setup:** administration and a broker-only approval endpoint. | Plan 13. |
 | AH | **A small curated package set that we build and sign.** | Plan 15. |
-| AI | **One signing chain of a stated minimum strength:** a dedicated offline token's RSA key signs the firmware link; every later link carries one Ed25519 signature; nothing weaker than about 128 bits is accepted; every signed object names its algorithm, so that one can be replaced by a signed update. | Revised on 2026-12-01 (BV). Release keys are short-lived and signed by an offline root (AA) (plan 14). |
+| AI | **One signing chain of a stated minimum strength:** a dedicated offline token's RSA key signs the firmware link; every later link made with a release key carries one Ed25519 signature, and the link made on the machine is signed by its TPM key (U, BA); nothing weaker than about 128 bits is accepted; every signed object names its algorithm, so that one can be replaced by a signed update. | Revised on 2026-12-01 (BV). Release keys are short-lived and signed by an offline root (AA) (plan 14). |
 | AJ | **Approval and administration keys are FIDO2 with a PIN and a touch on every use;** two tokens per person. | U2F-only and OpenPGP-agent keys rejected (plan 23). |
 | AK | **The firmware-link key lives on a dedicated offline signing token:** its own key per token, generated on an air-gapped machine without persistent storage; stored sealed and split across two sites. | Not provisioned yet (plans 14, 23). |
 | AL | **No record of a signing token's PIN exists;** it is known only to its holder. | Cost: a lost PIN kills that token (plan 23). |
 | AM | **Commit-signing keys need a touch for every signature.** | Tightens Z (plan 23). |
 | AN | **Foundations first:** reproducible rebuild, signing tools, sanitizer kernel and fuzzing, then cells, proxy and broker, then load-time verification, verified boot and the installer. | "Order of work" below. |
-| AO | **Every interface is specified before code; the cell rules and the approval protocol also get machine-checked models.** | "Specifications" below. |
+| AO | **The interfaces named under "Specifications" are specified before code; the cell rules and the approval protocol also get machine-checked models.** | Six are named below. The [second audit](second-audit.md) proposes more: the egress proxy, the machine-signed record and the TPM policy. |
 | AP | **Keep OpenBSD's installer and change only what the decisions require.** | Plan 19. |
 | AQ | **An agent's work leaves a cell only as a reviewed export through the broker.** | Plan 26. |
 | AR | **Bugs found in OpenBSD's code are reported to OpenBSD privately first,** reproduced and explained by a person; fixes offered upstream are written by a person. | Plan 24. |
 | AS | **Tier 1 is headless and uses remote models only; the model provider is a named party in the threat model.** | `THREAT_MODEL.md`. |
 | AT | **The project is named PukaraBSD** (renamed on 2026-11-30: the working name began with "nouveau", which is the NVIDIA graphics driver, and NetBSD ships it under that name). | A trademark search is still due before the first release. |
 | AU | **One decision list:** this table. D1 to D10 moved here from `DECISIONS.md` and keep their identifiers. | `DECISIONS.md` is a pointer. |
-| AV | **Agents reach the repository host through a GitHub App** installed on this repository only, with one-hour tokens minted by a person; main accepts changes only by approved pull request. | Enforces Z (plan 23). |
+| AV | **Agents reach the repository host through a GitHub App** installed on this repository only, with one-hour tokens minted by a person; main accepts an agent's changes only by approved pull request; the maintainer's signed merge goes in by the administrator's right (BB). | Enforces Z (plan 23). |
 | AW | **One maintainer for now, so no second reviewer.** The review by a person who did not direct the change (Z) is suspended until a second person joins; the maintainer reads and merges every change. | One person both directs and checks changes to the trusted base. What stands in meanwhile: AZ. |
 | AX | **Withdrawn on 2026-12-01.** It was an exception to the first form of AI, which BV replaced. | A kernel relinked on the machine is signed by the machine's TPM key (U, BA). |
 | AY | **No money is spent for now.** Whatever needs a purchase or a fee is a target, not a present requirement. | Touches AJ, AK, the dedicated build machine (X), a token of its own for the App's key (AV) and legal advice (licensing). None is due before the first signed release. |
@@ -84,7 +84,7 @@ This is the only decision list (decision AU). Rule: when two or more options are
 | BT | **Models are written in TLA+ first; Tamarin is added for the approval protocol** when its messages are written down and before the protocol is called stable. | Until then the protocol is checked against a hand-written attacker only. A second tool to learn later. |
 | BU | **Switching off the approval of departures (BN) is itself an approved operation; switching it on again needs none.** | Root on the host cannot remove the check alone. An operator who has lost the approval key can switch it off only through recovery (AA) (plan 01). |
 | BV | **Decision AI is revised: one signature for each link, a minimum strength, and algorithms that can be replaced.** The second signature scheme that AI first asked for is dropped. | AX is withdrawn. The choices about that scheme and its key are closed, and so is the one about SSH host keys, which stay Ed25519 as OpenBSD ships them. What the replacement says was written by the agent at the maintainer's direction (plan 14). |
-| BW | **The machine's TPM key vouches for everything in the machine-signed record:** the relinked kernel, the relinked libraries and the entries for machine-local files. | More than the kernel rests on a key that lives in the machine (plan 14). |
+| BW | **The machine's TPM key vouches for everything in the machine-signed record:** the relinked kernel, the relinked libraries and the entries for machine-local files. | More than the kernel rests on a key that lives in the machine (plan 14). OpenBSD also relinks twelve executables; whether they stay relinked and are covered is open ([second audit](second-audit.md), finding 9). |
 | BX | **Login shells on the host carry the flag that makes a shell refuse unlisted files.** | Nothing can drop the flag. An operator's own scripts run in a cell or are listed through an approved operation (plan 21). |
 
 ### Founding decisions (D1 to D10)
@@ -143,4 +143,15 @@ Twenty of the choices listed here on 2026-11-30, and one found in review on 2026
 | How a changed machine-local file gets its entry (BR, U) | [plan 21](21-logging-audit-integrity.md) |
 | What tells the bootloader which machine key to trust (U, BA) | [plan 14](14-boot-chain.md) |
 | How a running VM's disk image is snapshotted (P) | [plan 07](07-filesystems.md) |
-| What a bundle may carry; who chooses the regeneration command (AQ, BL) | [plan 26](26-ai-agent-safeguards.md) |
+| What a bundle may carry; who chooses the regeneration command (AQ, BL) | [plan 26](26-ai-agent-safeguards.md); for the second, see also finding 29 of the second audit |
+| The relink stage and the state the machine key is bound to (U, BA, BW): findings 1, 2, 8, 9, 11 | [second audit](second-audit.md) |
+| Rollback protection, recovery and the update path: findings 3, 4, 5 | [second audit](second-audit.md) |
+| Who signs a release and where the release root lives; the Secure Boot keys; firmware: findings 6, 7, 12 | [second audit](second-audit.md) |
+| Which files in `/etc` are verified; the scope of the kernel's check; the audit log's anchor: findings 10, 13, 14 | [second audit](second-audit.md) |
+| The egress proxy; how a VM cell reaches the broker: findings 15, 16 | [second audit](second-audit.md) |
+| File confinement and the per-cell file view (S): findings 17, 25 | [second audit](second-audit.md) |
+| What an approval binds; the broker's own state; operator operations; the standing policy; what is shown; approval paths 2 and 3 (Q, BF, BN, BU): findings 18 to 23 | [second audit](second-audit.md) |
+| Import and export; resources; the snapshot store; attaching to a cell: findings 24, 26, 27, 28 | [second audit](second-audit.md) |
+| One maintainer and the release keys; verifying the signed merge; embargoed bugs; time to ship a fix; the order of work (AL, AW, BB, AR, AZ, AN): findings 30 to 34 | [second audit](second-audit.md) |
+| riscv64 and the tier-1 gate; BP against J and V; the install kernel's flags; the IOMMU rule (BP, J, V, AC): findings 35 to 38 | [second audit](second-audit.md) |
+| Hardening items with no decision behind them; exceptions to founding rules, among them whether tier 1 requires a TPM; licences of `libreadline`, `libiberty`, `texinfo` and LibreSSL's advertising clause; target times for fixes; where CI runs: findings 33, 39, 40, 41 | [second audit](second-audit.md) |
