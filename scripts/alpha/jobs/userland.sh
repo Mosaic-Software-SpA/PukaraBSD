@@ -12,14 +12,17 @@
 #   *.tgz           the packages
 #   prototype.tar   prototype/ of this repository, without build output
 #
-# A failed build fails the job. A failed test does not: it is a finding, and
-# it is written to tests.txt for the report.
+# A failed build fails the job, but only at the end, so that one run shows
+# every build that fails. A failed test does not fail the job: it is a
+# finding, and it is written to tests.txt for the report.
 #
 # Copyright (c) 2026 Mosaic Software SpA
 # SPDX-License-Identifier: ISC
 
 set -eu
 . ./job.conf
+# /etc/rc leaves /usr/local out of PATH; the Rust package installs there.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 
 OUT=/job/out
 WORK=/usr/pukara/userland
@@ -51,18 +54,33 @@ as_build() {
 	    SOURCE_DATE_EPOCH=$PUKARA_SOURCE_DATE_EPOCH && $2"
 }
 
-log "pukara-kctl"
-as_build kernel-tools "cc -O2 -pipe -Wall -Wextra -Werror -o pukara-kctl pukara-kctl.c"
-cp $WORK/prototype/kernel-tools/pukara-kctl $OUT/bin/
-
 : >$OUT/tests.txt
+failed_builds=
+
+log "pukara-kctl"
+if as_build kernel-tools "cc -O2 -pipe -Wall -Wextra -Werror -o pukara-kctl pukara-kctl.c" \
+    >$OUT/build-pukara-kctl.log 2>&1; then
+	cp $WORK/prototype/kernel-tools/pukara-kctl $OUT/bin/
+	echo "pukara-kctl build pass" | tee -a $OUT/tests.txt
+	# The builder runs a stock kernel: this says "this kernel has no cells".
+	as_build kernel-tools "./pukara-kctl cell-self" >$OUT/smoke-pukara-kctl.log 2>&1 || true
+	cat $OUT/smoke-pukara-kctl.log
+else
+	echo "pukara-kctl build FAILED" | tee -a $OUT/tests.txt
+	cat $OUT/build-pukara-kctl.log
+	failed_builds="$failed_builds pukara-kctl"
+fi
 crates=$(cd $WORK/prototype && for d in */; do
 	[ -f "$d/Cargo.toml" ] && echo "${d%/}"; done)
 for crate in $crates; do
 	start=$(date +%s)
 	log "$crate: cargo build --release"
-	as_build $crate "cargo build --release --offline" >$OUT/build-$crate.log 2>&1 || {
-		echo "$crate: build FAILED"; tail -40 $OUT/build-$crate.log; exit 1; }
+	if ! as_build $crate "cargo build --release --offline" >$OUT/build-$crate.log 2>&1; then
+		echo "$crate build FAILED" | tee -a $OUT/tests.txt
+		tail -40 $OUT/build-$crate.log
+		failed_builds="$failed_builds $crate"
+		continue
+	fi
 	for bin in $(find $WORK/prototype/$crate/target/release -maxdepth 1 -type f -perm -100 ! -name '*.d'); do
 		cp $bin $OUT/bin/
 	done
@@ -87,5 +105,16 @@ for crate in $crates; do
 	fi
 	log "$crate: $(( $(date +%s) - start )) s"
 done
-(cd $OUT/bin && sha256 * ) >$OUT/bin.sha256
+(cd $OUT/bin && sha256 * ) >$OUT/bin.sha256 || true
 cat $OUT/bin.sha256
+
+# A pledge violation kills the process with SIGABRT. The kernel says which
+# promise was missing on the process's terminal (uprintf in kern_pledge.c),
+# which here is the serial console, not in dmesg or syslog:
+# build-userland.sh takes those lines from the console log. An unveil
+# violation is only an error (ENOENT or EACCES) returned to the program.
+
+if [ -n "$failed_builds" ]; then
+	echo "builds that failed:$failed_builds"
+	exit 1
+fi

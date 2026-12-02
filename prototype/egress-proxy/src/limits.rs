@@ -60,8 +60,9 @@ impl Default for Limits {
 }
 
 /// What `serve` asks of `unveil(2)` and `pledge(2)` once the listener is
-/// bound and the log is open. UNTESTED ON OPENBSD: written from the manual
-/// pages and from reading `kern_pledge.c`, never run there.
+/// bound and the log is open. Written from the manual pages and from reading
+/// `kern_pledge.c`; on OpenBSD 8.0 `smoke.sh` runs `serve` with them and no
+/// violation.
 pub struct Confinement {
     /// Permissions for the allow-list directory, which is read again for
     /// every connection. Nothing else is unveiled: the log is already open,

@@ -104,7 +104,7 @@ Each tunnel uses two descriptors and two threads. With the default cap the proce
 
 After the listener is bound and the log is open, `serve` calls `unveil` on the allow-list directory with `"r"`, locks the unveil list, and calls `pledge("stdio inet dns rpath")`. The strings are in one constant, `limits::CONFINEMENT`. If confinement exists and fails, the proxy does not start.
 
-**This is untested on OpenBSD.** It was written from the manual pages and never run there. On every other system the calls do nothing, and the program says so: `confinement: NOT confined (pledge and unveil exist only on OpenBSD)`.
+It was written from the manual pages. On 2026-12-02 it ran on OpenBSD 8.0 (amd64, the emulated builder guest, `scripts/alpha/build-userland.sh`): `smoke.sh` runs `serve` confined, a name resolved by the proxy included, with no pledge or unveil violation. `cargo test` runs the proxy inside the test process, unconfined. On every other system the calls do nothing, and the program says so: `confinement: NOT confined (pledge and unveil exist only on OpenBSD)`.
 
 `check`, `probe` and `echo-server` are not confined.
 

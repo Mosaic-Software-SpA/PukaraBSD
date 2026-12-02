@@ -65,9 +65,10 @@ impl Default for Options {
 }
 
 /// What each command asks of `unveil(2)` and `pledge(2)` once its paths are
-/// known. UNTESTED ON OPENBSD: written from the manual pages, never run
-/// there. "The store" is the directory of the one cell, `STORE/CELL`, not
-/// the whole store: no command needs another cell's chunks.
+/// known. Written from the manual pages; on OpenBSD 8.0 `tests/cli.rs` and
+/// `smoke.sh` run every command with them and no violation. "The store" is
+/// the directory of the one cell, `STORE/CELL`, not the whole store: no
+/// command needs another cell's chunks.
 pub struct Confinement {
     /// `take`: the workspace is read; the cell's store is read, written and
     /// created in; the index is locked with flock(2).

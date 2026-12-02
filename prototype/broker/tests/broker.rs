@@ -77,7 +77,12 @@ impl Fixture {
         }
         script(&bin.join("fail.sh"), "echo 'it went wrong' >&2\nexit 3");
         script(&bin.join("slow.sh"), "exec sleep 30");
-        script(&bin.join("loud.sh"), "i=0\nwhile [ $i -lt 9000 ]; do echo 0123456789; i=$((i+1)); done");
+        // About 100 KiB, more than the cap, in 80 lines: 9000 short lines
+        // took longer than the 1 s time limit in the emulated OpenBSD guest.
+        script(
+            &bin.join("loud.sh"),
+            "l=0123456789\nfor i in 1 2 3 4 5 6 7; do l=$l$l; done\ni=0\nwhile [ $i -lt 80 ]; do echo $l; i=$((i+1)); done",
+        );
         script(&bin.join("args.sh"), "for a in \"$@\"; do echo \"[$a]\"; done\nenv\npwd");
         let fixture =
             Fixture { state: root.join("state"), workers: root.join("workers.table"), signers, key, egress, root, signed: AtomicU32::new(0) };

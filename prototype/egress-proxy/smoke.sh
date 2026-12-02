@@ -30,7 +30,8 @@ strict_pid=
 failed=0
 
 # Processes are tracked by the PID the shell gave us, never found by name.
-stop() {
+# Not called "stop": OpenBSD's ksh has an alias of that name (kill -STOP).
+stop_pid() {
     if [ -n "$1" ]; then
         kill "$1" 2>/dev/null
         wait "$1" 2>/dev/null
@@ -38,9 +39,9 @@ stop() {
 }
 
 cleanup() {
-    stop "$echo_pid"
-    stop "$proxy_pid"
-    stop "$strict_pid"
+    stop_pid "$echo_pid"
+    stop_pid "$proxy_pid"
+    stop_pid "$strict_pid"
     rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -191,9 +192,9 @@ else
     fi
 fi
 
-stop "$proxy_pid"
+stop_pid "$proxy_pid"
 proxy_pid=
-stop "$strict_pid"
+stop_pid "$strict_pid"
 strict_pid=
 
 if out=$("$bin" check "$tmp/egress.log" 2>&1); then

@@ -10,11 +10,11 @@ use crate::manifest::{self, Entry, MAGIC};
 use crate::restore::{check_parent, restore, verify};
 use crate::store::{Object, Store};
 use crate::take::{record_snapshot, take, TakeReport};
-use crate::{cli, Kind};
+use crate::Kind;
 use pukara_common::journal::{self, Journal};
 use pukara_common::{hex, sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -581,6 +581,13 @@ fn a_fifo_fails_the_snapshot_and_is_named() {
 #[test]
 fn setuid_setgid_and_sticky_bits_are_not_restored() {
     let bed = bed("setuid");
+    // On OpenBSD a new file takes the group of its directory, which below
+    // /tmp is wheel, and only a member of a file's group may set its setgid
+    // bit (ufs_chmod). Give the workspace our own group first, so that the
+    // bits below can be set at all. Nothing changes on Linux.
+    let gid = Command::new("id").arg("-g").output().expect("id -g");
+    let gid: u32 = String::from_utf8(gid.stdout).unwrap().trim().parse().expect("id -g prints a number");
+    std::os::unix::fs::chown(&bed.ws, None, Some(gid)).unwrap();
     put(&bed.ws.join("tool"), b"#!/bin/sh\n", 0o4755);
     put(&bed.ws.join("group-tool"), b"#!/bin/sh\n", 0o2755);
     fs::create_dir(bed.ws.join("shared")).unwrap();
@@ -947,35 +954,6 @@ fn manifest_text_round_trips() {
     assert_eq!((manifest::chunk_count(CHUNK_SIZE as u64), manifest::chunk_count(CHUNK_SIZE as u64 + 1)), (1, 2));
 }
 
-#[test]
-fn the_command_line_runs_end_to_end() {
-    let bed = bed("cli");
-    put(&bed.ws.join("-file"), b"content", 0o644);
-    let run = |args: &[&OsStr]| cli::run(&args.iter().map(|a| a.to_os_string()).collect::<Vec<_>>());
-    let store = bed.store.as_os_str();
-    let s = OsStr::new;
-    assert_eq!(run(&[s("--store"), store, s("take"), s("a"), bed.ws.as_os_str(), s("--label")]), 0);
-    assert_eq!(run(&[s("--store"), store, s("list"), s("a")]), 0);
-    assert_eq!(run(&[s("--store"), store, s("check"), s("a")]), 0);
-    let id = hex(&Store::locate(&bed.store, "a").unwrap().snapshots().unwrap()[0].id);
-    assert_eq!(run(&[s("--store"), store, s("verify"), s("a"), s(&id)]), 0);
-    let target = bed.dir.join("-target");
-    assert_eq!(run(&[s("--store"), store, s("restore"), s("a"), s(&id), target.as_os_str()]), 0);
-    assert_eq!(fs::read(target.join("-file")).unwrap(), b"content");
-    // Failures are 1, wrong usage is 2.
-    assert_eq!(run(&[s("--store"), store, s("restore"), s("a"), s(&id), target.as_os_str()]), 1);
-    assert_eq!(run(&[s("--store"), store, s("verify"), s("a"), s(&"0".repeat(64))]), 1);
-    assert_eq!(run(&[s("--store"), store, s("list"), s("nobody")]), 1);
-    assert_eq!(run(&[s("--store"), store, s("check"), s("nobody")]), 1);
-    assert_eq!(run(&[s("--store"), store, s("verify"), s("a"), s("not-an-id")]), 2);
-    assert_eq!(run(&[s("--store"), store, s("take"), s("a"), bed.ws.as_os_str()]), 2);
-    assert_eq!(run(&[s("--store"), store, s("take"), s("../a"), bed.ws.as_os_str(), s("label")]), 2);
-    assert_eq!(run(&[s("--store"), store, s("prune"), s("a")]), 2);
-    assert_eq!(run(&[s("take"), s("a"), bed.ws.as_os_str(), s("label")]), 2);
-    assert_eq!(run(&[s("--store"), store]), 2);
-    assert_eq!(run(&[]), 2);
-    assert_eq!(run(&[s("--help")]), 0);
-    fs::write(bed.store.join("a/index"), "not a journal\n").unwrap();
-    assert_eq!(run(&[s("--store"), store, s("check"), s("a")]), 1);
-    assert_eq!(run(&[s("--store"), store, s("list"), s("a")]), 1);
-}
+// The command line is tested in tests/cli.rs, through the built binary: run
+// in this process, its pledge and unveil would confine the test harness on
+// OpenBSD.

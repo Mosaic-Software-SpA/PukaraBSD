@@ -26,9 +26,10 @@ pub const MAX_LINE: usize = 8 * 1024;
 /// long for a client to take the reply.
 pub const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The promises of the broker once it is set up. UNTESTED ON OPENBSD: this
-/// string and the unveil list in `confine` were written on Linux, where
-/// neither call exists, and may need adjusting in the guest.
+/// The promises of the broker once it is set up. This string and the unveil
+/// list in `confine` were written on Linux, where neither call exists. On
+/// OpenBSD 8.0 `smoke.sh` runs with them and no violation; whether each one
+/// is needed has not been tried.
 ///
 /// `stdio` for the journal, the socket and threads; `rpath wpath cpath` for
 /// the request and signature files under the state directory and for

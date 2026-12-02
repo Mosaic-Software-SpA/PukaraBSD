@@ -99,11 +99,11 @@ After the arguments are checked and the paths exist:
 
 Only the one cell's part of the store is unveiled. The strings are in one constant, `limits::CONFINEMENT`. If confinement exists and fails, the command stops.
 
-**This is untested on OpenBSD.** It was written from the manual pages and never run there. On every other system the calls do nothing, and the program says so: `confinement: NOT confined (pledge and unveil exist only on OpenBSD)`.
+It was written from the manual pages. On 2026-12-02 it ran on OpenBSD 8.0 (amd64, the emulated builder guest, `scripts/alpha/build-userland.sh`): `tests/cli.rs` and `smoke.sh` run every command confined, with no pledge or unveil violation. That shows the promises and paths are enough for those runs, not that each is needed. On every other system the calls do nothing, and the program says so: `confinement: NOT confined (pledge and unveil exist only on OpenBSD)`.
 
 ## Tests
 
-`cargo test` runs 20 tests inside the crate: the round trip of a varied tree, determinism, sharing inside a cell and none across cells, a damaged store, hand-written hostile manifests, the target rules, a fifo, the setuid bits, the caps, files that change while they are read, the index, symlinks, hard links, arguments, the exact text of a manifest, and the command line. Hostile manifests are planted by a helper that exists in test builds only. `sh smoke.sh target/release/pukara-snap` runs the built binary from a shell. Neither needs root.
+`cargo test` runs 19 tests inside the crate: the round trip of a varied tree, determinism, sharing inside a cell and none across cells, a damaged store, hand-written hostile manifests, the target rules, a fifo, the setuid bits, the caps, files that change while they are read, the index, symlinks, hard links, arguments and the exact text of a manifest. Hostile manifests are planted by a helper that exists in test builds only. One more test, `tests/cli.rs`, runs the command line through the built binary, one process per command: on OpenBSD each command confines itself, and inside the test process it would confine the test harness too. `sh smoke.sh target/release/pukara-snap` runs the built binary from a shell. Neither needs root.
 
 ## What this prototype does not do
 

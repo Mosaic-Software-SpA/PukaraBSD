@@ -1,8 +1,8 @@
 # pukara-broker: counted approvals for typed operations
 
 PROTOTYPE of the alpha pass. Not to be merged as it is: see
-[../README.md](../README.md). It was written on Linux and has not run on
-OpenBSD yet.
+[../README.md](../README.md). It was written on Linux. Its tests and
+`smoke.sh` pass on OpenBSD 8.0 in the builder guest (see "Confinement").
 
 This is the "counted authorization" of [plan 26](../../docs/plans/26-ai-agent-safeguards.md)
 in its smallest form: a requester asks for a number of attempts of one typed
@@ -267,9 +267,13 @@ strings are `PLEDGE_PROMISES` and `PLEDGE_EXECPROMISES` in `src/server.rs`,
 and the unveil list is in `confine` next to them. `serve` prints to standard
 error whether it is confined; on Linux it prints `NOT confined`.
 
-**None of this has run on OpenBSD.** The promise string and the unveil list
-may need adjusting there. From reading the kernel source in `openbsd-src`,
-without running it:
+**Run on OpenBSD 8.0 once, unchanged.** On 2026-12-02 `smoke.sh` ran `serve`
+confined in the builder guest (`scripts/alpha/build-userland.sh`), through
+`ssh-keygen -Y verify` and both shell workers, with no pledge or unveil
+violation. That shows the promises and paths are enough for the smoke test.
+It does not show they are the fewest: nothing was taken away to see what
+breaks. `cargo test` drives the broker as a library, unconfined. From reading
+the kernel source in `openbsd-src`, not yet tried:
 
 - `flock` can probably go: the journal lock is taken before the pledge.
 - The workers table is not read again after the start, so its unveil can go.
@@ -379,7 +383,7 @@ About the broker itself:
   broker for 5 seconds.
 - **No handling of signals.** A killed broker leaves its socket file (the
   next start removes it) and may leave a worker running.
-- **Not run on OpenBSD.** See "Confinement".
+- **Confinement tested by the smoke test only.** See "Confinement".
 
 ## The second audit, findings 18 to 21
 
