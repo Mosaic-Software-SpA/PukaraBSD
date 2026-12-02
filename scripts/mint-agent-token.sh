@@ -70,9 +70,18 @@
 #                                                         PUKARA_PKCS11_MODULE
 #   --cert-name NAME      name (CN) on the certificate that marks the App
 #                         key's token (default pukarabsd-agent)
+#  For the test suite only:
+#   --test-api URL        a mock of the host on the loopback address
+#                         (http://127.0.0.1:PORT); nothing else is accepted
 #
 # Needs: openssl, curl, python3, base64; gpg and gpgconf for way 1 or
 # pkcs11-tool (OpenSC) for way 2; and sbx unless --print.
+#
+# The environment does not steer what curl trusts: the variables that name
+# another certificate store or a file for TLS session keys are cleared, so
+# a machine that needs a certificate store of its own cannot use this
+# script as it is. Core files are switched off for the script and what it
+# starts.
 #
 # Known weakness: `sbx secret set` takes the token as an argument, so for
 # that moment other processes of the same user can read it from the process
@@ -80,6 +89,8 @@
 
 set -euo pipefail
 umask 077
+unset SSLKEYLOGFILE CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR CURL_HOME
+ulimit -c 0 2>/dev/null || true
 
 die() { printf 'mint-agent-token: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*" >&2; }
@@ -92,9 +103,11 @@ key_id=${PUKARA_PKCS11_KEY_ID:-02}
 module=${PUKARA_PKCS11_MODULE:-}
 cert_name=pukarabsd-agent
 print_only=0
-# Test hook only: the test suite points this at a mock on the loopback
-# address. Any other value than the real host is refused below.
-api=${PUKARA_GITHUB_API:-https://api.github.com}
+# The host is fixed. Only the test suite points the script elsewhere, at a
+# mock on the loopback address, and only by an option on the command line:
+# a variable left behind in the environment must never be able to send a
+# request credential anywhere but to the host.
+api=https://api.github.com
 api_version=2026-03-10
 
 while [ $# -gt 0 ]; do
@@ -107,6 +120,7 @@ while [ $# -gt 0 ]; do
 	--module)      module=${2:?}; shift 2 ;;
 	--cert-name)   cert_name=${2:?}; shift 2 ;;
 	--print)       print_only=1; shift ;;
+	--test-api)    api=${2:?}; shift 2 ;;
 	-h|--help)
 		awk '/^set -euo pipefail/ { exit }
 		     /^# mint-agent-token.sh:/ { show = 1 }
@@ -123,7 +137,8 @@ done
 [[ $key_id =~ ^([0-9A-Fa-f]{2})+$ ]] || die "--key-id must be hexadecimal"
 [[ $cert_name =~ ^[A-Za-z0-9._-]+$ ]] || die "--cert-name is malformed"
 if [ "$print_only" -eq 0 ]; then
-	[[ $sandbox =~ ^[A-Za-z0-9._-]+$ ]] || die "--sandbox is missing or malformed (or use --print)"
+	# No leading "-": the name becomes an argument of sbx.
+	[[ $sandbox =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "--sandbox is missing or malformed (or use --print)"
 fi
 # The request credential is sent to this origin, so the whole of it is
 # checked and not its beginning: "http://127.0.0.1:1@example.org" begins
@@ -135,6 +150,8 @@ elif [[ $api =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]]; then
 else
 	die "refusing to send credentials to $api"
 fi
+[ "$api" = https://api.github.com ] ||
+	say "TEST RUN: requests go to $api and not to the repository host."
 
 if [ -n "$key_file" ]; then
 	if [ ! -f "$key_file" ] || [ ! -r "$key_file" ]; then
@@ -155,6 +172,18 @@ for tool in $need; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed"
 done
 
+# The key file must be encrypted to a public key and to nothing else. A
+# file that is merely stored in OpenPGP form, or one that a passphrase also
+# opens, would be read with no token and no PIN. Listing the packets
+# decrypts nothing.
+if [ -n "$key_file" ]; then
+	packets=$(gpg --batch --list-only --list-packets -- "$key_file" 2>/dev/null || true)
+	if ! grep -q '^:pubkey enc packet:' <<<"$packets" ||
+		grep -q '^:symkey enc packet:' <<<"$packets"; then
+		die "$key_file is not encrypted to an OpenPGP key alone. Encrypt it to the key on the token, and to nothing else"
+	fi
+fi
+
 work=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/mint-agent-token.XXXXXXXX")
 # After a PIN has been entered, an OpenPGP token stays unlocked for
 # decryption, and decryption may need no touch: any program of this user
@@ -173,25 +202,45 @@ work=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/mint-agent-token.XXXXXXXX"
 # its own, and gpgconf ends only the one of the home in use. So the agent
 # of that home is asked which daemon is its own, and when its answer is
 # one of the daemons found, only that one has to be gone. Without such an
-# answer every daemon found has to be gone, as before.
+# answer every daemon found has to be gone. When the process list shows no
+# daemon (it may run under another name) the agent's answer is the one
+# that has to be gone.
+#
+# A token cannot have been unlocked without a card daemon. So when none is
+# found by either means, relock returns 2: nothing is known to be locked.
+# The caller decides what that means; after a decryption that succeeded it
+# means the key was read without the token, or the daemon is out of sight,
+# and nothing is sent.
 unlocked=0
 relock() {
 	[ "$unlocked" -eq 1 ] || return 0
-	local before='' own='' pid try
+	local found='' own='' before pid try searched=0
 	if command -v pgrep >/dev/null 2>&1; then
-		before=$(pgrep -u "$(id -u)" -x scdaemon 2>/dev/null) || before=''
+		searched=1
+		found=$(pgrep -u "$(id -u)" -x scdaemon 2>/dev/null) || found=''
 	fi
-	if [ -n "$before" ] && command -v gpg-connect-agent >/dev/null 2>&1; then
+	if command -v gpg-connect-agent >/dev/null 2>&1; then
 		own=$(gpg-connect-agent --no-autostart 'scd getinfo pid' /bye 2>/dev/null |
 			sed -n 's/^D \([0-9][0-9]*\)$/\1/p' | head -n 1) || own=''
-		for pid in $before; do
-			if [ -n "$own" ] && [ "$pid" = "$own" ]; then
-				before=$own
-				break
-			fi
-		done
+	fi
+	before=$found
+	if [ -n "$own" ]; then
+		if [ -z "$found" ]; then
+			before=$own
+		else
+			for pid in $found; do
+				if [ "$pid" = "$own" ]; then
+					before=$own
+					break
+				fi
+			done
+		fi
 	fi
 	gpgconf --kill scdaemon >/dev/null 2>&1 || return 1
+	if [ -z "$before" ]; then
+		[ "$searched" -eq 1 ] || return 1
+		return 2
+	fi
 	for pid in $before; do
 		[[ $pid =~ ^[0-9]+$ ]] || continue
 		for try in 1 2 3 4; do
@@ -202,13 +251,23 @@ relock() {
 	done
 	unlocked=0
 }
+# The token is locked first and the files are removed second, and neither
+# step is skipped because the other failed.
 cleanup() {
-	rm -rf "$work"
+	set +e
 	if ! relock; then
 		say "WARNING: the OpenPGP token may still be unlocked. Unplug it now."
 	fi
+	rm -rf "$work"
 }
 trap cleanup EXIT
+# A signal must not end the script while gpg is still asking for the PIN:
+# gpg would carry on, and unlock the token after the exit handler had
+# already run. With a trap set, bash lets the command in the foreground
+# finish before it acts on the signal, so the lock comes after the unlock.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 b64url() { base64 | tr -d '\n=' | tr '+/' '-_'; }
 
@@ -224,6 +283,19 @@ api_call() {
 		-H "X-GitHub-Api-Version: $api_version" \
 		-H "@$auth" "$@"
 }
+
+# Revoke the installation token, if one was received. Returns non-zero when
+# the host did not confirm it.
+revoke_token() {
+	[ -s "$work/token" ] || return 0
+	local revoked
+	{ printf 'Authorization: Bearer '; cat "$work/token"; printf '\n'; } > "$work/auth-token"
+	revoked=$(api_call /dev/null "$work/auth-token" -X DELETE "$api/installation/token") || revoked=failed
+	[[ $revoked =~ ^[0-9]{3}$ ]] || revoked=failed
+	say "Revoking the token: HTTP $revoked (204 means revoked)."
+	[ "$revoked" = 204 ]
+}
+not_revoked="WARNING: the token was not revoked. It stays valid for up to an hour; suspend the App's installation at the host if that matters."
 
 # Show a reply from the host on the terminal: its first few hundred bytes,
 # with everything but plain printable characters replaced. Whatever the
@@ -279,11 +351,24 @@ sign_with_encrypted_key() {
 		openssl dgst -sha256 -sign /dev/stdin \
 			-out "$work/signature" "$work/signing-input" >&2 || failed=1
 	# Lock the token again at once, not when the script ends.
-	relock || die "the OpenPGP token could not be locked again: unplug it now. Nothing was sent to the host"
+	local locked=0
+	relock || locked=$?
 	if [ "$failed" -ne 0 ]; then
 		rm -f "$work/signature"
-		die "could not decrypt the App's key, or could not sign with it"
+		case $locked in
+		0) die "could not decrypt the App's key, or could not sign with it" ;;
+		2)
+			# No card daemon ran, so no token was unlocked.
+			unlocked=0
+			die "could not decrypt the App's key, or could not sign with it" ;;
+		*) die "could not decrypt the App's key, and the OpenPGP token could not be locked again: unplug it now. Nothing was sent to the host" ;;
+		esac
 	fi
+	case $locked in
+	0) ;;
+	2) die "the key was decrypted, yet no card daemon can be found, so the OpenPGP token could not be locked again: unplug it now. Nothing was sent to the host. Check that the file is encrypted to the key on the token" ;;
+	*) die "the OpenPGP token could not be locked again: unplug it now. Nothing was sent to the host" ;;
+	esac
 }
 
 # Way 2: a hardware token holds the key and signs through PKCS#11.
@@ -521,11 +606,7 @@ sys.exit(1 if problems else 0)
 EOF
 then
 	# Do not leave a wider token alive for an hour: revoke it.
-	if [ -s "$work/token" ]; then
-		{ printf 'Authorization: Bearer '; cat "$work/token"; printf '\n'; } > "$work/auth-token"
-		revoked=$(api_call /dev/null "$work/auth-token" -X DELETE "$api/installation/token") || revoked=failed
-		say "Revoking the token: HTTP $revoked (204 means revoked)."
-	fi
+	revoke_token || say "$not_revoked"
 	die "the token grants more than was asked for; it was not passed on"
 fi
 
@@ -538,8 +619,12 @@ expires=$(json_get "$work/token.json" expires_at) || expires=unknown
 if [ "$print_only" -eq 1 ]; then
 	printf '%s\n' "$token"
 else
-	sbx secret set github --sandbox "$sandbox" -t "$token" >&2 ||
+	if ! sbx secret set github --sandbox "$sandbox" -t "$token" >&2; then
+		# The token was on a command line and went nowhere: do not leave it
+		# alive.
+		revoke_token || say "$not_revoked"
 		die "sbx did not accept the token"
+	fi
 	say "Sandbox $sandbox can now push branches and open pull requests on $repo."
 fi
 say "Token of ${#token} characters, expires at $expires."

@@ -51,7 +51,10 @@ trap '[ -z "$server" ] || kill "$server" 2>/dev/null
 	gpgconf --homedir "$T/gnupg" --kill all 2>/dev/null
 	gpgconf --homedir "$T/gnupg-other" --kill all 2>/dev/null
 	rm -rf "$T"' EXIT
-mkdir "$T/tokens" "$T/bin" "$T/tmp"
+mkdir "$T/tokens" "$T/bin" "$T/tmp" "$T/home"
+# Every run has a home directory whose .curlrc would add a header to each
+# request. The mock notes that header, and it must never arrive.
+printf 'header = "X-From-Curlrc: yes"\n' > "$T/home/.curlrc"
 mkdir -m 700 "$T/gnupg" "$T/gnupg-other"
 
 # --- a software token holding two keys: 02 is the App's, 03 is a stranger's
@@ -102,11 +105,15 @@ encrypt_to "$T/gnupg" maintainer@example.invalid "$T/app-key.pem" "$T/app-key.gp
 encrypt_to "$T/gnupg" maintainer@example.invalid "$T/key03.pem" "$T/stranger-key.gpg"
 encrypt_to "$T/gnupg-other" other@example.invalid "$T/app-key.pem" "$T/locked-key.gpg"
 
-# --- fakes for sbx and gpgconf: record the arguments, do nothing else
+# --- fakes for sbx and gpgconf: record the arguments, do nothing else.
+# sbx fails when the file sbx-fails exists. gpgconf also notes in order.log
+# when it was called.
 for name in sbx gpgconf; do
 	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/%s.log"\n' "$T" "$name" > "$T/bin/$name"
 	chmod +x "$T/bin/$name"
 done
+printf '[ ! -e "%s/sbx-fails" ]\n' "$T" >> "$T/bin/sbx"
+printf 'echo kill >> "%s/order.log"\n' "$T" >> "$T/bin/gpgconf"
 # Three more, each switched by a file: gpgconf can be made to fail, pgrep to
 # report a card daemon (one that stays alive: this test's own shell; or one
 # that ends: a process that has already finished), and gpg to fail after it
@@ -115,7 +122,11 @@ true &
 gone_pid=$!
 wait "$gone_pid"
 printf '[ ! -e "%s/gpgconf-fails" ]\n' "$T" >> "$T/bin/gpgconf"
-printf '#!/bin/sh\nif [ -e "%s/scdaemon-two" ]; then echo %s; echo %s; elif [ -e "%s/scdaemon-stuck" ]; then echo %s; elif [ -e "%s/scdaemon-ends" ]; then echo %s; else exit 1; fi\n' \
+# Unless told otherwise pgrep reports one card daemon that ends when told
+# to; with scdaemon-none it reports none. With gpg-slow, gpg waits three
+# seconds before it decrypts, as it would at a PIN prompt, and leaves the
+# file gpg-started when the wait begins.
+printf '#!/bin/sh\nif [ -e "%s/scdaemon-two" ]; then echo %s; echo %s; elif [ -e "%s/scdaemon-stuck" ]; then echo %s; elif [ -e "%s/scdaemon-none" ]; then exit 1; else echo %s; fi\n' \
 	"$T" "$$" "$gone_pid" "$T" "$$" "$T" "$gone_pid" > "$T/bin/pgrep"
 # The agent's answer to "which card daemon is yours" is whatever the file
 # scd-answer holds; without the file it has no answer. With scdaemon-two,
@@ -123,8 +134,8 @@ printf '#!/bin/sh\nif [ -e "%s/scdaemon-two" ]; then echo %s; echo %s; elif [ -e
 printf '#!/bin/sh\n[ -e "%s/scd-answer" ] || exit 1\ncat "%s/scd-answer"\n' "$T" "$T" > "$T/bin/gpg-connect-agent"
 chmod +x "$T/bin/gpg-connect-agent"
 # shellcheck disable=SC2016  # the text of a script is written, not expanded
-printf '#!/bin/sh\n"%s" "$@"\nrc=$?\n[ ! -e "%s/gpg-fails-late" ] || exit 2\nexit $rc\n' \
-	"$(command -v gpg)" "$T" > "$T/bin/gpg"
+printf '#!/bin/sh\ncase " $* " in *" --decrypt "*) dec=1 ;; *) dec=0 ;; esac\nif [ $dec -eq 1 ] && [ -e "%s/gpg-slow" ]; then : > "%s/gpg-started"; sleep 3; fi\n"%s" "$@"\nrc=$?\n[ $dec -eq 0 ] || echo gpg-done >> "%s/order.log"\n[ ! -e "%s/gpg-fails-late" ] || exit 2\nexit $rc\n' \
+	"$T" "$T" "$(command -v gpg)" "$T" "$T" > "$T/bin/gpg"
 chmod +x "$T/bin/pgrep" "$T/bin/gpg"
 
 # --- the mock host
@@ -196,6 +207,10 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0) or 0))
         with open(T + "/requests.log", "a") as log:
             log.write("%s %s\n" % (self.command, self.path))
+        if self.headers.get("X-From-Curlrc"):
+            open(T + "/curlrc-seen", "w").close()
+        if self.path == "/elsewhere":
+            return self.reply(201, {"token": TOKEN})
         if self.path == "/installation/token" and self.command == "DELETE":
             return self.reply(204 if auth == "Bearer " + TOKEN else 401)
         if not jwt_ok(auth):
@@ -233,6 +248,12 @@ class Handler(BaseHTTPRequestHandler):
                 doc["expires_at"] = "2030\x1b[5m"
             if mode == "odd-token":
                 doc["token"] = "ghs_\x1b[31mred"
+            if mode == "redirect":
+                self.send_response(307)
+                self.send_header("Location", "/elsewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if mode == "token-error":
                 return self.reply_raw(500, b'{"message": "boom \x1b[31m at the token step"}' + b"x" * 2000)
             return self.reply(201, doc)
@@ -252,7 +273,7 @@ api=http://127.0.0.1:$(cat "$T/port")
 # --- a terminal for the script: pkcs11-tool only reads a PIN from one. The
 # driver gives the script a pseudo-terminal as standard input and standard
 # error, types the PIN each time it is asked for, and keeps standard output
-# separate.
+# separate. It leaves the script's process ID in a file beside the output.
 cat > "$T/drive.py" <<'EOF'
 import os, pty, select, subprocess, sys
 out_path, err_path, pin = sys.argv[1:4]
@@ -261,6 +282,8 @@ with open(out_path, "wb") as out:
     proc = subprocess.Popen(sys.argv[4:], stdin=slave, stdout=out, stderr=slave,
                             start_new_session=True)
 os.close(slave)
+with open(out_path + ".pid", "w") as f:
+    f.write(str(proc.pid))
 seen, answered = b"", 0
 with open(err_path, "wb") as err:
     while True:
@@ -286,12 +309,15 @@ EOF
 # run ARGS...: runs the script on a pseudo-terminal; sets $rc, and leaves
 # standard output in $T/out and what the terminal showed in $T/err.
 run() {
-	: > "$T/sbx.log"; : > "$T/requests.log"
+	: > "$T/sbx.log"; : > "$T/requests.log"; rm -f "$T/out.pid"
 	rc=0
-	env PATH="$T/bin:$PATH" TMPDIR="$T/tmp" XDG_RUNTIME_DIR= GNUPGHOME="$T/gnupg" \
-		PUKARA_GITHUB_API="${API:-$api}" python3 -I "$T/drive.py" "$T/out" "$T/err" 1234 \
-		"$script" --repo Org/Repo --module "$softhsm" "$@" || rc=$?
+	env PATH="$T/bin:$PATH" TMPDIR="$T/tmp" XDG_RUNTIME_DIR= GNUPGHOME="$T/gnupg" HOME="$T/home" \
+		python3 -I "$T/drive.py" "$T/out" "$T/err" 1234 \
+		"$script" --repo Org/Repo --module "$softhsm" --test-api "${API:-$api}" "$@" || rc=$?
 }
+# The host must have been asked to revoke, and must have agreed: it answers
+# 204 only to the token itself.
+revoked() { grep -qx 'DELETE /installation/token' "$T/requests.log" && grep -q 'Revoking the token: HTTP 204' "$T/err"; }
 fails=0
 check() { # check DESCRIPTION COMMAND...
 	local what=$1; shift
@@ -329,13 +355,13 @@ check "a signature by another key is refused"       sh -c "[ $rc -ne 0 ] && [ ! 
 echo wide-permissions > "$T/mode"
 run --client-id Iv23test --sandbox testbox
 check "a token with extra permissions is not passed on" sh -c "[ $rc -ne 0 ] && [ ! -s '$T/sbx.log' ] && grep -q 'administration=write' '$T/err'"
-check "and it is revoked"                           grep -qx 'DELETE /installation/token' "$T/requests.log"
+check "and it is revoked"                           revoked
 check "and it is not printed"                       sh -c "! grep -q ghs_ '$T/out' '$T/err'"
 
 echo all-repositories > "$T/mode"
 run --client-id Iv23test --sandbox testbox
 check "a token for all repositories is not passed on" sh -c "[ $rc -ne 0 ] && [ ! -s '$T/sbx.log' ] && grep -q 'not limited to Org/Repo' '$T/err'"
-check "and it is revoked"                           grep -qx 'DELETE /installation/token' "$T/requests.log"
+check "and it is revoked"                           revoked
 
 echo ok > "$T/mode"
 API=http://example.invalid run --client-id Iv23test --sandbox testbox
@@ -344,10 +370,13 @@ run --client-id 'a"b' --sandbox testbox
 check "a malformed client id is refused"            sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ]"
 run --client-id Iv23test --sandbox 'x; rm -rf /'
 check "a malformed sandbox name is refused"         sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ]"
+run --client-id Iv23test --sandbox --global
+check "a sandbox name that looks like an option is refused" sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && [ ! -s '$T/sbx.log' ]"
+check "the host's address is never taken from the environment" sh -c "! grep -q 'PUKARA_GITHUB_API' '$script'"
 run --client-id Iv23test
 check "no sandbox and no --print is refused"        sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ]"
 : > "$T/requests.log"; rc=0
-env PATH="$T/bin:$PATH" TMPDIR="$T/tmp" PUKARA_GITHUB_API="$api" "$script" --repo Org/Repo \
+env PATH="$T/bin:$PATH" TMPDIR="$T/tmp" "$script" --repo Org/Repo --test-api "$api" \
 	--module "$softhsm" --client-id Iv23test --sandbox testbox < /dev/null > "$T/out" 2> "$T/err" || rc=$?
 check "running without a terminal is refused"       sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'from a terminal' '$T/err'"
 check "failures leave no working files behind"      sh -c "[ -z \"\$(ls -A '$T/tmp')\" ]"
@@ -370,6 +399,19 @@ run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.pem"
 check "a key file in the clear is refused"          sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'is not encrypted' '$T/err'"
 run --client-id Iv23test --sandbox testbox --encrypted-key "$T/no-such-file"
 check "a missing key file is refused"               sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'cannot read' '$T/err'"
+# A key that is only stored in OpenPGP form, or that a passphrase opens,
+# has no clear-text header and would be read with no token at all.
+gpg --homedir "$T/gnupg" --batch --quiet -o "$T/stored-key.gpg" --store "$T/app-key.pem"
+gpg --homedir "$T/gnupg" --batch --quiet -a -o "$T/stored-key.asc" --store "$T/app-key.pem"
+gpg --homedir "$T/gnupg" --batch --quiet --pinentry-mode loopback --passphrase pw \
+	-o "$T/passphrase-key.gpg" -c "$T/app-key.pem"
+gpg --homedir "$T/gnupg" --batch --quiet --pinentry-mode loopback --passphrase pw \
+	--trust-model always -r maintainer@example.invalid \
+	-o "$T/key-or-passphrase.gpg" -c -e "$T/app-key.pem"
+for form in stored-key.gpg stored-key.asc passphrase-key.gpg key-or-passphrase.gpg; do
+	run --client-id Iv23test --sandbox testbox --encrypted-key "$T/$form"
+	check "refused before anything is read: $form" sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'not encrypted to an OpenPGP key alone' '$T/err' && ! grep -q Decrypting '$T/err'"
+done
 check "failures leave no working files behind"      sh -c "[ -z \"\$(ls -A '$T/tmp')\" ]"
 
 # --- the host accepts the signature, but the App is not on the repository
@@ -420,10 +462,45 @@ run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
 rm -f "$T/scdaemon-stuck"
 check "the card daemon is still there: nothing is sent" nothing_sent
 check "and the person is told to unplug the token"  shows 'could not be locked again: unplug it now'
-: > "$T/scdaemon-ends"
 run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
-rm -f "$T/scdaemon-ends"
 check "the card daemon ended when told to: the mint goes on" sh -c "[ $rc -eq 0 ] && [ -s '$T/sbx.log' ]"
+
+# --- no card daemon in the process list. A token cannot have been unlocked
+# without one, so a key that was decrypted all the same is not trusted.
+: > "$T/scdaemon-none"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "decrypted with no card daemon in sight: nothing is sent" nothing_sent
+check "and it says why"                             shows 'no card daemon can be found'
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/locked-key.gpg"
+check "not decrypted and no card daemon: the plain reason is given" sh -c "[ $rc -ne 0 ] && [ ! -s '$T/requests.log' ] && grep -q 'could not decrypt' '$T/err' && ! grep -q 'unplug' '$T/err'"
+printf 'D %s\nOK\n' "$gone_pid" > "$T/scd-answer"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "the agent alone names the daemon, and it ended: the mint goes on" sh -c "[ $rc -eq 0 ] && [ -s '$T/sbx.log' ]"
+printf 'D %s\nOK\n' "$$" > "$T/scd-answer"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
+check "the agent alone names the daemon, and it stays: nothing is sent" nothing_sent
+check "and the person is told to unplug the token"  shows 'could not be locked again: unplug it now'
+rm -f "$T/scd-answer" "$T/scdaemon-none"
+
+# --- a signal while gpg waits for the PIN. The script must not end, and
+# must not lock the token, before gpg has finished; otherwise gpg would
+# unlock the token after the lock.
+: > "$T/gpg-slow"; : > "$T/order.log"
+rm -f "$T/out.pid" "$T/gpg-started"
+run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg" &
+runner=$!
+target=''
+for _ in $(seq 100); do
+	[ -s "$T/out.pid" ] && target=$(cat "$T/out.pid")
+	[ -n "$target" ] && [ -e "$T/gpg-started" ] && break
+	sleep 0.1
+done
+[ -z "$target" ] || kill -TERM "$target" 2>/dev/null || target=''
+wait "$runner" || true
+rm -f "$T/gpg-slow"
+check "a signal during the PIN prompt: the script was found" [ -n "$target" ]
+check "the token is locked only after gpg has finished" sh -c "[ \"\$(head -n 1 '$T/order.log')\" = gpg-done ] && grep -qx kill '$T/order.log'"
+check "and nothing is sent"                         sh -c "[ ! -s '$T/requests.log' ] && [ ! -s '$T/sbx.log' ]"
 
 # --- two GnuPG homes, each with a card daemon: only the one of the home in
 # use was given the PIN, and the agent of that home says which it is
@@ -465,7 +542,16 @@ echo all-with-list > "$T/mode"
 run --client-id Iv23test --sandbox testbox
 check "\"all\" with only this repository listed: not passed on" not_passed_on
 check "and it says why"                             shows 'repository_selection=all'
-check "and it is revoked"                           grep -qx 'DELETE /installation/token' "$T/requests.log"
+check "and it is revoked"                           revoked
+echo ok > "$T/mode"
+: > "$T/sbx-fails"
+run --client-id Iv23test --sandbox testbox
+rm -f "$T/sbx-fails"
+check "a token that sbx refuses is not left alive"  sh -c "[ $rc -ne 0 ] && grep -q 'sbx did not accept' '$T/err'"
+check "it is revoked"                               revoked
+echo redirect > "$T/mode"
+run --client-id Iv23test --sandbox testbox
+check "a redirect from the host is not followed"    sh -c "[ $rc -ne 0 ] && [ ! -s '$T/sbx.log' ] && ! grep -q elsewhere '$T/requests.log'"
 echo hostile-grant > "$T/mode"
 run --client-id Iv23test --sandbox testbox
 check "a grant full of control characters: not passed on" not_passed_on
@@ -486,5 +572,7 @@ for step in installation-error token-error; do
 	check "and cut short"                               sh -c "! grep -q 'x\{700\}' '$T/err'"
 done
 check "failures leave no working files behind"      sh -c "[ -z \"\$(ls -A '$T/tmp')\" ]"
+
+check "a .curlrc in the home directory was never read" sh -c "[ -s '$T/home/.curlrc' ] && [ ! -e '$T/curlrc-seen' ]"
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
