@@ -1,0 +1,1044 @@
+PukaraBSD PROTOTYPE patch 0101: a cell label and load-time verification
+
+Status: PROTOTYPE of the alpha pass. Never merged as it is: it was written
+without the specification and the model that decision AO asks for and has
+not been reviewed (alpha plan, answer 4). It exists to find out what the
+plans miss when the pieces run together.
+Applies to: OpenBSD 8.0 with kernel errata and patches 0001-0002 (patch -p1
+in /usr/src).
+
+What it adds, all in the new sys/kern/kern_pukara.c and sys/sys/pukara.h,
+with small hooks elsewhere:
+
+Cells (decision S), the smallest form:
+- struct process gets ps_cell and ps_cellnext, both copied at fork.
+- Root outside every cell names, through sysctl kern.pukara, the cell that
+  its process enters at the next exec. A process that is in a cell can
+  never change or drop it.
+- exec in a cell refuses user ID 0 and ignores set-user-ID and set-group-ID
+  bits; suser() fails inside a cell. So there is no root in a cell.
+- cansignal(), the two ptrace permission checks and the kern.proc listing
+  stop at the cell boundary. The host (cell 0) sees every cell.
+- One sysctl kills every process of a cell and marks the cell as dying, so
+  that fork fails there and the killing ends. fork also enforces one cap on
+  the number of processes in a cell, which can only be lowered.
+
+Load-time verification (decision K), the smallest form:
+- A table of SHA-256 values is filled through sysctl while the mode is
+  "off", then the mode is raised to "report" or "enforce" and can never be
+  lowered; the table is closed from then on.
+- The host context has every file verified when it is executed (scripts run
+  through #! included), when it is loaded as an ELF interpreter, and when it
+  is mapped with PROT_EXEC. In enforce mode a file mapped without PROT_EXEC
+  cannot get it later through mprotect.
+- Code inside a cell is not checked: the cell is its boundary.
+
+What it does not do (the write-up has the full list): descriptors still
+cross a cell boundary; System V IPC, shared memory, pseudo-terminals and
+sysctl are not separated; pf and accounting do not know cells; cells do not
+nest; nothing verifies the list itself or the kernel (the boot chain's
+work); files are hashed at open, not at page-in, so the check needs
+immutable flags beside it; interpreters are verified but not what they read
+(decision BR); nothing is relinked, because a relinked file would not match
+a list made at release time (decision U needs a TPM driver).
+
+The version line gains "+prototype" so that a kernel carrying this patch
+cannot be mistaken for one without it.
+
+diff --git a/sys/conf/files b/sys/conf/files
+index 389e63c..bdb4b36 100644
+--- a/sys/conf/files
++++ b/sys/conf/files
+@@ -743,6 +743,7 @@ file kern/kern_proc.c
+ file kern/kern_prot.c
+ file kern/kern_resource.c
+ file kern/kern_pledge.c
++file kern/kern_pukara.c
+ file kern/kern_unveil.c
+ file kern/kern_sched.c
+ file kern/kern_intrmap.c		intrmap
+diff --git a/sys/conf/newvers.sh b/sys/conf/newvers.sh
+index fe440ed..14f211f 100644
+--- a/sys/conf/newvers.sh
++++ b/sys/conf/newvers.sh
+@@ -88,7 +88,7 @@ osr="8.0"
+ # line of the version string keeps OpenBSD's form, because programs read it
+ # (syspatch, sysupgrade, fw_update); ours is the line under it. uname(1) still
+ # answers OpenBSD: build systems and packages test for that name.
+-pkr="PukaraBSD 0.0-alpha"
++pkr="PukaraBSD 0.0-alpha+prototype"
+ 
+ cat >vers.c <<eof
+ #define STATUS ""			/* release */
+diff --git a/sys/kern/exec_elf.c b/sys/kern/exec_elf.c
+index c371026..0691666 100644
+--- a/sys/kern/exec_elf.c
++++ b/sys/kern/exec_elf.c
+@@ -80,6 +80,7 @@
+ #include <sys/fcntl.h>
+ #include <sys/ptrace.h>
+ #include <sys/signalvar.h>
++#include <sys/pukara.h>
+ #include <sys/pledge.h>
+ #include <sys/syscall.h>
+ 
+@@ -378,6 +379,9 @@ elf_load_file(struct proc *p, char *path, struct exec_package *epp)
+ 	}
+ 	if ((error = VOP_ACCESS(vp, VREAD, p->p_ucred, p)) != 0)
+ 		goto bad1;
++	/* PukaraBSD prototype: the interpreter (ld.so) is verified too. */
++	if ((error = vexec_check(p, vp, "interpreter", path)) != 0)
++		goto bad1;
+ 	if ((error = elf_read_from(p, nd.ni_vp, 0, &eh, sizeof(eh))) != 0)
+ 		goto bad1;
+ 
+diff --git a/sys/kern/init_main.c b/sys/kern/init_main.c
+index a51ecb9..23cb882 100644
+--- a/sys/kern/init_main.c
++++ b/sys/kern/init_main.c
+@@ -68,6 +68,7 @@
+ #include <sys/domain.h>
+ #include <sys/event.h>
+ #include <sys/msgbuf.h>
++#include <sys/pukara.h>
+ #include <sys/mbuf.h>
+ #include <sys/pipe.h>
+ #include <sys/witness.h>
+@@ -247,6 +248,9 @@ main(void *framep)
+ 	 */
+ 	kqueue_init();
+ 
++	/* PukaraBSD prototype: the verification list and its cache. */
++	pukara_init();
++
+ 	/*
+ 	 * Initialize futexes.
+ 	 */
+diff --git a/sys/kern/kern_exec.c b/sys/kern/kern_exec.c
+index 3f5c946..f4c3112 100644
+--- a/sys/kern/kern_exec.c
++++ b/sys/kern/kern_exec.c
+@@ -52,6 +52,7 @@
+ #include <sys/resourcevar.h>
+ #include <sys/mman.h>
+ #include <sys/signalvar.h>
++#include <sys/pukara.h>
+ #include <sys/stat.h>
+ #include <sys/conf.h>
+ #include <sys/pledge.h>
+@@ -212,6 +213,10 @@ check_exec(struct proc *p, struct exec_package *epp)
+ 	if ((vp->v_mount->mnt_flag & MNT_NOSUID))
+ 		epp->ep_vap->va_mode &= ~(VSUID | VSGID);
+ 
++	/* PukaraBSD prototype: no set-user-ID execution in a cell. */
++	if (cell_exec_nosuid(p->p_p))
++		epp->ep_vap->va_mode &= ~(VSUID | VSGID);
++
+ 	/* check access.  for root we have to see if any exec bit on */
+ 	if ((error = VOP_ACCESS(vp, VEXEC, p->p_ucred, p)) != 0)
+ 		goto bad1;
+@@ -227,6 +232,10 @@ check_exec(struct proc *p, struct exec_package *epp)
+ 	/* unlock vp, we need it unlocked from here */
+ 	VOP_UNLOCK(vp);
+ 
++	/* PukaraBSD prototype: load-time verification (also of #! scripts). */
++	if ((error = vexec_check(p, vp, "exec", ndp->ni_cnd.cn_pnbuf)) != 0)
++		goto bad2;
++
+ 	/* now we have the file, get the exec header */
+ 	error = vn_rdwr(UIO_READ, vp, epp->ep_hdr, epp->ep_hdrlen, 0,
+ 	    UIO_SYSSPACE, 0, p->p_ucred, &resid, p);
+@@ -323,6 +332,10 @@ sys_execve(struct proc *p, void *v, register_t *retval)
+ 	struct vmspace *vm = p->p_vmspace;
+ 	struct vnode *otvp;
+ 
++	/* PukaraBSD prototype: nothing runs as root inside a cell. */
++	if ((error = cell_exec_allowed(p)) != 0)
++		return (error);
++
+ 	/* Copy into kernel for realpath-like calculations */
+ 	pathname = pool_get(&namei_pool, PR_WAITOK);
+ 	if ((error = copyinstr(SCARG(uap, path), pathname, MAXPATHLEN,
+@@ -649,6 +662,9 @@ sys_execve(struct proc *p, void *v, register_t *retval)
+ 	else
+ 		atomic_clearbits_int(&pr->ps_flags, PS_SUGIDEXEC);
+ 
++	/* PukaraBSD prototype: the cell asked for becomes the cell. */
++	cell_exec_commit(pr);
++
+ 	if (pr->ps_flags & PS_EXECPLEDGE) {
+ 		p->p_pledge = pr->ps_execpledge;
+ 		pr->ps_pledge = pr->ps_execpledge;
+diff --git a/sys/kern/kern_fork.c b/sys/kern/kern_fork.c
+index de3d888..02c805c 100644
+--- a/sys/kern/kern_fork.c
++++ b/sys/kern/kern_fork.c
+@@ -45,6 +45,7 @@
+ #include <sys/proc.h>
+ #include <sys/resourcevar.h>
+ #include <sys/signalvar.h>
++#include <sys/pukara.h>
+ #include <sys/vnode.h>
+ #include <sys/vmmeter.h>
+ #include <sys/acct.h>
+@@ -365,6 +366,11 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
+ 	    | FORK_SYSTEM)) == 0);
+ 	KASSERT(func != NULL);
+ 
++	/* PukaraBSD prototype: a dying or full cell gets no new process. */
++	if ((flags & FORK_SYSTEM) == 0 &&
++	    cell_fork_allowed(curpr) != 0)
++		return (EAGAIN);
++
+ 	if ((error = fork_check_maxthread(uid)))
+ 		return error;
+ 
+diff --git a/sys/kern/kern_prot.c b/sys/kern/kern_prot.c
+index 39298a6..a197b72 100644
+--- a/sys/kern/kern_prot.c
++++ b/sys/kern/kern_prot.c
+@@ -921,6 +921,13 @@ suser(struct proc *p)
+ {
+ 	struct ucred *cred = p->p_ucred;
+ 
++	/*
++	 * PukaraBSD prototype: there is no root inside a cell. exec already
++	 * keeps user ID 0 out of one; this is the second line.
++	 */
++	if (p->p_p->ps_cell != 0)
++		return (EPERM);
++
+ 	if (cred->cr_uid == 0)
+ 		return (0);
+ 	return (EPERM);
+diff --git a/sys/kern/kern_pukara.c b/sys/kern/kern_pukara.c
+new file mode 100644
+index 0000000..cab3bdc
+--- /dev/null
++++ b/sys/kern/kern_pukara.c
+@@ -0,0 +1,562 @@
++/*
++ * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
++ * without the specification and the model that decision AO asks for, and
++ * not reviewed. See sys/pukara.h for what it tries to do.
++ *
++ * Copyright (c) 2026 Mosaic Software SpA
++ *
++ * Permission to use, copy, modify, and distribute this software for any
++ * purpose with or without fee is hereby granted, provided that the above
++ * copyright notice and this permission notice appear in all copies.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
++ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
++ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
++ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
++ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
++ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
++ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
++ */
++
++#include <sys/param.h>
++#include <sys/systm.h>
++#include <sys/proc.h>
++#include <sys/malloc.h>
++#include <sys/lock.h>
++#include <sys/rwlock.h>
++#include <sys/signalvar.h>
++#include <sys/sysctl.h>
++#include <sys/syslog.h>
++#include <sys/vnode.h>
++#include <sys/ucred.h>
++#include <sys/pukara.h>
++
++#include <crypto/sha2.h>
++
++/*
++ * Cells.
++ *
++ * Locking: ps_cell is written once, by the process itself, at the commit
++ * point of exec, when it has one thread; ps_cellnext is written by the
++ * process itself through sysctl. Other processes only read ps_cell, and a
++ * reader that races the single write sees 0 or the final value. The list
++ * of dying cells and the process list are used under the kernel lock.
++ */
++
++int	cell_maxproc = 256;		/* [K] most processes in one cell */
++u_int	cell_dying[PUKARA_CELL_MAXDYING];	/* [K] cells being destroyed */
++int	cell_ndying;			/* [K] */
++
++/*
++ * May a process in the cell of `from' see, signal or trace `to'?
++ * The host sees every cell. A cell sees only itself.
++ */
++int
++cell_visible(struct process *from, struct process *to)
++{
++	return (from->ps_cell == 0 || from->ps_cell == to->ps_cell);
++}
++
++static int
++cell_is_dying(u_int cell)
++{
++	int i;
++
++	for (i = 0; i < cell_ndying; i++)
++		if (cell_dying[i] == cell)
++			return (1);
++	return (0);
++}
++
++/*
++ * Called by fork with the kernel lock held. A cell that is being destroyed
++ * gets no new process, so that killing it ends; and a cell has a cap on
++ * its processes, counted by walking the process list (slow, and enough for
++ * a prototype).
++ */
++int
++cell_fork_allowed(struct process *parent)
++{
++	struct process *pr;
++	u_int cell = parent->ps_cell;
++	int count = 0;
++
++	if (cell == 0)
++		return (0);
++	if (cell_is_dying(cell))
++		return (EAGAIN);
++	LIST_FOREACH(pr, &allprocess, ps_list) {
++		if (pr->ps_cell == cell)
++			count++;
++	}
++	if (count >= cell_maxproc)
++		return (EAGAIN);
++	return (0);
++}
++
++/* The cell this process is in, or enters with the exec in progress. */
++static u_int
++cell_after_exec(struct process *pr)
++{
++	return (pr->ps_cell != 0 ? pr->ps_cell : pr->ps_cellnext);
++}
++
++/*
++ * There is no root inside a cell: exec refuses to run anything there
++ * while any of the three user IDs is 0.
++ */
++int
++cell_exec_allowed(struct proc *p)
++{
++	struct ucred *cred = p->p_ucred;
++
++	if (cell_after_exec(p->p_p) == 0)
++		return (0);
++	if (cred->cr_uid == 0 || cred->cr_ruid == 0 || cred->cr_svuid == 0)
++		return (EPERM);
++	return (0);
++}
++
++/* Set-user-ID and set-group-ID bits mean nothing to an exec in a cell. */
++int
++cell_exec_nosuid(struct process *pr)
++{
++	return (cell_after_exec(pr) != 0);
++}
++
++/* The exec can no longer fail: the cell asked for becomes the cell. */
++void
++cell_exec_commit(struct process *pr)
++{
++	if (pr->ps_cell == 0 && pr->ps_cellnext != 0)
++		pr->ps_cell = pr->ps_cellnext;
++	pr->ps_cellnext = 0;
++}
++
++static int
++cell_kill(u_int cell, int *signalled)
++{
++	struct process *pr;
++	int n = 0;
++
++	KERNEL_ASSERT_LOCKED();
++	if (cell == 0)
++		return (EINVAL);
++	if (!cell_is_dying(cell)) {
++		if (cell_ndying >= PUKARA_CELL_MAXDYING)
++			return (ENOSPC);
++		cell_dying[cell_ndying++] = cell;
++	}
++	LIST_FOREACH(pr, &allprocess, ps_list) {
++		if (pr->ps_cell == cell) {
++			prsignal(pr, SIGKILL);
++			n++;
++		}
++	}
++	*signalled = n;
++	return (0);
++}
++
++/*
++ * Load-time verification.
++ *
++ * The list is an open-addressing table of SHA-256 values, filled while the
++ * mode is "off" and never changed afterwards. A small cache remembers
++ * files that verified, keyed by what changes when a file's content does.
++ *
++ * Known limits, kept here so that nobody reads more into this than it
++ * does: the file is hashed when it is opened for execution, not when its
++ * pages are read, so content changed afterwards is not seen (the list
++ * belongs with immutable flags and securelevel 2, which the alpha does not
++ * set up); the cache trusts inode change times, which whoever can write
++ * the raw disk can forge; memory that was never a file is not covered;
++ * interpreters are verified, what they then read is not (decision BR).
++ */
++
++#define	VEXEC_SLOTS	(PUKARA_VEXEC_MAXHASHES * 2)	/* power of two */
++#define	VEXEC_CACHE	1024				/* power of two */
++#define	VEXEC_BUF	(64 * 1024)
++
++struct vexec_seen {
++	long		vs_fsid;
++	u_quad_t	vs_fileid;
++	u_quad_t	vs_size;
++	u_long		vs_gen;
++	struct timespec	vs_mtime;
++	struct timespec	vs_ctime;
++	int		vs_valid;
++};
++
++struct rwlock	vexec_lock = RWLOCK_INITIALIZER("vexec");
++u_int8_t	(*vexec_table)[SHA256_DIGEST_LENGTH];	/* [vexec_lock] */
++struct vexec_seen *vexec_cache;				/* [vexec_lock] */
++int		vexec_count;				/* [vexec_lock] */
++int		vexec_mode = PUKARA_VEXEC_OFF;		/* [vexec_lock] */
++int		vexec_denied;				/* [vexec_lock] */
++
++static const u_int8_t vexec_zero[SHA256_DIGEST_LENGTH];
++
++static u_int
++vexec_slot(const u_int8_t *h)
++{
++	return ((h[0] | (h[1] << 8) | (h[2] << 16) | ((u_int)h[3] << 24)) &
++	    (VEXEC_SLOTS - 1));
++}
++
++/* Is `h' in the list?  Called with vexec_lock held. */
++static int
++vexec_listed(const u_int8_t *h)
++{
++	u_int i, n;
++
++	if (vexec_table == NULL)
++		return (0);
++	for (i = vexec_slot(h), n = 0; n < VEXEC_SLOTS;
++	    i = (i + 1) & (VEXEC_SLOTS - 1), n++) {
++		if (memcmp(vexec_table[i], vexec_zero,
++		    SHA256_DIGEST_LENGTH) == 0)
++			return (0);
++		if (memcmp(vexec_table[i], h, SHA256_DIGEST_LENGTH) == 0)
++			return (1);
++	}
++	return (0);
++}
++
++/* Add `h' to the list.  Called with vexec_lock held for writing. */
++static int
++vexec_add(const u_int8_t *h)
++{
++	u_int i;
++
++	if (memcmp(h, vexec_zero, SHA256_DIGEST_LENGTH) == 0)
++		return (EINVAL);
++	if (vexec_listed(h))
++		return (0);
++	if (vexec_count >= PUKARA_VEXEC_MAXHASHES)
++		return (ENOSPC);
++	for (i = vexec_slot(h);
++	    memcmp(vexec_table[i], vexec_zero, SHA256_DIGEST_LENGTH) != 0;
++	    i = (i + 1) & (VEXEC_SLOTS - 1))
++		continue;
++	memcpy(vexec_table[i], h, SHA256_DIGEST_LENGTH);
++	vexec_count++;
++	return (0);
++}
++
++static int
++vexec_seen_match(const struct vexec_seen *vs, const struct vattr *va)
++{
++	return (vs->vs_valid &&
++	    vs->vs_fsid == va->va_fsid &&
++	    vs->vs_fileid == va->va_fileid &&
++	    vs->vs_size == va->va_size &&
++	    vs->vs_gen == va->va_gen &&
++	    vs->vs_mtime.tv_sec == va->va_mtime.tv_sec &&
++	    vs->vs_mtime.tv_nsec == va->va_mtime.tv_nsec &&
++	    vs->vs_ctime.tv_sec == va->va_ctime.tv_sec &&
++	    vs->vs_ctime.tv_nsec == va->va_ctime.tv_nsec);
++}
++
++/*
++ * In enforce mode, a file that the host context maps without asking for
++ * execution must not become executable later through mprotect(2), since
++ * it was not verified.
++ */
++int
++vexec_noexec_later(struct proc *p)
++{
++	return (vexec_mode == PUKARA_VEXEC_ENFORCE && p->p_p->ps_cell == 0);
++}
++
++/*
++ * Verify the regular file `vp' before the host context runs it or maps it
++ * as code. `what' and `name' are for the log only. Returns 0 or EPERM.
++ * The caller may hold the vnode's lock or not; vnode locks recurse.
++ */
++int
++vexec_check(struct proc *p, struct vnode *vp, const char *what,
++    const char *name)
++{
++	struct process *pr = p->p_p;
++	struct vexec_seen *vs;
++	struct vattr va;
++	SHA2_CTX ctx;
++	u_int8_t digest[SHA256_DIGEST_LENGTH];
++	char hex[SHA256_DIGEST_LENGTH * 2 + 1];
++	static const char digits[] = "0123456789abcdef";
++	char *buf;
++	off_t off;
++	size_t resid, want;
++	int error, i, listed, mode;
++
++	mode = vexec_mode;
++	if (mode == PUKARA_VEXEC_OFF)
++		return (0);
++	/* Code inside a cell is the cell's own; the cell is its boundary. */
++	if (pr->ps_cell != 0)
++		return (0);
++	/* The kernel's own processes load nothing from files. */
++	if (pr->ps_flags & PS_SYSTEM)
++		return (0);
++	if (vp->v_type != VREG)
++		return (mode == PUKARA_VEXEC_ENFORCE ? EPERM : 0);
++
++	vn_lock(vp, LK_EXCLUSIVE | LK_RETRY);
++	error = VOP_GETATTR(vp, &va, p->p_ucred, p);
++	if (error)
++		goto refuse;
++
++	rw_enter_read(&vexec_lock);
++	vs = &vexec_cache[va.va_fileid & (VEXEC_CACHE - 1)];
++	i = vexec_seen_match(vs, &va);
++	rw_exit_read(&vexec_lock);
++	if (i) {
++		VOP_UNLOCK(vp);
++		return (0);
++	}
++
++	if (va.va_size > PUKARA_VEXEC_MAXFILE) {
++		error = EFBIG;
++		goto refuse;
++	}
++
++	buf = malloc(VEXEC_BUF, M_TEMP, M_WAITOK);
++	SHA256Init(&ctx);
++	for (off = 0; off < (off_t)va.va_size; off += want) {
++		want = MIN((off_t)VEXEC_BUF, (off_t)va.va_size - off);
++		error = vn_rdwr(UIO_READ, vp, buf, want, off, UIO_SYSSPACE,
++		    IO_NODELOCKED, p->p_ucred, &resid, p);
++		if (error == 0 && resid != 0)
++			error = EIO;	/* the file shrank under us */
++		if (error)
++			break;
++		SHA256Update(&ctx, buf, want);
++	}
++	free(buf, M_TEMP, VEXEC_BUF);
++	if (error)
++		goto refuse;
++	SHA256Final(digest, &ctx);
++
++	rw_enter_write(&vexec_lock);
++	listed = vexec_listed(digest);
++	if (listed) {
++		vs->vs_fsid = va.va_fsid;
++		vs->vs_fileid = va.va_fileid;
++		vs->vs_size = va.va_size;
++		vs->vs_gen = va.va_gen;
++		vs->vs_mtime = va.va_mtime;
++		vs->vs_ctime = va.va_ctime;
++		vs->vs_valid = 1;
++	} else
++		vexec_denied++;
++	rw_exit_write(&vexec_lock);
++	VOP_UNLOCK(vp);
++	if (listed)
++		return (0);
++
++	for (i = 0; i < SHA256_DIGEST_LENGTH; i++) {
++		hex[i * 2] = digits[digest[i] >> 4];
++		hex[i * 2 + 1] = digits[digest[i] & 15];
++	}
++	hex[sizeof(hex) - 1] = '\0';
++	log(LOG_WARNING, "vexec: %s %s of %s by %s[%d] uid %u: sha256 %s "
++	    "is not listed\n",
++	    mode == PUKARA_VEXEC_ENFORCE ? "refused" : "would refuse",
++	    what, name != NULL ? name : "?", pr->ps_comm, pr->ps_pid,
++	    p->p_ucred->cr_uid, hex);
++	return (mode == PUKARA_VEXEC_ENFORCE ? EPERM : 0);
++
++refuse:
++	VOP_UNLOCK(vp);
++	rw_enter_write(&vexec_lock);
++	vexec_denied++;
++	rw_exit_write(&vexec_lock);
++	log(LOG_WARNING, "vexec: %s %s of %s by %s[%d]: cannot be read "
++	    "for hashing, error %d\n",
++	    mode == PUKARA_VEXEC_ENFORCE ? "refused" : "would refuse",
++	    what, name != NULL ? name : "?", pr->ps_comm, pr->ps_pid, error);
++	return (mode == PUKARA_VEXEC_ENFORCE ? EPERM : 0);
++}
++
++/*
++ * Changing anything here takes root outside every cell. suser() already
++ * fails inside a cell; the second test says so in plain sight.
++ */
++static int
++pukara_privileged(struct proc *p)
++{
++	int error;
++
++	if ((error = suser(p)) != 0)
++		return (error);
++	if (p->p_p->ps_cell != 0)
++		return (EPERM);
++	return (0);
++}
++
++static int
++pukara_newint(void *newp, size_t newlen, int *val)
++{
++	if (newlen != sizeof(*val))
++		return (EINVAL);
++	return (copyin(newp, val, sizeof(*val)));
++}
++
++int
++pukara_sysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp,
++    void *newp, size_t newlen, struct proc *p)
++{
++	struct process *pr = p->p_p, *tr;
++	u_int8_t *hashes;
++	size_t off;
++	int error, val, n;
++
++	if (namelen < 1)
++		return (EINVAL);
++
++	switch (name[0]) {
++	case KERN_PUKARA_CELL:
++		if (namelen != 1)
++			return (ENOTDIR);
++		if (newp == NULL)
++			return (sysctl_rdint(oldp, oldlenp, NULL,
++			    (int)pr->ps_cell));
++		if ((error = pukara_privileged(p)) != 0)
++			return (error);
++		if ((error = pukara_newint(newp, newlen, &val)) != 0)
++			return (error);
++		if (val < 0)
++			return (EINVAL);
++		KERNEL_LOCK();
++		if (val != 0 && cell_is_dying(val))
++			error = EBUSY;	/* a destroyed cell stays destroyed */
++		else
++			pr->ps_cellnext = val;
++		KERNEL_UNLOCK();
++		return (error);
++
++	case KERN_PUKARA_CELLOF:
++		if (namelen != 2)
++			return (ENOTDIR);
++		if (newp != NULL)
++			return (EPERM);
++		KERNEL_LOCK();
++		tr = prfind(name[1]);
++		if (tr == NULL || !cell_visible(pr, tr)) {
++			KERNEL_UNLOCK();
++			return (ESRCH);
++		}
++		val = tr->ps_cell;
++		KERNEL_UNLOCK();
++		return (sysctl_rdint(oldp, oldlenp, NULL, val));
++
++	case KERN_PUKARA_CELLKILL:
++		if (namelen != 1)
++			return (ENOTDIR);
++		if (newp == NULL)
++			return (EINVAL);
++		if ((error = pukara_privileged(p)) != 0)
++			return (error);
++		if ((error = pukara_newint(newp, newlen, &val)) != 0)
++			return (error);
++		if (val <= 0)
++			return (EINVAL);
++		n = 0;
++		KERNEL_LOCK();
++		error = cell_kill(val, &n);
++		KERNEL_UNLOCK();
++		if (error)
++			return (error);
++		return (sysctl_rdint(oldp, oldlenp, NULL, n));
++
++	case KERN_PUKARA_CELLMAXPROC:
++		if (namelen != 1)
++			return (ENOTDIR);
++		if (newp == NULL)
++			return (sysctl_rdint(oldp, oldlenp, NULL,
++			    cell_maxproc));
++		if ((error = pukara_privileged(p)) != 0)
++			return (error);
++		if ((error = pukara_newint(newp, newlen, &val)) != 0)
++			return (error);
++		KERNEL_LOCK();
++		if (val < 1 || val > cell_maxproc)
++			error = EINVAL;	/* a cap is only ever lowered */
++		else
++			cell_maxproc = val;
++		KERNEL_UNLOCK();
++		return (error);
++
++	case KERN_PUKARA_VEXEC_ADD:
++		if (namelen != 1)
++			return (ENOTDIR);
++		if (newp == NULL)
++			return (EINVAL);
++		if ((error = pukara_privileged(p)) != 0)
++			return (error);
++		if (newlen == 0 || newlen > VEXEC_BUF ||
++		    newlen % SHA256_DIGEST_LENGTH != 0)
++			return (EINVAL);
++		hashes = malloc(newlen, M_TEMP, M_WAITOK);
++		error = copyin(newp, hashes, newlen);
++		if (error == 0) {
++			rw_enter_write(&vexec_lock);
++			if (vexec_mode != PUKARA_VEXEC_OFF)
++				error = EPERM;	/* the list is closed */
++			for (off = 0; error == 0 && off < newlen;
++			    off += SHA256_DIGEST_LENGTH)
++				error = vexec_add(hashes + off);
++			rw_exit_write(&vexec_lock);
++		}
++		free(hashes, M_TEMP, newlen);
++		return (error);
++
++	case KERN_PUKARA_VEXEC_MODE:
++		if (namelen != 1)
++			return (ENOTDIR);
++		if (newp == NULL)
++			return (sysctl_rdint(oldp, oldlenp, NULL, vexec_mode));
++		if ((error = pukara_privileged(p)) != 0)
++			return (error);
++		if ((error = pukara_newint(newp, newlen, &val)) != 0)
++			return (error);
++		rw_enter_write(&vexec_lock);
++		if (val <= vexec_mode || val > PUKARA_VEXEC_ENFORCE)
++			error = EINVAL;	/* the mode only rises */
++		else if (vexec_count == 0)
++			error = ENOENT;	/* an empty list would stop everything */
++		else
++			vexec_mode = val;
++		rw_exit_write(&vexec_lock);
++		if (error == 0)
++			log(LOG_NOTICE, "vexec: mode %d, %d hashes listed\n",
++			    val, vexec_count);
++		return (error);
++
++	case KERN_PUKARA_VEXEC_COUNT:
++		if (namelen != 1)
++			return (ENOTDIR);
++		return (sysctl_rdint(oldp, oldlenp, newp, vexec_count));
++
++	case KERN_PUKARA_VEXEC_DENIED:
++		if (namelen != 1)
++			return (ENOTDIR);
++		return (sysctl_rdint(oldp, oldlenp, newp, vexec_denied));
++
++	default:
++		return (EOPNOTSUPP);
++	}
++}
++
++/*
++ * The table and the cache are allocated once, at boot, so that adding a
++ * hash later never sleeps for four megabytes.
++ */
++void
++pukara_init(void)
++{
++	vexec_table = mallocarray(VEXEC_SLOTS, SHA256_DIGEST_LENGTH,
++	    M_DEVBUF, M_WAITOK | M_ZERO);
++	vexec_cache = mallocarray(VEXEC_CACHE, sizeof(*vexec_cache),
++	    M_DEVBUF, M_WAITOK | M_ZERO);
++}
+diff --git a/sys/kern/kern_sig.c b/sys/kern/kern_sig.c
+index 40ebf21..a7b449d 100644
+--- a/sys/kern/kern_sig.c
++++ b/sys/kern/kern_sig.c
+@@ -40,6 +40,7 @@
+ 
+ #include <sys/param.h>
+ #include <sys/signalvar.h>
++#include <sys/pukara.h>
+ #include <sys/queue.h>
+ #include <sys/namei.h>
+ #include <sys/vnode.h>
+@@ -151,6 +152,10 @@ cansignal(struct proc *p, struct process *qr, int signum)
+ 	struct ucred *uc = p->p_ucred;
+ 	struct ucred *quc = qr->ps_ucred;
+ 
++	/* PukaraBSD prototype: signals stop at the cell boundary. */
++	if (!cell_visible(pr, qr))
++		return (0);
++
+ 	if (uc->cr_uid == 0)
+ 		return (1);		/* root can always signal */
+ 
+diff --git a/sys/kern/kern_sysctl.c b/sys/kern/kern_sysctl.c
+index 4dfe857..7b1412e 100644
+--- a/sys/kern/kern_sysctl.c
++++ b/sys/kern/kern_sysctl.c
+@@ -59,6 +59,7 @@
+ #include <sys/disklabel.h>
+ #include <sys/disk.h>
+ #include <sys/sysctl.h>
++#include <sys/pukara.h>
+ #include <sys/msgbuf.h>
+ #include <sys/vmmeter.h>
+ #include <sys/namei.h>
+@@ -410,6 +411,9 @@ kern_sysctl_dirs(int top_name, int *name, u_int namelen,
+ 	int error;
+ 
+ 	switch (top_name) {
++	case KERN_PUKARA:
++		return (pukara_sysctl(name, namelen, oldp, oldlenp,
++		    newp, newlen, p));
+ #ifndef SMALL_KERNEL
+ 	case KERN_FILE:
+ 		return (sysctl_file(name, namelen, oldp, oldlenp, p));
+@@ -1951,6 +1955,10 @@ again:
+ 		if (pr->ps_flags & PS_EMBRYO)
+ 			continue;
+ 
++		/* PukaraBSD prototype: a cell lists only its own processes. */
++		if (!cell_visible(curproc->p_p, pr))
++			continue;
++
+ 		/*
+ 		 * TODO - make more efficient (see notes below).
+ 		 */
+diff --git a/sys/kern/sys_process.c b/sys/kern/sys_process.c
+index 265843a..0b58be4 100644
+--- a/sys/kern/sys_process.c
++++ b/sys/kern/sys_process.c
+@@ -54,6 +54,7 @@
+ #include <sys/exec.h>
+ #include <sys/proc.h>
+ #include <sys/signalvar.h>
++#include <sys/pukara.h>
+ #include <sys/errno.h>
+ #include <sys/malloc.h>
+ #include <sys/ptrace.h>
+@@ -377,6 +378,14 @@ ptrace_ctrl(struct proc *p, int req, pid_t pid, caddr_t addr, int data)
+ 			goto fail;
+ 		}
+ 
++		/*
++		 *	PukaraBSD prototype: it's outside the tracer's cell
++		 */
++		if (!cell_visible(p->p_p, tr)) {
++			error = ESRCH;
++			goto fail;
++		}
++
+ 		/*
+ 		 *	(3) it's already being traced, or
+ 		 */
+@@ -894,6 +903,10 @@ process_checkioperm(struct proc *p, struct process *tr)
+ {
+ 	int error;
+ 
++	/* PukaraBSD prototype: tracing stops at the cell boundary. */
++	if (!cell_visible(p->p_p, tr))
++		return (ESRCH);
++
+ 	if ((tr->ps_ucred->cr_ruid != p->p_ucred->cr_ruid ||
+ 	    ISSET(tr->ps_flags, PS_SUGIDEXEC | PS_SUGID)) &&
+ 	    (error = suser(p)) != 0)
+diff --git a/sys/sys/proc.h b/sys/sys/proc.h
+index 34f4bcd..5729d65 100644
+--- a/sys/sys/proc.h
++++ b/sys/sys/proc.h
+@@ -268,6 +268,10 @@ struct process {
+ 	uint64_t ps_pledge;		/* [m] pledge promises */
+ 	uint64_t ps_execpledge;		/* [m] execpledge promises */
+ 
++	/* PukaraBSD prototype (sys/pukara.h): both are inherited at fork. */
++	u_int	ps_cell;		/* cell of this process, 0 = host */
++	u_int	ps_cellnext;		/* cell entered at the next exec */
++
+ 	int64_t ps_kbind_cookie;	/* [m] */
+ 	u_long  ps_kbind_addr;		/* [m] */
+ /* an address that can't be in userspace or kernelspace */
+diff --git a/sys/sys/pukara.h b/sys/sys/pukara.h
+new file mode 100644
+index 0000000..8e5cec3
+--- /dev/null
++++ b/sys/sys/pukara.h
+@@ -0,0 +1,84 @@
++/*
++ * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
++ * without the specification and the model that decision AO asks for.
++ *
++ * Copyright (c) 2026 Mosaic Software SpA
++ *
++ * Permission to use, copy, modify, and distribute this software for any
++ * purpose with or without fee is hereby granted, provided that the above
++ * copyright notice and this permission notice appear in all copies.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
++ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
++ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
++ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
++ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
++ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
++ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
++ */
++
++#ifndef _SYS_PUKARA_H_
++#define _SYS_PUKARA_H_
++
++/*
++ * Two prototypes share this header and kern/kern_pukara.c.
++ *
++ * Cells (decision S). A process carries a cell number; 0 means "not in a
++ * cell", which is the host. The number is inherited at fork, kept across
++ * exec, and can never be changed or dropped by a process that has one.
++ * Signals, tracing and the process list stop at the cell. No process in a
++ * cell is root: exec refuses user ID 0 there and ignores set-user-ID bits.
++ *
++ * Load-time verification (decision K). Once switched on, the host context
++ * (cell 0) executes and maps as code only files whose SHA-256 is in a list
++ * that was loaded while the switch was off. Code inside a cell is outside
++ * the check; the cell is the boundary for it.
++ *
++ * Both are driven through sysctl(2), under kern.pukara, so that no system
++ * call number and no libc stub is added:
++ */
++#define	KERN_PUKARA_CELL	1	/* int: own cell; root outside a cell
++					   writes the cell to enter at the
++					   next exec */
++#define	KERN_PUKARA_CELLOF	2	/* node: .pid, int: that process's cell */
++#define	KERN_PUKARA_CELLKILL	3	/* int, write: kill every process of
++					   that cell, for good; old value:
++					   how many were signalled */
++#define	KERN_PUKARA_CELLMAXPROC	4	/* int: most processes in one cell;
++					   can only be lowered */
++#define	KERN_PUKARA_VEXEC_ADD	5	/* write only: n * 32 bytes, SHA-256 */
++#define	KERN_PUKARA_VEXEC_MODE	6	/* int: PUKARA_VEXEC_*; only rises */
++#define	KERN_PUKARA_VEXEC_COUNT	7	/* int, read only: hashes loaded */
++#define	KERN_PUKARA_VEXEC_DENIED 8	/* int, read only: files refused, or
++					   reported in report mode */
++#define	KERN_PUKARA_MAXID	9
++
++#define	PUKARA_VEXEC_OFF	0	/* no check; hashes may be added */
++#define	PUKARA_VEXEC_REPORT	1	/* check and log, refuse nothing */
++#define	PUKARA_VEXEC_ENFORCE	2	/* refuse what is not listed */
++
++#define	PUKARA_VEXEC_MAXHASHES	65536
++#define	PUKARA_VEXEC_MAXFILE	(1024LL * 1024 * 1024)	/* bytes hashed */
++#define	PUKARA_CELL_MAXDYING	64
++
++#ifdef _KERNEL
++struct proc;
++struct process;
++struct vnode;
++
++void	pukara_init(void);
++int	pukara_sysctl(int *, u_int, void *, size_t *, void *, size_t,
++	    struct proc *);
++
++int	cell_visible(struct process *, struct process *);
++int	cell_fork_allowed(struct process *);
++int	cell_exec_allowed(struct proc *);
++int	cell_exec_nosuid(struct process *);
++void	cell_exec_commit(struct process *);
++
++int	vexec_check(struct proc *, struct vnode *, const char *,
++	    const char *);
++int	vexec_noexec_later(struct proc *);
++#endif /* _KERNEL */
++
++#endif /* _SYS_PUKARA_H_ */
+diff --git a/sys/sys/sysctl.h b/sys/sys/sysctl.h
+index ab2f49f..673b5b8 100644
+--- a/sys/sys/sysctl.h
++++ b/sys/sys/sysctl.h
+@@ -193,7 +193,8 @@ struct ctlname {
+ #define	KERN_VIDEO		89	/* struct: video properties */
+ #define	KERN_CLOCKINTR		90	/* node: clockintr */
+ #define	KERN_AUTOCONF_SERIAL	91	/* int: kernel device tree state serial */
+-#define	KERN_MAXID		92	/* number of valid kern ids */
++#define	KERN_PUKARA		92	/* node: PukaraBSD prototypes, sys/pukara.h */
++#define	KERN_MAXID		93	/* number of valid kern ids */
+ 
+ #define	CTL_KERN_NAMES { \
+ 	{ 0, 0 }, \
+@@ -288,6 +289,7 @@ struct ctlname {
+ 	{ "video", CTLTYPE_STRUCT }, \
+  	{ "clockintr", CTLTYPE_NODE }, \
+ 	{ "autoconf_serial", CTLTYPE_INT }, \
++	{ "pukara", CTLTYPE_NODE }, \
+ }
+ 
+ /*
+diff --git a/sys/uvm/uvm_mmap.c b/sys/uvm/uvm_mmap.c
+index 7c55ec1..d76a1f1 100644
+--- a/sys/uvm/uvm_mmap.c
++++ b/sys/uvm/uvm_mmap.c
+@@ -56,6 +56,7 @@
+ #include <sys/proc.h>
+ #include <sys/malloc.h>
+ #include <sys/vnode.h>
++#include <sys/pukara.h>
+ #include <sys/conf.h>
+ #include <sys/signalvar.h>
+ #include <sys/syslog.h>
+@@ -312,6 +313,14 @@ sys_mmap(struct proc *p, void *v, register_t *retval)
+ 			goto out;
+ 		}
+ 
++		/*
++		 * PukaraBSD prototype: a file mapped as code is verified
++		 * like a file that is executed (shared libraries).
++		 */
++		if ((prot & PROT_EXEC) && vp->v_type == VREG &&
++		    (error = vexec_check(p, vp, "mmap", NULL)) != 0)
++			goto out;
++
+ 		/* special case: catch SunOS style /dev/zero */
+ 		if (vp->v_type == VCHR && iszerodev(vp->v_rdev)) {
+ 			flags |= MAP_ANON;
+@@ -350,6 +359,14 @@ sys_mmap(struct proc *p, void *v, register_t *retval)
+ 		/* now check protection */
+ 		maxprot = PROT_EXEC;
+ 
++		/*
++		 * PukaraBSD prototype: a file that was not mapped as code,
++		 * and so not verified, cannot become code through mprotect.
++		 */
++		if ((prot & PROT_EXEC) == 0 && vp->v_type == VREG &&
++		    vexec_noexec_later(p))
++			maxprot = 0;
++
+ 		/* check read access */
+ 		if (fp->f_flag & FREAD)
+ 			maxprot |= PROT_READ;

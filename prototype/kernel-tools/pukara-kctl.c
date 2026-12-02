@@ -1,0 +1,432 @@
+/*
+ * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is.
+ *
+ * pukara-kctl: the userland side of the kernel prototype in
+ * patches/prototype/0101 (cells, load-time verification). One small program
+ * so that the boot test and the broker's workers have something to call.
+ *
+ * Copyright (c) 2026 Mosaic Software SpA
+ *
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+#include <sys/types.h>
+#include <sys/mman.h>
+#include <sys/ptrace.h>
+#include <sys/sysctl.h>
+#include <sys/wait.h>
+
+#include <ctype.h>
+#include <err.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+/*
+ * These mirror sys/sys/pukara.h and sys/sys/sysctl.h of the patched kernel.
+ * The image's /usr/include comes from the unpatched release, so they are
+ * repeated here; test.sh compares them with the patch.
+ */
+#define KERN_PUKARA			92
+#define KERN_PUKARA_CELL		1
+#define KERN_PUKARA_CELLOF		2
+#define KERN_PUKARA_CELLKILL		3
+#define KERN_PUKARA_CELLMAXPROC		4
+#define KERN_PUKARA_VEXEC_ADD		5
+#define KERN_PUKARA_VEXEC_MODE		6
+#define KERN_PUKARA_VEXEC_COUNT		7
+#define KERN_PUKARA_VEXEC_DENIED	8
+
+#define HASHLEN		32
+#define BATCH		1024		/* hashes per sysctl call */
+#define MAXHASHES	65536
+
+static int
+get_int(int id, int extra, int have_extra, int *value)
+{
+	int mib[4] = { CTL_KERN, KERN_PUKARA, id, extra };
+	size_t len = sizeof(*value);
+
+	return (sysctl(mib, have_extra ? 4 : 3, value, &len, NULL, 0));
+}
+
+static int
+set_int(int id, int value, int *old)
+{
+	int mib[3] = { CTL_KERN, KERN_PUKARA, id };
+	size_t len = sizeof(*old);
+
+	return (sysctl(mib, 3, old, old != NULL ? &len : NULL, &value,
+	    sizeof(value)));
+}
+
+static long
+number(const char *text, long low, long high, const char *what)
+{
+	const char *errstr;
+	long value;
+
+	value = strtonum(text, low, high, &errstr);
+	if (errstr != NULL)
+		errx(2, "%s is %s: %s", what, errstr, text);
+	return (value);
+}
+
+static __dead void
+usage(void)
+{
+	fprintf(stderr,
+	    "usage: pukara-kctl cell-exec [-d dir] [-p promises] cell uid gid command [arg ...]\n"
+	    "       pukara-kctl as-user uid gid command [arg ...]\n"
+	    "       pukara-kctl cell-self | cell-of pid | cell-count cell\n"
+	    "       pukara-kctl cell-kill cell | cell-maxproc [n]\n"
+	    "       pukara-kctl vexec-add manifest | vexec-mode report|enforce\n"
+	    "       pukara-kctl vexec-status\n"
+	    "       pukara-kctl try-attach pid | try-mprotect-exec file\n");
+	exit(2);
+}
+
+/* Become uid and gid for good, with one group and nothing left of root. */
+static void
+drop_to(uid_t uid, gid_t gid)
+{
+	if (uid == 0 || gid == 0)
+		errx(1, "user ID 0 and group ID 0 are not accepted");
+	if (setgroups(1, &gid) == -1)
+		err(1, "setgroups");
+	if (setresgid(gid, gid, gid) == -1)
+		err(1, "setresgid");
+	if (setresuid(uid, uid, uid) == -1)
+		err(1, "setresuid");
+	if (getuid() != uid || geteuid() != uid || getgid() != gid ||
+	    getegid() != gid || setuid(0) != -1)
+		errx(1, "privileges were not dropped");
+}
+
+static __dead void
+run(char **argv, const char *dir)
+{
+	static char *env[] = {
+		"PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin",
+		"HOME=/",
+		"TERM=dumb",
+		NULL
+	};
+
+	if (dir != NULL && chdir(dir) == -1)
+		err(1, "chdir %s", dir);
+	/* Nothing of the launcher's open files reaches the command. */
+	if (closefrom(3) == -1)
+		err(1, "closefrom");
+	execve(argv[0], argv, env);
+	err(126, "exec %s", argv[0]);
+}
+
+/*
+ * Enter a cell: name the cell (it takes effect at exec), give up root,
+ * exec. If anything fails nothing runs: there is no fallback outside a
+ * cell (decision R, "fail closed").
+ */
+static __dead void
+cell_exec(int argc, char **argv)
+{
+	const char *dir = NULL, *promises = NULL;
+	int ch, cell, own;
+	uid_t uid;
+	gid_t gid;
+
+	while ((ch = getopt(argc, argv, "d:p:")) != -1) {
+		switch (ch) {
+		case 'd':
+			dir = optarg;
+			break;
+		case 'p':
+			promises = optarg;
+			break;
+		default:
+			usage();
+		}
+	}
+	argc -= optind;
+	argv += optind;
+	if (argc < 4)
+		usage();
+	cell = number(argv[0], 1, INT_MAX, "cell");
+	uid = number(argv[1], 1, UID_MAX - 1, "uid");
+	gid = number(argv[2], 1, GID_MAX - 1, "gid");
+	if (argv[3][0] != '/')
+		errx(2, "the command must be an absolute path");
+
+	if (get_int(KERN_PUKARA_CELL, 0, 0, &own) == -1)
+		err(1, "this kernel has no cells");
+	if (own != 0)
+		errx(1, "already in cell %d", own);
+	if (set_int(KERN_PUKARA_CELL, cell, NULL) == -1)
+		err(1, "cannot ask for cell %d", cell);
+	drop_to(uid, gid);
+	/* A ceiling on what the command and its descendants may pledge. */
+	if (promises != NULL && pledge(NULL, promises) == -1)
+		err(1, "pledge ceiling");
+	run(argv + 3, dir);
+}
+
+static __dead void
+as_user(int argc, char **argv)
+{
+	uid_t uid;
+	gid_t gid;
+
+	if (argc < 4)
+		usage();
+	uid = number(argv[1], 1, UID_MAX - 1, "uid");
+	gid = number(argv[2], 1, GID_MAX - 1, "gid");
+	drop_to(uid, gid);
+	run(argv + 3, NULL);
+}
+
+/* Count the processes of one cell, as the host sees them. */
+static int
+cell_count(int cell)
+{
+	int mib[6] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0,
+	    sizeof(struct kinfo_proc), 0 };
+	struct kinfo_proc *procs;
+	size_t len, i, n;
+	int count = 0, theirs;
+
+	if (sysctl(mib, 6, NULL, &len, NULL, 0) == -1)
+		err(1, "kern.proc");
+	len += len / 4;
+	if ((procs = malloc(len)) == NULL)
+		err(1, NULL);
+	mib[5] = len / sizeof(struct kinfo_proc);
+	if (sysctl(mib, 6, procs, &len, NULL, 0) == -1)
+		err(1, "kern.proc");
+	n = len / sizeof(struct kinfo_proc);
+	for (i = 0; i < n; i++) {
+		if (get_int(KERN_PUKARA_CELLOF, procs[i].p_pid, 1,
+		    &theirs) == 0 && theirs == cell)
+			count++;
+	}
+	free(procs);
+	return (count);
+}
+
+/* Kill a cell and wait until nothing of it is left. */
+static int
+cell_kill(int cell)
+{
+	int round, signalled;
+
+	for (round = 0; round < 200; round++) {
+		if (set_int(KERN_PUKARA_CELLKILL, cell, &signalled) == -1)
+			err(1, "cannot kill cell %d", cell);
+		if (signalled == 0 && cell_count(cell) == 0) {
+			printf("cell %d: empty after %d rounds\n", cell,
+			    round + 1);
+			return (0);
+		}
+		usleep(50000);
+	}
+	warnx("cell %d still has %d processes", cell, cell_count(cell));
+	return (1);
+}
+
+static int
+hexval(int c)
+{
+	if (c >= '0' && c <= '9')
+		return (c - '0');
+	if (c >= 'a' && c <= 'f')
+		return (c - 'a' + 10);
+	return (-1);
+}
+
+/*
+ * Load the hashes of a manifest into the kernel. The manifest has lines
+ * of the form "SHA256 (path) = 64 hex digits"; any other line is an error.
+ * Whoever calls this has verified the manifest's signature first.
+ */
+static int
+vexec_add(const char *path)
+{
+	int mib[3] = { CTL_KERN, KERN_PUKARA, KERN_PUKARA_VEXEC_ADD };
+	unsigned char *buf;
+	char *line = NULL, *hex;
+	size_t size = 0, n = 0, i, done;
+	ssize_t len;
+	FILE *fp;
+
+	if ((fp = fopen(path, "r")) == NULL)
+		err(1, "%s", path);
+	if ((buf = calloc(MAXHASHES, HASHLEN)) == NULL)
+		err(1, NULL);
+	while ((len = getline(&line, &size, fp)) != -1) {
+		if (len > 0 && line[len - 1] == '\n')
+			line[--len] = '\0';
+		if (len == 0)
+			continue;
+		if (strncmp(line, "SHA256 (", 8) != 0 ||
+		    (hex = strrchr(line, '=')) == NULL || hex[1] != ' ' ||
+		    strlen(hex + 2) != HASHLEN * 2 || hex < line + 10 ||
+		    strncmp(hex - 2, ") ", 2) != 0)
+			errx(1, "%s: not a manifest line: %s", path, line);
+		if (n == MAXHASHES)
+			errx(1, "%s: more than %d entries", path, MAXHASHES);
+		hex += 2;
+		for (i = 0; i < HASHLEN; i++) {
+			int hi = hexval(hex[i * 2]), lo = hexval(hex[i * 2 + 1]);
+
+			if (hi == -1 || lo == -1)
+				errx(1, "%s: bad hash: %s", path, line);
+			buf[n * HASHLEN + i] = hi << 4 | lo;
+		}
+		n++;
+	}
+	if (ferror(fp))
+		err(1, "%s", path);
+	fclose(fp);
+	if (n == 0)
+		errx(1, "%s: empty manifest", path);
+	for (done = 0; done < n; done += BATCH) {
+		size_t now = n - done < BATCH ? n - done : BATCH;
+
+		if (sysctl(mib, 3, NULL, NULL, buf + done * HASHLEN,
+		    now * HASHLEN) == -1)
+			err(1, "the kernel refused the hashes");
+	}
+	printf("%zu hashes given to the kernel\n", n);
+	return (0);
+}
+
+static int
+vexec_status(void)
+{
+	static const char *names[] = { "off", "report", "enforce" };
+	int mode, count, denied;
+
+	if (get_int(KERN_PUKARA_VEXEC_MODE, 0, 0, &mode) == -1 ||
+	    get_int(KERN_PUKARA_VEXEC_COUNT, 0, 0, &count) == -1 ||
+	    get_int(KERN_PUKARA_VEXEC_DENIED, 0, 0, &denied) == -1)
+		err(1, "this kernel has no load-time verification");
+	printf("mode=%s hashes=%d refused=%d\n",
+	    mode >= 0 && mode <= 2 ? names[mode] : "?", count, denied);
+	return (0);
+}
+
+/* For tests: does the kernel let us trace that process? */
+static int
+try_attach(pid_t pid)
+{
+	int status;
+
+	if (ptrace(PT_ATTACH, pid, NULL, 0) == -1) {
+		printf("attach refused: %s\n", strerror(errno));
+		return (1);
+	}
+	waitpid(pid, &status, 0);
+	ptrace(PT_DETACH, pid, (caddr_t)1, 0);
+	printf("attached\n");
+	return (0);
+}
+
+/*
+ * For tests: map a file without asking for execution, then ask for it.
+ * Under enforced verification the host context must be refused.
+ */
+static int
+try_mprotect_exec(const char *path)
+{
+	void *p;
+	int fd;
+
+	if ((fd = open(path, O_RDONLY)) == -1)
+		err(1, "%s", path);
+	p = mmap(NULL, 4096, PROT_READ, MAP_PRIVATE, fd, 0);
+	if (p == MAP_FAILED)
+		err(1, "mmap");
+	if (mprotect(p, 4096, PROT_READ | PROT_EXEC) == -1) {
+		printf("mprotect refused: %s\n", strerror(errno));
+		return (1);
+	}
+	printf("mprotect allowed\n");
+	return (0);
+}
+
+int
+main(int argc, char **argv)
+{
+	const char *cmd;
+	int value;
+
+	if (argc < 2)
+		usage();
+	cmd = argv[1];
+	if (strcmp(cmd, "cell-exec") == 0)
+		cell_exec(argc - 1, argv + 1);
+	if (strcmp(cmd, "as-user") == 0)
+		as_user(argc - 1, argv + 1);
+	if (strcmp(cmd, "cell-self") == 0) {
+		if (get_int(KERN_PUKARA_CELL, 0, 0, &value) == -1)
+			err(1, "this kernel has no cells");
+		printf("%d\n", value);
+		return (0);
+	}
+	if (strcmp(cmd, "cell-of") == 0 && argc == 3) {
+		if (get_int(KERN_PUKARA_CELLOF,
+		    number(argv[2], 1, INT_MAX, "pid"), 1, &value) == -1)
+			err(1, "pid %s", argv[2]);
+		printf("%d\n", value);
+		return (0);
+	}
+	if (strcmp(cmd, "cell-count") == 0 && argc == 3) {
+		printf("%d\n", cell_count(number(argv[2], 1, INT_MAX, "cell")));
+		return (0);
+	}
+	if (strcmp(cmd, "cell-kill") == 0 && argc == 3)
+		return (cell_kill(number(argv[2], 1, INT_MAX, "cell")));
+	if (strcmp(cmd, "cell-maxproc") == 0 && argc <= 3) {
+		if (argc == 3 && set_int(KERN_PUKARA_CELLMAXPROC,
+		    number(argv[2], 1, INT_MAX, "n"), NULL) == -1)
+			err(1, "cannot set the cap (it can only be lowered)");
+		if (get_int(KERN_PUKARA_CELLMAXPROC, 0, 0, &value) == -1)
+			err(1, "this kernel has no cells");
+		printf("%d\n", value);
+		return (0);
+	}
+	if (strcmp(cmd, "vexec-add") == 0 && argc == 3)
+		return (vexec_add(argv[2]));
+	if (strcmp(cmd, "vexec-mode") == 0 && argc == 3) {
+		if (strcmp(argv[2], "report") == 0)
+			value = 1;
+		else if (strcmp(argv[2], "enforce") == 0)
+			value = 2;
+		else
+			usage();
+		if (set_int(KERN_PUKARA_VEXEC_MODE, value, NULL) == -1)
+			err(1, "cannot set the mode (it only rises)");
+		return (vexec_status());
+	}
+	if (strcmp(cmd, "vexec-status") == 0)
+		return (vexec_status());
+	if (strcmp(cmd, "try-attach") == 0 && argc == 3)
+		return (try_attach(number(argv[2], 1, INT_MAX, "pid")));
+	if (strcmp(cmd, "try-mprotect-exec") == 0 && argc == 3)
+		return (try_mprotect_exec(argv[2]));
+	usage();
+}
