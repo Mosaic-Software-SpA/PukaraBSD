@@ -7,6 +7,13 @@
 # immutable set-user-ID copy of id under /usr/pukara/test-immutable (see
 # below).
 #
+# A check that something is refused looks at the refusal itself (the error
+# the kernel gives, or the tool's own message where the tool refuses), so
+# that a launcher failing for another reason does not pass it, and it has a
+# positive control: the same action allowed where the rule does not apply.
+# Where the control is refused too, the check shows nothing about the rule;
+# it is then printed as "untested:", with the reason, and not counted.
+#
 #   sh cells-test.sh [path of pukara-kctl]
 #
 # Copyright (c) 2026 Mosaic Software SpA
@@ -20,12 +27,31 @@ U=20007		# an unprivileged user ID, the same in both cells on purpose
 # find its cells dead.
 A=$((1000 + 2 * ($$ % 100000)))
 B=$((A + 1))
-failed=0
-ok()  { echo "ok: $*"; }
+# A third cell, for the control of the cell-kill check only: if that control
+# were ever allowed, it must not destroy A or B. Apart from A and B, and from
+# vexec-test.sh's cells (300000 to 399999).
+C=$((500000 + $$ % 100000))
+failed=0 passed=0 untested=0
+ok()  { echo "ok: $*"; passed=$((passed + 1)); }
 bad() { echo "FAIL: $*"; failed=1; }
-# expect WORDS... : the command after "--" must succeed / must fail.
+untested() { echo "untested: $*"; untested=$((untested + 1)); }
+# yes WHAT COMMAND...: the command must succeed.
 yes() { what=$1; shift; if "$@" >/dev/null 2>&1; then ok "$what"; else bad "$what"; fi; }
-no()  { what=$1; shift; if "$@" >/dev/null 2>&1; then bad "$what"; else ok "$what"; fi; }
+# refused WHAT TEXT COMMAND...: the command must fail, saying TEXT.
+refused() {
+	what=$1 text=$2
+	shift 2
+	out=$("$@" 2>&1)
+	st=$?
+	if [ $st = 0 ]; then
+		bad "$what: it succeeded: $out"
+	else
+		case $out in
+		*"$text"*) ok "$what ($text)" ;;
+		*) bad "$what: exit $st, not '$text': $out" ;;
+		esac
+	fi
+}
 alive() { kill -0 "$1" 2>/dev/null; }
 
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 2; }
@@ -42,10 +68,19 @@ got=$($K cell-exec $A $U $U $K cell-self 2>&1)
     bad "a command started in cell $A reports '$got'"
 got=$($K cell-exec $A $U $U /bin/sh -c "$K cell-self" 2>&1)
 [ "$got" = $A ] && ok "its child inherits the cell" || bad "a child reports '$got'"
-no "a process in a cell cannot name another cell for itself" \
-    $K cell-exec $A $U $U $K cell-exec $B $U $U /usr/bin/true
-no "the tool refuses user ID 0 in a cell" $K cell-exec $A 0 $U /usr/bin/true
-no "the tool refuses group ID 0 in a cell" $K cell-exec $A $U 0 /usr/bin/true
+# Rule 1. Inside a cell the tool refuses on its own, before the kernel is
+# asked, and the check is of that refusal. The kernel's rule (a write of the
+# next cell from a cell fails) cannot be reached: only root may write it, and
+# no process in a cell is root (rule 4).
+got=$($K cell-exec $A $U $U $K cell-exec $B $U $U /usr/bin/true 2>&1)
+case $got in
+*"already in cell $A"*) ok "inside a cell the tool refuses to name another cell (its own check, before the kernel)" ;;
+*) bad "inside a cell, naming another cell: '$got'" ;;
+esac
+untested "rule 1 in the kernel: only root may name a next cell (rule 7), and no process in a cell is root (rule 4)"
+# The tool's own refusals; the control is the first check of this file.
+refused "the tool refuses user ID 0 in a cell" "uid is too small: 0" $K cell-exec $A 0 $U /usr/bin/true
+refused "the tool refuses group ID 0 in a cell" "gid is too small: 0" $K cell-exec $A $U 0 /usr/bin/true
 own=$($K session 2>&1)
 got=$($K cell-exec $A $U $U $K session 2>&1)
 [ -n "$got" ] && [ "$got" != "$own" ] &&
@@ -66,7 +101,7 @@ sleep 2
 # next checks is the cell and not the ordinary rules.
 yes "outside a cell, the same user may signal the process" \
     $K as-user $U $U /bin/kill -0 $pa
-no "from cell $B, the same user cannot signal a process of cell $A" \
+refused "from cell $B, the same user cannot signal a process of cell $A" "No such process" \
     $K cell-exec $B $U $U /bin/kill -TERM $pa
 alive $pa && ok "the process of cell $A is still alive" || bad "the process of cell $A died"
 yes "inside cell $B a process can signal its own cell" \
@@ -81,7 +116,10 @@ got=$($K cell-exec $B $U $U /bin/ps -axo pid 2>/dev/null | grep -cx " *$pb")
 got=$($K cell-exec $B $U $U /bin/ps -axo pid 2>/dev/null | grep -cx " *1")
 [ "$got" = 0 ] && ok "from cell $B, ps does not list init" ||
     bad "from cell $B, ps lists init"
-no "from cell $B, the cell of a process of cell $A cannot be asked" \
+[ "$($K as-user $U $U $K cell-of $pa 2>&1)" = $A ] &&
+    ok "outside a cell, the same user may ask the cell of the process of cell $A" ||
+    bad "outside a cell, the same user cannot ask the cell of the process of cell $A"
+refused "from cell $B, the cell of a process of cell $A cannot be asked" "No such process" \
     $K cell-exec $B $U $U $K cell-of $pa
 # While kern.global_ptrace is 0, OpenBSD's default, an unprivileged user may
 # trace only its own descendants: the ordinary rules would then refuse both
@@ -90,7 +128,7 @@ no "from cell $B, the cell of a process of cell $A cannot be asked" \
 gp=$(sysctl -n kern.global_ptrace)
 sysctl kern.global_ptrace=1 >/dev/null 2>&1 ||
     bad "kern.global_ptrace cannot be set to 1: the next two checks mean nothing"
-no "from cell $B, a process of cell $A cannot be traced" \
+refused "from cell $B, a process of cell $A cannot be traced" "attach refused: No such process" \
     $K cell-exec $B $U $U $K try-attach $pa
 yes "outside a cell, the same user may trace it" \
     $K as-user $U $U $K try-attach $pa
@@ -102,6 +140,7 @@ sysctl kern.global_ptrace=$gp >/dev/null 2>&1 ||
 $K as-user $U $U /bin/sleep 600 &
 ph=$!
 sleep 1
+yes "outside a cell, the same user may signal its own host process" $K as-user $U $U /bin/kill -0 $ph
 got=$($K cell-exec $B $U $U /bin/kill -0 $ph 2>&1)
 case $got in
 *"No such process"*) ok "from cell $B, a host process does not exist for kill" ;;
@@ -116,7 +155,7 @@ case $got in
 esac
 kt=/tmp/pukara-cells-test.kt
 rm -rf $kt && mkdir -m 1777 $kt
-no "from cell $B, ktrace of a host process is refused" \
+refused "from cell $B, ktrace of a host process is refused" "Operation not permitted" \
     $K cell-exec $B $U $U /usr/bin/ktrace -f $kt/cell -p $ph
 yes "outside a cell, the same user may ktrace it" \
     $K as-user $U $U /usr/bin/ktrace -f $kt/host -p $ph
@@ -180,25 +219,48 @@ got=$($K as-user $U $U $suid -u 2>&1)
 got=$($K cell-exec $A $U $U $suid -u 2>&1)
 [ "$got" = $U ] && ok "inside a cell the set-user-ID bit is ignored" ||
     bad "inside a cell the set-user-ID copy of id prints '$got'"
-# This check looks at the outcome rather than at an exit status: the value
-# must not have changed, and the message must carry the kernel's refusal
-# (a launcher that failed would leave the value alone too).
+# Rules 6 and 7: what only host root may do. Each action is refused in the
+# cell (an action allowed there fails the check). Its control is the same
+# action by the same user outside every cell. OpenBSD refuses that user too,
+# and no process in a cell can be root (rule 4), so the refusal in the cell
+# shows nothing about the cell rule: it is printed as untested. Should the
+# control ever be allowed, the refusal in the cell becomes a test of the rule.
+# ordinary WHAT GOT CTL: GOT is the action's result in the cell, CTL the
+# control's (each "exit STATUS: OUTPUT"); both must already have been taken.
+ordinary() {
+	what=$1 got=$2 ctl=$3
+	case $got in
+	"exit 0:"*) bad "$what: allowed in a cell: $got" ;;
+	*"Operation not permitted"*)
+		case $ctl in
+		"exit 0:"*) ok "$what (refused in the cell; the same user may outside a cell)" ;;
+		*) untested "$what: refused in the cell, but OpenBSD refuses the same user outside a cell too ($ctl); no process in a cell can be root (rule 4)" ;;
+		esac ;;
+	*) bad "$what: not the kernel's refusal (EPERM): $got" ;;
+	esac
+}
+# sysctl(8) exits 0 when the kernel refuses a write: the outcome is the value
+# and the message, not the exit status.
 hn=$(sysctl -n kern.hostname)
 got=$($K cell-exec $A $U $U /sbin/sysctl kern.hostname=pukara-cells-test 2>&1)
 now=$(sysctl -n kern.hostname)
-if [ "$now" != "$hn" ]; then
-	bad "inside a cell a privileged sysctl set kern.hostname to '$now'"
-	hostname "$hn"
-else
-	case $got in
-	*"Operation not permitted"*) ok "inside a cell a privileged sysctl is refused" ;;
-	*) bad "inside a cell, a privileged sysctl says '$got'" ;;
-	esac
-fi
-no "inside a cell the mode of load-time verification cannot be set" \
-    $K cell-exec $A $U $U $K vexec-mode enforce
-no "inside a cell another cell cannot be killed" \
-    $K cell-exec $A $U $U $K cell-kill $B
+ctl=$($K as-user $U $U /sbin/sysctl kern.hostname=pukara-cells-test 2>&1)
+after=$(sysctl -n kern.hostname)
+[ "$now" != "$hn" ] && got="exit 0: kern.hostname became '$now'" || got="exit 1: $got"
+[ "$after" != "$hn" ] && ctl="exit 0: kern.hostname became '$after'" || ctl="exit 1: $ctl"
+[ "$(sysctl -n kern.hostname)" = "$hn" ] || hostname "$hn"
+ordinary "rule 6: inside a cell a privileged sysctl is refused" "$got" "$ctl"
+got=$($K cell-exec $A $U $U $K vexec-mode enforce 2>&1)
+got="exit $?: $got"
+ctl=$($K as-user $U $U $K vexec-mode enforce 2>&1)
+ctl="exit $?: $ctl"
+ordinary "rule 7: inside a cell the mode of load-time verification cannot be set" "$got" "$ctl"
+got=$($K cell-exec $A $U $U $K cell-kill $B 2>&1)
+got="exit $?: $got"
+alive $pb || got="exit 0: the process of cell $B died ($got)"
+ctl=$($K as-user $U $U $K cell-kill $C 2>&1)
+ctl="exit $?: $ctl"
+ordinary "rule 7: inside a cell another cell cannot be killed" "$got" "$ctl"
 
 # ---- destroying a cell -----------------------------------------------------
 # A process that forks as fast as it can; killing the cell must still end.
@@ -211,9 +273,10 @@ yes "the host kills cell $A" $K cell-kill $A
 [ "$($K cell-count $A)" = 0 ] && ok "cell $A has no process left" ||
     bad "cell $A still has $($K cell-count $A) processes"
 alive $pb && ok "cell $B was not touched" || bad "the process of cell $B died too"
-no "a destroyed cell cannot be entered again" $K cell-exec $A $U $U /usr/bin/true
+refused "a destroyed cell cannot be entered again" "Device busy" $K cell-exec $A $U $U /usr/bin/true
 yes "the host kills cell $B" $K cell-kill $B
 wait 2>/dev/null
 
-[ $failed = 0 ] && echo "cells: all checks passed" || echo "cells: SOME CHECKS FAILED"
+[ $failed = 0 ] && echo "cells: all $passed checks passed; $untested untested (no test is possible here)" ||
+    echo "cells: SOME CHECKS FAILED"
 exit $failed

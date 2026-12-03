@@ -106,12 +106,20 @@ else
 	cat "$tmp/serve.log"
 	exit 1
 fi
-if grep -q 'pukara-broker: NOT confined' "$tmp/serve.log"; then
-	ok "the broker says it is NOT confined (expected anywhere but OpenBSD)"
-elif grep -q 'pukara-broker: confined' "$tmp/serve.log"; then
-	ok "the broker says it is confined"
+# pledge and unveil exist only on OpenBSD: there the broker must say it is
+# confined, and nothing else; anywhere else, that it is not.
+said=$(grep -E '^pukara-broker: (confined|NOT confined|confinement failed)' "$tmp/serve.log")
+if [ "$(uname -s)" = OpenBSD ]; then
+	if [ "$said" = "pukara-broker: confined" ]; then
+		ok "the broker says it is confined"
+	else
+		fail "on OpenBSD the broker must be confined, it says: ${said:-nothing}"
+	fi
 else
-	fail "the broker says whether it is confined"
+	case $said in
+	"pukara-broker: NOT confined"*) ok "the broker says it is NOT confined (expected anywhere but OpenBSD)" ;;
+	*) fail "off OpenBSD the broker must say it is NOT confined, it says: ${said:-nothing}" ;;
+	esac
 fi
 
 # Happy path: ask for 3, approve 2, dispatch 2.

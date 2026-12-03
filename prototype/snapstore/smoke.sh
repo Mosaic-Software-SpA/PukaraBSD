@@ -181,7 +181,7 @@ else
     ok "a snapshot of cell smoke cannot be restored as cell other"
 fi
 
-if mkfifo "$ws/a-fifo" 2> /dev/null; then
+if mkfifo "$ws/a-fifo" 2> "$tmp/mkfifo.err"; then
     out=$(snap take smoke "$ws" "with a fifo" 2>&1)
     rc=$?
     case $out in
@@ -195,7 +195,8 @@ if mkfifo "$ws/a-fifo" 2> /dev/null; then
     fi
     rm "$ws/a-fifo"
 else
-    echo "skip: mkfifo is not available here; the fifo check was NOT run"
+    # A check that cannot run is not passed.
+    fail "mkfifo failed, so the fifo check could not run: $(cat "$tmp/mkfifo.err")"
 fi
 
 # The same tree as another cell: stored again, in that cell's own directory.
