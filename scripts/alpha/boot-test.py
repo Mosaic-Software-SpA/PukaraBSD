@@ -45,8 +45,18 @@
 # QEMU dies is tried once more, and the step says so; a second death fails
 # the step, with QEMU's complaint as the reason.
 #
+# A step passes only if every check in it ran and passed. A negative check
+# (something is refused, absent or not running) has a positive control
+# beside it: the same check succeeding where it should, so that the refusal
+# is known to come from the rule under test. A refusal is checked by its
+# outcome (the error, the kernel's count and log), not by an exit status
+# alone. A script run in the guest that prints a line starting with "skip"
+# makes its step a SKIP, not a PASS: a check in it did not run.
+#
 # Exit status: 1 if a step failed; else 2 if the image or its secrets are
-# missing and a selected step needed them; else 0 (130 if interrupted).
+# missing and a selected step needed them; else 3 if a step was skipped (in a
+# run with --only, a step that was not selected does not count); else 0, and
+# only then did every step run and pass (130 if interrupted).
 #
 # Copyright (c) 2026 Mosaic Software SpA
 # SPDX-License-Identifier: ISC
@@ -99,6 +109,8 @@ NEW_GATES = ("check-immutable",)
 CRATES = {"broker": "pukara-broker", "egress-proxy": "pukara-egress", "snapstore": "pukara-snap"}
 KCTL = "/usr/pukara/bin/pukara-kctl"
 TESTS = "/usr/pukara/share/tests"
+# The port of check-listening's control (a listener on 127.0.0.1).
+LISTEN_PORT = 2999
 
 FIXED = ("preflight", "secure-boot-refuses-unsigned", "boot", "kernel-identity",
          "installer-verified", "defaults", "vexec", "cells", "shutdown", "base-kernel-fallback")
@@ -126,6 +138,9 @@ NO_ROOT = re.compile(rb"root device: ")
 HEX64 = re.compile(r"\b[0-9a-f]{64}\b")
 
 PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
+# The one reason a step may be skipped without failing the run, and only in
+# a run with --only.
+NOT_SELECTED = "not selected (--only)"
 
 
 def say(message):
@@ -255,6 +270,12 @@ class Report:
 
     def failed(self):
         return any(row[1] == FAIL for row in self.rows)
+
+    def skipped(self, partial):
+        """The steps skipped for a reason that must fail the run: any SKIP in
+        a full run; in a partial run (--only), any but "not selected"."""
+        return [row[0] for row in self.rows
+                if row[1] == SKIP and not (partial and row[2] == NOT_SELECTED)]
 
 
 class Run:
@@ -416,6 +437,20 @@ def compare_hash(checks, path, status, output, want, source):
         checks.ok(f"sha256 of {path} is the expected {short(have)}")
     else:
         checks.bad(f"sha256 of {path} is {have}, not the expected {want} ({source})")
+
+
+SKIP_LINE = re.compile(r"^\s*skip\b.*$", re.I | re.M)
+
+
+def delegated(status, output):
+    """The result of a script run in the guest: PASS only if it exited 0 and
+    no line of its output says that a check was skipped."""
+    if status != 0:
+        return FAIL, f"exit {status}: {last_line(output)}"
+    skipped = SKIP_LINE.search(output)
+    if skipped:
+        return SKIP, f"exit 0, but a check did not run: {skipped.group(0).strip()}"
+    return PASS, f"exit 0: {last_line(output)}"
 
 
 # ---- 1. preflight ------------------------------------------------------------
@@ -653,7 +688,7 @@ def secure_boot(run):
     step = "secure-boot-refuses-unsigned"
     run.report.begin(step)
     if not run.selected(step):
-        return run.report.add(step, SKIP, "not selected (--only)")
+        return run.report.add(step, SKIP, NOT_SELECTED)
     if not run.tools_ok:
         return run.report.add(step, SKIP, "host tools are missing (see preflight)")
     for path in (LOADER_UNSIGNED, LOADER_SIGNED):
@@ -676,7 +711,9 @@ def secure_boot(run):
         (reached, control), second = twice("signed loader", lambda suffix: try_loader(
             run, "sb-signed" + suffix, LOADER_SIGNED, source, False))
     except subprocess.CalledProcessError as error:
-        return run.report.add(step, SKIP, f"could not make the test disk: {' '.join(error.cmd)}: "
+        # The tools were there (preflight), so this is a failure of the test
+        # itself, not a missing input: the step did not test anything.
+        return run.report.add(step, FAIL, f"could not make the test disk: {' '.join(error.cmd)}: "
                               f"{last_line(error.stderr or '')}", "\n".join(detail))
     except GuestError as error:
         return run.report.add(step, FAIL, str(error), "\n".join(detail))
@@ -856,9 +893,15 @@ def step_defaults(run, shell):
     checks = Checks(shell)
     _, flags = shell.out("rcctl get sshd flags")
     checks.check(flags.strip() == "NO", f"rcctl get sshd flags: {flags.strip() or '(nothing)'}")
-    _, processes = shell.out("ps -axo pid,comm | awk '$2 ~ /^sshd/'")
-    checks.check(not processes.strip(), "no sshd process" if not processes.strip()
-                 else f"sshd runs: {' '.join(processes.split())}")
+    # The control: the same listing must show init, or an empty answer
+    # (ps failing, say) would read as "no sshd".
+    _, processes = shell.out("ps -axo pid,comm")
+    sshd = [" ".join(line.split()) for line in processes.splitlines() if re.match(r"\s*\d+\s+sshd", line)]
+    if not re.search(r"^\s*1\s+init\s*$", processes, re.M):
+        checks.bad(f"ps -axo pid,comm does not list init (the control): {last_line(processes)}")
+    else:
+        checks.check(not sshd, "no sshd process (ps lists init, the control)" if not sshd
+                     else f"sshd runs: {'; '.join(sshd)}")
     _, volumes = shell.out("bioctl softraid0")
     crypto = {disk: state for state, disk in re.findall(
         r"^softraid0\s+\d+\s+(\S+)\s+\d+\s+(sd\d+)\s+CRYPTO\s*$", volumes, re.M)}
@@ -892,8 +935,21 @@ def gate_step(name):
             if name in NEW_GATES:
                 return SKIP, "not in this image"
             return FAIL, f"{path} is not in this image"
+        control = ""
+        if name == "check-listening":
+            # The control: with something listening on the loopback address
+            # the gate must fail and name it, or "nothing listens" proves
+            # nothing. The listener is stopped before the gate runs for real.
+            status, output = shell.out(
+                f"(nc -l 127.0.0.1 {LISTEN_PORT} >/dev/null 2>&1 & p=$!; sleep 2; "
+                f"sh {path} </dev/null 2>&1; s=$?; kill $p; wait $p 2>/dev/null; exit $s)", timeout=600)
+            if status != 1 or not re.search(rf"127\.0\.0\.1\.{LISTEN_PORT}\b", output):
+                return FAIL, (f"control: with a listener on 127.0.0.1 port {LISTEN_PORT} the gate gave exit "
+                              f"{status} and did not name it ({last_line(output)}): its verdict proves nothing")
+            control = f"control: a listener on 127.0.0.1 port {LISTEN_PORT} made it fail and was named; "
         status, output = shell.out(f"sh {path} </dev/null 2>&1", timeout=1800)
-        return (PASS if status == 0 else FAIL), f"exit {status}: {last_line(output)}"
+        result, note = delegated(status, output)
+        return result, control + note
     return step
 
 
@@ -906,7 +962,6 @@ def step_vexec(run, shell):
     _, lines = shell.out(f"wc -l <{manifest}")
     _, distinct = shell.out(f"awk '{{print $NF}}' {manifest} | sort -u | wc -l")
     lines, distinct = number(lines), number(distinct)
-    refused = int(state.group(3)) if state else None
     if status != 0 or not state:
         checks.bad(f"{KCTL} vexec-status: {last_line(output)}")
     elif state.group(1) != "enforce":
@@ -924,25 +979,7 @@ def step_vexec(run, shell):
         checks.bad(f"mode=enforce, but {state.group(2)} hashes for {lines} lines ({distinct} different) "
                    f"in {manifest}")
 
-    # The copy is on /usr: /tmp is noexec on the image (plans 07 and 26), and
-    # there the exec would fail with "Permission denied" before the kernel
-    # checks the file, so its refusal and its count would not be tested.
-    probe = "/usr/pukara/test-work/x.$$"
-    status, output = shell.out(f"install -d -o root -g wheel -m 755 /usr/pukara/test-work && "
-                               f"cp /bin/echo {probe} && echo >>{probe} && chmod 755 {probe}")
-    if status != 0:
-        checks.bad(f"could not make a changed copy of /bin/echo: {last_line(output)}")
-    else:
-        status, output = shell.out(f"{probe} hi")
-        ran = status == 0 or re.search(r"^hi$", output, re.M)
-        _, after = shell.out(f"{KCTL} vexec-status")
-        shell.out(f"rm -f {probe}")
-        later = re.search(r"refused=(\d+)", after)
-        counted = (f"; the kernel's refusals went from {refused} to {later.group(1)}"
-                   if later and refused is not None else "")
-        checks.check(not ran, (f"a changed copy of /bin/echo ran (exit {status})" if ran else
-                               f"a changed copy of /bin/echo did not run (exit {status}: "
-                               f"{last_line(output)}){counted}"))
+    probe(shell, checks)
 
     test = f"{TESTS}/vexec-test.sh"
     status, _ = shell.out(f"test -f {test}")
@@ -950,8 +987,59 @@ def step_vexec(run, shell):
         checks.bad(f"{test} is not in this image")
     else:
         status, output = shell.out(f"sh {test} </dev/null 2>&1", timeout=1800)
-        checks.check(status == 0, f"vexec-test.sh exit {status}: {last_line(output)}")
+        result, note = delegated(status, output)
+        checks.add(result, f"vexec-test.sh {note}")
     return checks.outcome()
+
+
+def probe(shell, checks):
+    """A changed copy of /bin/echo must be refused by the kernel. The copies
+    are on /usr: /tmp is noexec on the image (plans 07 and 26), and there the
+    exec would fail with "Permission denied" (EACCES) before the kernel looks
+    at the file. Both are immutable, so that only the hash can refuse the
+    changed one: a copy that can change is refused as "not immutable", even an
+    exact one, and would show nothing about a changed program. The exact copy
+    is the control; it must run, or the refusal of the other proves nothing.
+    The refusal must be the kernel's: EPERM, the kernel's count up by exactly
+    one, and its log line naming the file, "not listed" and the copy's hash.
+    Immutable at securelevel 2, the copies stay in this run's layer."""
+    status, output = shell.out(
+        "install -d -o root -g wheel -m 755 /usr/pukara/test-work && "
+        "d=$(mktemp -d /usr/pukara/test-work/probe.XXXXXXXXXX) && chmod 755 $d && "
+        "cp /bin/echo $d/same && cp /bin/echo $d/changed && echo >>$d/changed && "
+        "chmod 755 $d/same $d/changed && chflags schg $d/same $d/changed && echo PROBE=$d")
+    made = re.search(r"^PROBE=(\S+)$", output, re.M)
+    if status != 0 or not made:
+        return checks.bad(f"could not make the immutable copies of /bin/echo: {last_line(output)}")
+    where = made.group(1)
+    status, output = shell.out(f"{where}/same hi")
+    if status != 0 or not re.search(r"^hi$", output, re.M):
+        return checks.bad(f"control: an immutable exact copy of /bin/echo did not run (exit {status}: "
+                          f"{last_line(output)}), so a refusal of the changed copy would prove nothing")
+    checks.ok("control: an immutable exact copy of /bin/echo runs")
+    _, digest = shell.out(f"sha256 -q {where}/changed")
+    _, before = shell.out(f"{KCTL} vexec-status")
+    status, output = shell.out(f"{where}/changed hi")
+    _, after = shell.out(f"{KCTL} vexec-status")
+    _, logged = shell.out(f"dmesg | grep -F 'vexec: refused exec of {where}/changed by ' | tail -n 1")
+    if status == 0 or re.search(r"^hi$", output, re.M):
+        return checks.bad(f"a changed copy of /bin/echo ran (exit {status})")
+    if "Operation not permitted" not in output:
+        checks.bad(f"a changed copy of /bin/echo did not run, but not by the kernel's refusal (EPERM): "
+                   f"exit {status}: {last_line(output)}")
+    else:
+        checks.ok(f"a changed copy of /bin/echo is refused with EPERM ({last_line(output)})")
+    counts = [number(text.partition("refused=")[2]) for text in (before, after)]
+    if None in counts or counts[1] != counts[0] + 1:
+        checks.bad(f"the kernel's refusals went from {counts[0]} to {counts[1]}, not up by one")
+    else:
+        checks.ok(f"the kernel's refusals went from {counts[0]} to {counts[1]}")
+    want = hex64(digest)
+    if not want or f": not listed, sha256 {want}" not in logged:
+        checks.bad(f"the kernel's log has no line 'refused exec of {where}/changed ...: not listed, "
+                   f"sha256 {want}' (it has: {logged.strip() or 'nothing'})")
+    else:
+        checks.ok(f"the kernel logged it: {logged.strip()}")
 
 
 def step_cells(run, shell):
@@ -960,7 +1048,7 @@ def step_cells(run, shell):
     if status != 0:
         return FAIL, f"{test} is not in this image"
     status, output = shell.out(f"sh {test} </dev/null 2>&1", timeout=1800)
-    return (PASS if status == 0 else FAIL), f"exit {status}: {last_line(output)}"
+    return delegated(status, output)
 
 
 def prototype_step(crate):
@@ -977,7 +1065,7 @@ def prototype_step(crate):
         # Each smoke test makes its own directory under /tmp, finds its
         # workers beside itself ($0), and is given the program by full path.
         status, output = shell.out(f"(cd /tmp && exec sh {smoke} {program}) </dev/null 2>&1", timeout=1800)
-        return (PASS if status == 0 else FAIL), f"exit {status}: {last_line(output)}"
+        return delegated(status, output)
     return step
 
 
@@ -1000,7 +1088,7 @@ def session(run):
     names = run.order()[2:-1]   # boot ... shutdown
     if not any(run.selected(name) for name in names):
         for name in names:
-            run.report.add(name, SKIP, "not selected (--only)")
+            run.report.add(name, SKIP, NOT_SELECTED)
         return
     if run.missing or not run.tools_ok:
         reason = NO_IMAGE if run.missing else "host tools are missing (see preflight)"
@@ -1032,7 +1120,7 @@ def session(run):
         run.report.begin(name)
         # shutdown always runs: it ends the session.
         if not run.selected(name) and name != "shutdown":
-            run.report.add(name, SKIP, "not selected (--only)")
+            run.report.add(name, SKIP, NOT_SELECTED)
             index += 1
             continue
         if dead:
@@ -1093,10 +1181,12 @@ def base_attempt(run, label, fresh=False):
             # shell could not run it or it was killed, which shows nothing.
             if status == 0:
                 checks.bad(f"pukara-kctl vexec-status works on /bsd.base: {last_line(output)}")
-            elif status < 126:
+            elif status < 126 and "this kernel has no load-time verification" in output:
+                # The control is the vexec step: the same command works on /bsd.
                 checks.ok(f"pukara-kctl vexec-status fails, as it must here (exit {status}: {last_line(output)})")
             else:
-                checks.bad(f"pukara-kctl could not run on /bsd.base (exit {status}: {last_line(output)})")
+                checks.bad(f"pukara-kctl vexec-status on /bsd.base did not fail for want of the kernel's "
+                           f"interface (exit {status}: {last_line(output)})")
         status, output = shell.out("sha256 -q /bsd.base")
         compare_hash(checks, "/bsd.base", status, output, run.base_kernel_sha256,
                      "base_kernel_sha256 of pukara-image.txt, else 'base kernel (bsd)' of report/summary.txt")
@@ -1118,7 +1208,7 @@ def base_kernel(run):
     step = "base-kernel-fallback"
     run.report.begin(step)
     if not run.selected(step):
-        return run.report.add(step, SKIP, "not selected (--only)")
+        return run.report.add(step, SKIP, NOT_SELECTED)
     if run.missing:
         return run.report.add(step, SKIP, NO_IMAGE)
     if not run.tools_ok:
@@ -1179,8 +1269,14 @@ def finish(run, interrupted):
         code, meaning = 1, "a step failed"
     elif run.missing and run.needs_image():
         code, meaning = 2, "no step failed, but the image or its secrets are missing"
+    elif run.report.skipped(bool(run.only)):
+        skipped = run.report.skipped(bool(run.only))
+        code, meaning = 3, (f"no step failed, but {len(skipped)} step(s) did not run: {', '.join(skipped)}"
+                            + ("" if run.only else " (in a full run every step must run)"))
+    elif run.only:
+        code, meaning = 0, "partial run (--only): every selected step ran and passed; the others were not run"
     else:
-        code, meaning = 0, "no step failed"
+        code, meaning = 0, "every step ran and passed"
 
     width = max(len(row[0]) for row in rows)
     table = [f"PukaraBSD alpha boot test, run {run.stamp}", "",
