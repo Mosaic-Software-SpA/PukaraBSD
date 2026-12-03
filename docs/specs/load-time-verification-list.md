@@ -106,7 +106,7 @@ Each is a testable statement about the prototype.
 15. In a cell nothing is checked: not the exec that enters it, nor its interpreter, nor anything run or mapped there.
 16. The counter never wraps, and at most ten refusal lines a second reach the log.
 
-`vexec-test.sh`, in `enforce` mode only, checks rules 4, 7 (not for an interpreter), 10 to 12, the writer half of 13, and 15 for the exec that enters a cell, the reasons "not immutable", "not listed" and "open for writing" in the log, and the count. Its 23 checks passed twice in one boot on 2026-12-02. By hand, an unlisted copy of `/bin/echo` ran in `report` and was logged as "would refuse", and dynamically linked programs ran in `enforce`. Nothing else above has a test.
+`vexec-test.sh`, in `enforce` mode only, checks rules 4, 7 (not for an interpreter), 10 to 12, the writer half of 13, and 15 for the exec that enters a cell. Each refusal is checked by its outcome: `EPERM`, the count up by exactly one, and the log line with its reason ("not immutable", "not listed" or "open for writing"); each `mprotect` refusal by `EACCES` with the count unchanged, against the same call allowed in a cell; and the count's rise over the whole test must equal the refusals checked. Its 21 checks passed on 2026-12-03; the 23 of the version before (which checked an absolute count, and the log for three refusals only) passed twice in one boot on 2026-12-02. By hand, an unlisted copy of `/bin/echo` ran in `report` and was logged as "would refuse", and dynamically linked programs ran in `enforce`. Nothing else above has a test.
 
 ## Errors and what happens
 | Error | What happens |
