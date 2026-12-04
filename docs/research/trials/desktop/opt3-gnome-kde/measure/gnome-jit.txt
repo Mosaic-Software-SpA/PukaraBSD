@@ -1,0 +1,7 @@
+# JIT markers found in ELF files (byte strings; evidence, not proof)
+/usr/local/lib/libjavascriptcoregtk-4.1.so.4.5 [webkitgtk41-2.54.0p0.tgz]: JavaScriptCore (WebKit) with its JIT options
+/usr/local/lib/libjavascriptcoregtk-6.0.so.4.5 [webkitgtk60-2.54.0p0.tgz]: JavaScriptCore (WebKit) with its JIT options
+/usr/local/lib/libmozjs-140.so.0.0 [spidermonkey140-140.16.0v1.tgz]: SpiderMonkey Warp (Ion) JIT
+/usr/local/lib/libpcre2-8.so.0.9 [pcre2-10.48.tgz]: PCRE2 JIT entry point
+# in the X sets
+/usr/X11R6/lib/libgallium_dri.so: Mesa llvmpipe (LLVM code generation for software rendering)

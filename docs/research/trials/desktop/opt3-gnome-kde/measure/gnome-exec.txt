@@ -1,0 +1,29 @@
+# commands the packages run at install or removal (pkg_add, as root)
+accountsservice-23.13.9p1.tgz: @unexec-delete rm -rf /var/db/AccountsService/icons/*
+accountsservice-23.13.9p1.tgz: @unexec-delete rm -rf /var/db/AccountsService/users/*
+appstream-1.2.0.tgz: @exec %D/bin/appstreamcli refresh --force >/dev/null 2>&1 || true
+appstream-1.2.0.tgz: @unexec rm -rf /var/cache/swcatalog
+dbus-1.16.2p1v0.tgz: @exec /usr/local/bin/dbus-uuidgen --ensure=/etc/machine-id
+desktop-file-utils-0.28p0.tgz: @unexec-delete rm -f %D/share/applications/mimeinfo.cache
+gdk-pixbuf-2.44.8.tgz: @unexec-delete rm -f %D/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache
+glib2-2.88.3p1.tgz: @unexec-delete rm -f %D/lib/gio/modules/giomodule.cache
+glib2-2.88.3p1.tgz: @unexec-delete rm -f %D/share/glib-2.0/schemas/gschemas.compiled
+gtk+3-3.24.52.tgz: @unexec-delete rm -f %D/lib/gtk-3.0/3.0.0/immodules.cache
+gtk4-update-icon-cache-4.22.5.tgz: @exec-update /usr/bin/find %D/share/icons -type d -mindepth 1 -maxdepth 1 -exec %D/bin/gtk-update-icon-cache -q -t -f {} \; 2>/dev/null || true
+ibus-1.5.34.tgz: @exec %D/bin/dconf update
+ibus-1.5.34.tgz: @unexec-delete %D/bin/dconf update
+ibus-1.5.34.tgz: @unexec-delete rm -f /etc/dconf/db/ibus
+ibus-1.5.34.tgz: @unexec-delete rm -rf /var/cache/ibus/*
+pulseaudio-17.0p4.tgz: @unexec-delete rm -rf /var/db/pulse
+shared-mime-info-2.5.1.tgz: @unexec-delete find %D/share/mime/ -type f ! -name freedesktop.org.xml -exec rm -f '{}' \+
+shared-mime-info-2.5.1.tgz: @unexec-delete find %D/share/mime/* -maxdepth 0 -type d ! -name packages -exec rm -rf '{}' \+
+# accounts made (@newuser)
+_avahi (avahi-0.9rc5p0.tgz)
+_colord (colord-1.4.8.tgz)
+_cups (cups-libs-2.4.19p0.tgz)
+_dbus (dbus-1.16.2p1v0.tgz)
+_gdm (gdm-48.0p14.tgz)
+_geoclue (geoclue2-2.8.2p0.tgz)
+_polkitd (polkit-127p0.tgz)
+_pulse (pulseaudio-17.0p4.tgz)
+_saned (sane-backends-1.4.0p3.tgz)

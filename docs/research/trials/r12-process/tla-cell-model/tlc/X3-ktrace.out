@@ -1,0 +1,71 @@
+WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
+Picked up JAVA_TOOL_OPTIONS: 
+TLC2 Version 2026.12.01.201816 (rev: faafd17)
+Running breadth-first search Model-Checking with fp 18 and seed 1632498676393300098 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /model/MC.tla
+Parsing file /model/CellModel.tla
+Parsing file /tmp/tlc-12335796660626516214/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-12335796660626516214/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-12335796660626516214/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-12335796660626516214/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module CellModel
+Semantic processing of module MC
+Linting of module CellModel
+Linting of module MC
+Starting... (2026-12-03 06:00:55)
+Computing initial states...
+Error: Invariant X3Ktrace is violated by the initial state:
+/\ pr = [ p1 |->
+      [ uid |-> <<1000, 1000, 1000>>,
+        gid |-> <<1000, 1000, 1000>>,
+        groups |-> {1000},
+        cell |-> 1,
+        next |-> 0,
+        nthr |-> 1,
+        parent |-> "init",
+        st |-> "alive",
+        forking |-> 0,
+        execing |-> FALSE,
+        efile |-> "plain",
+        estrip |-> FALSE,
+        tracer |-> "none",
+        killed |-> FALSE ],
+  p2 |->
+      [ uid |-> <<1000, 1000, 1000>>,
+        gid |-> <<1000, 1000, 1000>>,
+        groups |-> {1000},
+        cell |-> 0,
+        next |-> 0,
+        nthr |-> 1,
+        parent |-> "init",
+        st |-> "alive",
+        forking |-> 0,
+        execing |-> FALSE,
+        efile |-> "plain",
+        estrip |-> FALSE,
+        tracer |-> "none",
+        killed |-> FALSE ],
+  p3 |->
+      [ uid |-> <<0, 0, 0>>,
+        gid |-> <<0, 0, 0>>,
+        groups |-> {0},
+        cell |-> 0,
+        next |-> 0,
+        nthr |-> 1,
+        parent |-> "init",
+        st |-> "alive",
+        forking |-> 0,
+        execing |-> FALSE,
+        efile |-> "plain",
+        estrip |-> FALSE,
+        tracer |-> "none",
+        killed |-> FALSE ] ]
+/\ cap = 2
+/\ dying = {}
+
+Finished in 00s at (2026-12-03 06:00:56)
+run-tlc.sh: TLC exit status 12

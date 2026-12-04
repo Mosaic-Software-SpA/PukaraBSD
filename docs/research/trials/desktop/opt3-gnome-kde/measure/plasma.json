@@ -1,0 +1,1629 @@
+{
+ "autostart": [],
+ "base_listed": 919,
+ "conflicts": [],
+ "download": 2145988976,
+ "exec": [
+  [
+   "accountsservice-23.13.9p1.tgz",
+   "@unexec-delete rm -rf /var/db/AccountsService/icons/*"
+  ],
+  [
+   "accountsservice-23.13.9p1.tgz",
+   "@unexec-delete rm -rf /var/db/AccountsService/users/*"
+  ],
+  [
+   "dbus-1.16.2p1v0.tgz",
+   "@exec /usr/local/bin/dbus-uuidgen --ensure=/etc/machine-id"
+  ],
+  [
+   "desktop-file-utils-0.28p0.tgz",
+   "@unexec-delete rm -f %D/share/applications/mimeinfo.cache"
+  ],
+  [
+   "docbook-4.5p5.tgz",
+   "@exec-add ln -sf /var/db/xmlcatalog /etc/xml/catalog"
+  ],
+  [
+   "docbook-4.5p5.tgz",
+   "@unexec-delete rm /etc/xml/catalog"
+  ],
+  [
+   "gdk-pixbuf-2.44.8.tgz",
+   "@unexec-delete rm -f %D/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
+  ],
+  [
+   "glib2-2.88.3p1.tgz",
+   "@unexec-delete rm -f %D/lib/gio/modules/giomodule.cache"
+  ],
+  [
+   "glib2-2.88.3p1.tgz",
+   "@unexec-delete rm -f %D/share/glib-2.0/schemas/gschemas.compiled"
+  ],
+  [
+   "gtk+2-2.24.33p8.tgz",
+   "@unexec-delete rm -f %D/lib/gtk-2.0/2.10.0/immodules.cache"
+  ],
+  [
+   "gtk+3-3.24.52.tgz",
+   "@unexec-delete rm -f %D/lib/gtk-3.0/3.0.0/immodules.cache"
+  ],
+  [
+   "gtk4-update-icon-cache-4.22.5.tgz",
+   "@exec-update /usr/bin/find %D/share/icons -type d -mindepth 1 -maxdepth 1 -exec %D/bin/gtk-update-icon-cache -q -t -f {} \\; 2>/dev/null || true"
+  ],
+  [
+   "ibus-1.5.34.tgz",
+   "@exec %D/bin/dconf update"
+  ],
+  [
+   "ibus-1.5.34.tgz",
+   "@unexec-delete %D/bin/dconf update"
+  ],
+  [
+   "ibus-1.5.34.tgz",
+   "@unexec-delete rm -f /etc/dconf/db/ibus"
+  ],
+  [
+   "ibus-1.5.34.tgz",
+   "@unexec-delete rm -rf /var/cache/ibus/*"
+  ],
+  [
+   "pulseaudio-17.0p4.tgz",
+   "@unexec-delete rm -rf /var/db/pulse"
+  ],
+  [
+   "shared-mime-info-2.5.1.tgz",
+   "@unexec-delete find %D/share/mime/ -type f ! -name freedesktop.org.xml -exec rm -f '{}' \\+"
+  ],
+  [
+   "shared-mime-info-2.5.1.tgz",
+   "@unexec-delete find %D/share/mime/* -maxdepth 0 -type d ! -name packages -exec rm -rf '{}' \\+"
+  ]
+ ],
+ "files": 192761,
+ "installed": 6531992424,
+ "jit": [
+  [
+   "/usr/local/lib/libQt6Qml.so.9.0",
+   [
+    "QV4_JIT_CALL_THRESHOLD"
+   ],
+   "qt6-qtdeclarative-6.11.2.tgz"
+  ],
+  [
+   "/usr/local/lib/libpcre2-8.so.0.9",
+   [
+    "pcre2_jit_compile"
+   ],
+   "pcre2-10.48.tgz"
+  ]
+ ],
+ "kinds": {
+  "elf-exec": 1,
+  "elf-pie-program": 1058,
+  "elf-shared-object": 2820,
+  "other": 68,
+  "script": 388
+ },
+ "label": "plasma",
+ "listed": 4335,
+ "listed_bytes": 2336392243,
+ "listed_distinct": 4155,
+ "newusers": [
+  [
+   "_avahi",
+   "avahi-0.9rc5p0.tgz"
+  ],
+  [
+   "_cups",
+   "cups-libs-2.4.19p0.tgz"
+  ],
+  [
+   "_dbus",
+   "dbus-1.16.2p1v0.tgz"
+  ],
+  [
+   "_geoclue",
+   "geoclue2-2.8.2p0.tgz"
+  ],
+  [
+   "_polkitd",
+   "polkit-127p0.tgz"
+  ],
+  [
+   "_pulse",
+   "pulseaudio-17.0p4.tgz"
+  ]
+ ],
+ "packages": {
+  "abseil-cpp-20260817.0.tgz": "a1a09582e3cfd1d426b5e3f1eb81a2e2d2e00419b1e9cdff5da09dd955a91171",
+  "accounts-qml-module-0.7.tgz": "d5e1d8dbe86f1138acafd6cd99fabde99efd420042d47f3dc7d2e620ed3788f1",
+  "accountsservice-23.13.9p1.tgz": "17ee2d08a0aba92d2523556936c8c9fd1166ab2ed9ce908d542ea407478d04be",
+  "adwaita-icon-theme-50.0.tgz": "6e371156461698f7760ff54fe34f4450fdb4a92cb5091b5ebe33ab4106c397f3",
+  "adwaita-icon-theme-legacy-46.2p0.tgz": "be3daa28e923f142e92896a95b30a4d5ba1518504a980e71d8f7fed1f6fb6115",
+  "aom-3.14.1p0.tgz": "61915b2e2c033cb6cf06d2a5ba06f55494fc60244222b8a6a730665a0cbe5113",
+  "assimp-5.4.3p0.tgz": "5d8ec3046beaca7da42c5b3f5baabbd155b55e1c81c415fdb7d938d9cc166d55",
+  "at-spi2-core-2.60.6.tgz": "fe0a3f980ea8fef563ed66e6fb35023b7828c417a80ffb33bb1555ef9448e350",
+  "aurorae-6.7.5.tgz": "d6b00da1078bbce5071ea76601892c626bd5d51c2a9ab56010d58c98d1d52527",
+  "avahi-0.9rc5p0.tgz": "8e5aee79296fb75dbbd839f7baab34764b5aea858011d828c25d6393412ac18f",
+  "avahi-libs-0.9rc5p0.tgz": "b534576682a23519480034d475aaa4a35a61fb545763376d508c7dd7a9f6af2d",
+  "boost-1.91.0p1v0.tgz": "b4c1bec827ff42b7b65913eae2b953493cb9924983f2e577706337b7a997da24",
+  "breeze-6.7.5.tgz": "b69ce61b60b2b0b54fe1d47f77abccdcc1ffa3a16c3bb1830c639bc528f15b47",
+  "breeze-gtk-6.7.5.tgz": "8c5656edd5a6292e31b65fb94a70a384349c472ecc20ae4638888247c4f3c69c",
+  "brotli-1.2.0.tgz": "7b58f9aafe244fa921d86c18408e5458abd0d47e0b0bd9edb41a22e4ffe72fbb",
+  "bzip2-1.0.8p0.tgz": "3f5cdfccbeb1905493a84de23612088fd258fc2cd13d031ce5d169c9f8c78c77",
+  "cairo-1.18.6.tgz": "693aa8558268bd60a00079b0ad8b4cb12ea09acd3579540449a9b47f33c4cf7c",
+  "catdoc-0.95.tgz": "331098e94f6f3d01c6df9c29d410922e87a817e53cd39bd47efdcb58d80c9238",
+  "cdparanoia-3.a9.8p5.tgz": "d9a2ab02f0d9e4b3630ece4901ac27dd7981b9fb099454b4c45855488b68a76e",
+  "consolekit2-1.2.7p0.tgz": "4bd7a3014097704199a9d554884e9d481a36dd7e9569c646bf8e19318260aa1b",
+  "coreutils-9.11.tgz": "62403ae5e6963cb05ec2dd2eb0df0613366661ec525cfddda6f8b2bde6e0b004",
+  "cups-libs-2.4.19p0.tgz": "7d0e1539c1654a7b71258ded08a2b192a03f81b8048281ccb62b59ae835d5119",
+  "curl-8.22.0.tgz": "d7a1864cdfada9eafc7ec30c17527f67e3ec8d2be33654167fc153305a8585e8",
+  "cxx-rust-cssparser-1.0.0p0.tgz": "ac13ddc9dc69174be06b6c8e020d5d984ef3eb26e3f58b82ad0f20ab693cd2d8",
+  "cyrus-sasl-2.1.28p3.tgz": "d216a8a1731d4125282461ce46ffed4509892012e99ebba803aced827d3cd186",
+  "dav1d-1.5.4.tgz": "ba9759fb592c53d87b9d0c8f3f97d092c4462f3185d8353e289ca16e565856e9",
+  "dbus-1.16.2p1v0.tgz": "8380da0e9554cb395dac2c69de8cdb7b4186bd01e68b5a0d15c3e50271002f99",
+  "dbus-daemon-launch-helper-1.16.2.tgz": "5a26c572e8920455cf40d1224dc1c76ca025a34a21ae3d2d3004a20ac1ebb063",
+  "dconf-0.40.0p2.tgz": "5ed27dd35763ed0b4c037935f193f74fbb3ee2cd1203fe5de17d39c5a454e494",
+  "desktop-file-utils-0.28p0.tgz": "14cf88f0aa47d6135d12c48265513fe19c45a1da3f59c947347fd810eeee8e40",
+  "docbook-4.5p5.tgz": "68bc9cb9f4622fcf48679e0b90858605396a9373b20fbae5af3128248eae9a71",
+  "docbook-dsssl-1.79p0.tgz": "0e8fba13b3827aec269bf1ff5efd399ee1df3e72ee569931539f33d9d2a2243b",
+  "docbook-xsl-1.79.1p0.tgz": "2154d65061e2eb15cd017f686977ca1bc3d9f9c2cc36d44d1b7847446d83a5eb",
+  "dotconf-1.3p0.tgz": "312160b2573ced0dacd70d7fc16c066ecb084da8635dc7ecd6f9a5dd83584642",
+  "double-conversion-3.3.0.tgz": "1299bf79834a7a5466bbbf12e02dfb7a088fbc60dd5053308b5188e4a806bf09",
+  "duktape-2.7.0p1.tgz": "a7f328feac82ac440a8e23b3f871c495f254b320a63ebb3489f62ae405be52e4",
+  "ebook-tools-0.2.2p0.tgz": "87ae6aae1c480b3cde4730d16e5c793a8927432dcb3a1504ac955d9d01d593d7",
+  "editorconfig-core-c-0.12.5p0.tgz": "6fc8420616f10417c998dc481d742979735c01bf5155a0a5bb17b2e1c234792b",
+  "epoll-shim-0.0.20240608.tgz": "99a6509cd59ef1b0e1bc6e4586beeec5ad20e9a566689672178e1ddfe9a185a8",
+  "espeak-1.52.0.tgz": "f9c06f627b3dfab1054a8bc77d3978a345c443138445d8113f610db6e0476146",
+  "exiv2-0.28.9v0.tgz": "1a62838116cb90226b47f63c442967e69e53fc43f468e4147148f81a610f3e45",
+  "ffmpeg-9.0.2v1.tgz": "54b43a4c45648baed10dbdd0e70331c346f038d6a54c6c3d7413e707c7c7bbd1",
+  "fftw3-common-3.3.10p2.tgz": "3e82a84d21dba9075914329f6fdae04d2864bb8a9082cf433732bc9cc2f6c94b",
+  "fftw3-float-3.3.10p3.tgz": "09e73406d0f5f961e01189e4a8df92a12e6402791711641e024bec262ce1422a",
+  "flac-1.5.0.tgz": "e8364ea38b2baa460e201de244cc8613d094e96817ef5fb7d2f08a14c0b52644",
+  "flite-2.2.tgz": "25e9b3d2fcf45ab2ba7b6cf960eec5215977025751af1cb1d70acdbdfa5fa4b3",
+  "fribidi-1.0.17.tgz": "4dc6d1cc6e95187cf133d424b47bc53eee1c186557a0ceb24a63a0fb6a76d652",
+  "gcc-libs-16.1.0p11.tgz": "f66b23e73214dde661034c7e67d1e5dc78cb4a2d4731af91091d1bc4b4572faf",
+  "gdbm-1.26.tgz": "968e7c6384342934dbdb0fa38882c989f425381c53611a864ec9571c607c6e6b",
+  "gdk-pixbuf-2.44.8.tgz": "8495a53a4ada44f4bef1d9653cf196a4e363048c8b5ef906b9be88137869261c",
+  "geoclue2-2.8.2p0.tgz": "822f660df7fbf922ee732a06b151f19167d4381e3469aa7bebf6125b6058e03c",
+  "gettext-runtime-1.0.tgz": "4ad52368c773a719b0479b5be72ba2947ab3d230affb9d4dddce4550805f8ed7",
+  "gettext-tools-1.0.tgz": "d5e2eaf40d1a37fc492f6d86f27561db8e9a731d0bef9d4d6e835c95407eabd7",
+  "giflib-6.1.3p0.tgz": "62691edbc698faf87174d7cd756acf12ea8a0e66bc7ae5643fac2216b2c16d4d",
+  "glew-2.3.1.tgz": "1e9bd8607f31f52a761f8614429ddf7a5425ae1506ff16a1eb8833a4e07c4c7d",
+  "glfw-3.4p2.tgz": "dfa82a3272758190a72fea69a27c3c1211e486e0d8191097e458cb0e74144184",
+  "glib2-2.88.3p1.tgz": "8782f878f71eb22bc82f15b29d69125d8639546e85a4636b7ffdf2e3bebe0f2d",
+  "glib2-networking-2.80.1p0.tgz": "b39af574069523887eea236561c186a724420bfe762f6b375c1101a56eecac45",
+  "gmp-6.3.0p0.tgz": "79fc210c4dec3553a0915f9e633a50815dfac4dc85088b884100d7874b9c0344",
+  "gnome-icon-theme-3.12.0p8.tgz": "606c81ce222b104912d59324e0430ba6674033d165a4ae186a1d200c93b29308",
+  "gnome-icon-theme-symbolic-3.12.0p6.tgz": "4de1e77739f1d37ad9091e2d5da236a42570ca8e8d5cae2a9298a720c69bc633",
+  "gnutls-3.8.13p1.tgz": "b56805d31c8834cc1033c58d2672fc8eab99118019057a58de45465873982585",
+  "gobject-introspection-1.86.0.tgz": "5a9c18f6e9962501b3044529fe70df2271e6044ce4d0dba23de069445a9b9046",
+  "graphene-1.10.8p1.tgz": "7871add2b78074800e677739feacbd82b2e25dad6082ca3ff91dffd9e89fac3b",
+  "graphite2-1.3.15.tgz": "1ea23a91e907c86f3f5169d8f3010b697f66fc83a955430c1663a0b5627642e4",
+  "gsettings-desktop-schemas-50.1.tgz": "ab23fcc4333391428b2bb97142175c429924a3288fc1bdb276ad55837a36b2f3",
+  "gsm-1.0.24.tgz": "309779e3eb37b2880a0981923c366c67b4a5d5ff55bf39a576700d3df4eaaa2f",
+  "gst-plugins-bad-1.28.7.tgz": "d1779d5be041f78feee5c0a5f38781d65edae3774c9e347dd196ea211accaedd",
+  "gst-plugins-base-1.28.7p0.tgz": "a3901c70dbf1d71aae6830e1886ee792d4224bbfbf4183f5de7e30446565a0a2",
+  "gstreamer1-1.28.7.tgz": "4c7d0989359c9d86094db1ebc9fd33ae822cf81aae7681361475cfecd8fdb2ef",
+  "gtest-1.18.0.tgz": "69dbc78b31ee64a523865c4c5f482506977f0f75e9ec6775a93fb74ad2b7e5fb",
+  "gtk+2-2.24.33p8.tgz": "c9ca7a1871e565023461f385952008f075bf1a8c789b7075f1297191d40b6874",
+  "gtk+3-3.24.52.tgz": "8bc7982e0f64ed0c0a023c2391bbb38784702c77b44dd4f167f7357e41bc8c31",
+  "gtk+3-cups-3.24.52.tgz": "0cb55bc4dced6bd171ee78252ed27cdf43b47b446dccfb3fdc1a263ec8dc2f38",
+  "gtk4-update-icon-cache-4.22.5.tgz": "26625945eb0aa3d36ab7b7488b10cfce6a816be918a4f69975432e6d2a109a60",
+  "hack-fonts-3.003.tgz": "ad80a6bc9ad3327908881cdc98c539be76c6e6c6019fdc384dfbbda84f6ab666",
+  "harfbuzz-14.5.0.tgz": "d79aebb1f889072530c56bfabda6e70249112ebe02a4167b28efe32192cc1af4",
+  "hicolor-icon-theme-0.18.tgz": "9b113a49ce4c14f26ea265d19719969fdb016a039d3650f0624f298c4994fd43",
+  "highway-1.4.0p0.tgz": "c99bb616dec30a2ebc9b31acc0f75d3cba42eab052589b88536984efb6acd27c",
+  "hwdata-0.411.tgz": "b0c105c72e6bb62dfcce45cd18eb3fc3ec0201f9c0ee0784bf2fc9e4910ca306",
+  "ibus-1.5.34.tgz": "8eeadc3fab3684fd165033d2d1218e37bf1079b0e3a3fc25aa255d37c2b55661",
+  "icu4c-78.3v0.tgz": "576e4e482c603a82056f06335c2f23b2c48816dffd55b2b004a74489b3630e67",
+  "imath-3.2.3p0.tgz": "530097131e7cb91c1d51366f3f628d1f3aab3640e27fc89a5b039be1ecd5d0a7",
+  "iodbc-3.52.16.tgz": "cb4d1da98f9bad5e09309d7dd584772036d293e4f89d8dc149ad9a43ac4a1be6",
+  "iso-codes-4.20.1.tgz": "4fb9a9198911f0a1df2d5a2c90ebdc5b455a457844d58c75a34dffe4f93fffc4",
+  "iso8879-1986p1.tgz": "17840bf0a730c57df8d01d5f947e9d4ea51d4917993ed57e300d349ead8b47a4",
+  "jansson-2.15.1.tgz": "cd49c4dfc55e0913eeaefc6e6cabab9269e41be8ad57752d48ef2173e7b79910",
+  "jasper-4.2.9.tgz": "d8d6b63ac07695a06fe242f91276e5485c31c0c3564ab7baf137082b0101b7ba",
+  "jpeg-3.2.0v0.tgz": "bce93d46a57f1767dc8602c941817f2505b7645fe2708e80b8eef3d2749b59d4",
+  "json-glib-1.10.8p0.tgz": "49a0a13c474b6a75c074b2d439cc850cdec1427a3aba20e91fe285eb400559ae",
+  "kaccounts-providers-26.08.1.tgz": "5646f0bb1ef37c02f9c714a746ccba89f45c168c1e05bf5c07da33a54156d81a",
+  "kactivitymanagerd-6.7.5.tgz": "e17628ed258eccf79191d0e94b6ac37d0a34df330a67a340f841fdb5ffd5749b",
+  "kde-cli-tools-6.7.5.tgz": "50bf5f3b83bdf0bbe159b1c5370563f0536f6d086b6f9008599ae231769637ad",
+  "kde-gtk-config-6.7.5.tgz": "e2b3cfd595b7e74d0262e58c030c10eb5bcbe3d558cf9534dd5891e782f74f7e",
+  "kde-plasma-6.7.5p0.tgz": "780ee85ea3be8f38a9a1d1375362eed32e0a1120cc39e04a6475f37751c47eae",
+  "kde-plasma-union-6.7.5.tgz": "ab799d4f0797f91cad8d2a44c2430555e346c083194e5d3cfd9abfdc3dd4bb14",
+  "kdecoration-6.7.5.tgz": "3821052771c2e9b5d5f9081caab603e7287bf6dd4cdd661e7e27f364552f2360",
+  "kdesdk-thumbnailers-26.08.1.tgz": "55df27dc8c201392fb98a4bfb585b372e4bcad8c043548d7ef5d58bbc3d4b936",
+  "kdsoap-2.2.0p0.tgz": "da98ca92fc414ad6973c4431713c8c361390bc944be6f653a0d98eb287754273",
+  "kdsoap-ws-discovery-client-0.4.0p0.tgz": "0ece0c441dc399aec44e387b4eb4e765bbad95139df6dbecf345a7cc3ae3d1ae",
+  "kf6-attica-6.30.0.tgz": "6499bc65695e5089dfc20d50dbfcfe92d1ef7863a10cdf58d7c83ee550f53320",
+  "kf6-baloo-6.30.0.tgz": "8a61ea3f34fc844527bd4a5b53f558673cf1a2a201345f5e0324cc85d1443b0c",
+  "kf6-baloo-widgets-26.08.1.tgz": "2782a1a69db62dfa3fde6019fdf4b9b2c5845ae75ff27aa7967683ef2c529627",
+  "kf6-bluez-qt-6.30.0.tgz": "a6b59066d101e06ba7fd4313a2c20ecbbcbbdd65ff6e9ee4232e0b3e6022a281",
+  "kf6-breeze-icons-6.30.0.tgz": "5f2368d8ba52607b281eb30fc305eb97913e6a8d8b899856eabcad018c564a74",
+  "kf6-dolphin-26.08.1.tgz": "3ade027089c1483207ca9f44fc64315f6fc17e122f17a48d52e8364099b7a127",
+  "kf6-ffmpegthumbs-26.08.1.tgz": "b8aaa9f39c6f2c62671982fec95693b5e6fe69487b1e24feff67131e0dff2ec2",
+  "kf6-frameworkintegration-6.30.0.tgz": "01663e7b52f760296db5827d6682fa48f8f50e8049c548d9d2c280ff3583691e",
+  "kf6-kaccounts-integration-26.08.1.tgz": "7bc46cf153b2755f0e9e8f76fcd7cc825cf1f06afaa93ae5bcdf26d79b2471af",
+  "kf6-karchive-6.30.0.tgz": "9eaf48dc458a3f420308c7d5b12ea076505259f6d34caa4db78ad26eb19de447",
+  "kf6-kauth-6.30.0.tgz": "42d77c9f8b080738cc054007eb0c415a019ed700076a0cccdd7e9c0a22cd2894",
+  "kf6-kbookmarks-6.30.0.tgz": "af091c61f2e9836229ffaa6625943caeb86f7ac93210320c741969b8d5c5fad5",
+  "kf6-kcmutils-6.30.0.tgz": "252127c2ae84338418a2613def75c797e50f9b8e2180d59664733e5b37c8f840",
+  "kf6-kcodecs-6.30.0.tgz": "5d90c10be3583a54d5a322c70793c779e8fcb2fa0f616702d7dc5d48ff09e5c8",
+  "kf6-kcolorscheme-6.30.0.tgz": "59455762862414329bf53ed968eee8061b741f57e61136e78ff80b8f2c6cede3",
+  "kf6-kcompletion-6.30.0.tgz": "87a77b2bc389333a0946ad8a06b4c8875b32882cc69349950dfffb90c4f20009",
+  "kf6-kconfig-6.30.0.tgz": "3d6ca7d5e725c272ae2019c0d119a6d937ad224d1f889675bb4de97b273c6373",
+  "kf6-kconfigwidgets-6.30.0.tgz": "1d63e9b14da5ef8af01c5179f1861cc6bcf70acd3f5246647a260c2fa12e8fde",
+  "kf6-kcoreaddons-6.30.0.tgz": "781440637f9164bf067680c34612d61200413d2f737b2e2f175c252a8c8925f4",
+  "kf6-kcrash-6.30.0.tgz": "feefbfcd480b7802a4c6718e7397904dbe74f0731a3841bf0756485c5db3bfbf",
+  "kf6-kdbusaddons-6.30.0.tgz": "7a4d24e351ccecc2db56931ff117d37c163578672ff0c6fed1f3482c99ca862e",
+  "kf6-kdeclarative-6.30.0.tgz": "cebca48b0f2864208370e1e1d79f560488a51ab0f825ea8f15df5fd0b182dca1",
+  "kf6-kded-6.30.0.tgz": "f58d7c7d56dcd745431d78f2890964ba9557eaa5cb2c8d2d8c43b0f37abe68d8",
+  "kf6-kdegraphics-mobipocket-26.08.1.tgz": "0f21fa6945ff9c1d76db8c7e3777d5925f9812beaa90a525a8120d2464b5c059",
+  "kf6-kdeplasma-addons-6.7.5.tgz": "c8d60905f1153d54eb32314a7692ef8340e8f2e6c323562de74bf5e20c25426d",
+  "kf6-kdesu-6.30.0.tgz": "34e9dd084ef1361977e25c4925ca64191559961aa6b487d787ea54fc3d2c679b",
+  "kf6-kdnssd-6.30.0.tgz": "b29d80054b0d7c8ab2b241c63ec1745af3b31367203690e57b1cfb12134d03f6",
+  "kf6-kdoctools-6.30.0.tgz": "3318ffa9e45023150da10cfda8798570f25a5dac3d39d14a80d04cdcc93bebdc",
+  "kf6-kfilemetadata-6.30.0.tgz": "0896aa7ad9255b8c7b99099acae12617a7a438da905600505fd19fe8b8713b1b",
+  "kf6-kglobalaccel-6.30.0.tgz": "d58eb730d2c4c5a7bb6e87dcb554e80d429cc798f42ecb66bde2d6a7c167502a",
+  "kf6-kguiaddons-6.30.0.tgz": "cfe0fd06cdf5a7eeb95ce016ddcdff30c09adcb08346b972dec4096b5b5d12c3",
+  "kf6-kholidays-6.30.0.tgz": "01c4a80d679bb869010a95616518c3e69decab62dfe72723db69074d94a5623a",
+  "kf6-ki18n-6.30.0.tgz": "34eb01796eb8c96ce2c98144f372766402020fb966cd252ad3b15ec5a0fffbe3",
+  "kf6-kiconthemes-6.30.0.tgz": "d7261ed5afd1ebadc4b2c45c4bfdb1f4420dc633bda256115678e027ba216e25",
+  "kf6-kidletime-6.30.0.tgz": "4ba8c8ae4d5875d49257898afea2687cc846c25cf8e29df5a3d84404e52c664b",
+  "kf6-kimageformats-6.30.0p1.tgz": "7fc6cdf7c38a6b361d8e2ba734ea61b342a2d8b02e9df06a43d7840b4e601a95",
+  "kf6-kio-6.30.0.tgz": "d719aa23bb3fd31f11ff0c3c701cc0f4a289be605a20b66f4575bde10a99902c",
+  "kf6-kio-extras-26.08.1p1.tgz": "6c2ce295abc7770fc432c9ba716db3978409b42ea5fe716bf193c8215892e492",
+  "kf6-kirigami-6.30.0.tgz": "1400b80bb587cb194186c7892d3fc6a354db00184e14f7639d30b55736de9820",
+  "kf6-kitemmodels-6.30.0.tgz": "061f8ac460072b496cb4e9742c006125e7ce87c97c8e9d1be87fcb04506f0666",
+  "kf6-kitemviews-6.30.0.tgz": "a14f36ecff862e858e31a1155e65d1c5689d316bd4ff73cd9d199a3a5cc962b7",
+  "kf6-kjobwidgets-6.30.0.tgz": "51f58ff6c3fff6c9fae5ca86232263e0351adaa2d0443e5595876b0e1e1cbc54",
+  "kf6-knewstuff-6.30.0.tgz": "02f0820b28455a19a20849302bb867f0682d468f023d01212a798dfbc288217b",
+  "kf6-knotifications-6.30.0.tgz": "1db23604ec002e1800b5704461a4e030f6bfa71455fb36b95a74e44f5b40e7d5",
+  "kf6-knotifyconfig-6.30.0.tgz": "2952cd610a1b68c504a03744470f2838f48efc6c8d2d72265e28524bc005e83e",
+  "kf6-kpackage-6.30.0.tgz": "3e65ccc2dbf539cf53df499a8c95fa9dbea307ce4bad84d37aa6fe1a452f8d5f",
+  "kf6-kparts-6.30.0.tgz": "27f73f8f74dfbdc1e3d4fb08c140e2478bd6de568995e9303fdc944d08de4ba0",
+  "kf6-kpty-6.30.0.tgz": "445316fb7dee0b829a312e80b510459f9a2e51e7417e38e38b6a8da71ef58a94",
+  "kf6-kquickcharts-6.30.0.tgz": "475587f38bbc11f28b5b8aa419df39e6402abaa3e1fb620c83c5a2208e2715a1",
+  "kf6-krunner-6.30.0.tgz": "f4542a3fcf0b45d66ce4a4c2eff5a1a019bbf97190c7cd4ad5053929fd8d354a",
+  "kf6-kservice-6.30.0.tgz": "77ea3143feaeb7a1969526f781f31e2d10f92127b60a26734c382f1b4c3eb5bd",
+  "kf6-kstatusnotifieritem-6.30.0.tgz": "77ac317c5535b08c384dc9d4ee6e7df2abf98f561f8e416615698e9c81e765c0",
+  "kf6-ksvg-6.30.0.tgz": "906bbbf6ece67fab4a68f9c0f014f2881aad605a373fae696a6763255847ab68",
+  "kf6-ktexteditor-6.30.0.tgz": "0dd5cc6cefa59b7dbd7b8f3931f55f484a849e4e7164f44853f80384319475ba",
+  "kf6-ktextwidgets-6.30.0.tgz": "7c19542633ae87df3d84903f640b7c754c75969a6267ab6b2ec205f97a66ae13",
+  "kf6-kunitconversion-6.30.0.tgz": "ab5d045bf7a78ca8a892bacca7046a8257188dd549256c5023c15717a0ce890c",
+  "kf6-kuserfeedback-6.30.0.tgz": "35ffbf1c2618b54ff4e72f864be8ffe59bb9323c9204c92bcb7bb92f073be26b",
+  "kf6-kwallet-6.30.0.tgz": "314cdb0aa2cc43ffb1ae47c9ebc55b793a50e8bb88acb00cd529e3001ae84a3e",
+  "kf6-kwayland-6.7.5.tgz": "281b7e5f060fffda40097a0678319d31236a13ee427ebddfc1b919bf988f5825",
+  "kf6-kwidgetsaddons-6.30.0.tgz": "7501c04e429a5d7a099d17577350efdc43f155137996b736a97daa0f6f8e1cc8",
+  "kf6-kwindowsystem-6.30.0.tgz": "2368f23693db89e63b835b23ea2ff63b818f8c9388be91298f70f10067a2d4aa",
+  "kf6-kxmlgui-6.30.0.tgz": "2cbd26cb05f234b5cec72e4beca6cd5fc49b02f348d32f90e13bb1845d0882ae",
+  "kf6-libkexiv2-26.08.1.tgz": "a40b9c4683ad7b8466ca2003705e435338a19f80b7cbddbc7c69ce76f255ccbb",
+  "kf6-libkscreen-6.7.5.tgz": "2c7739ac3ae29717fb629cf9b87715b2c6e6830e38fd1370cfc39e9ab1c645f6",
+  "kf6-prison-6.30.0.tgz": "78458e66e82992bf6ddb8f48a14cf741ac2d20a2fe9fd6cb24ef9224473b5eeb",
+  "kf6-purpose-6.30.0.tgz": "0e8d6d538a8ca0b0b589497c1d6d66df7c9a5ff3f3e2308f9f48c4500c9e18d5",
+  "kf6-qqc2-desktop-style-6.30.0.tgz": "cb53117fc9af777b1274bbbdaf03d40dad05d6a70940c2941ada2eb399de190c",
+  "kf6-solid-6.30.0.tgz": "cd033eb1450bf205be60a70e0d092bf1df71cc8493cb4ea1c3614cf6ddd26197",
+  "kf6-sonnet-6.30.0.tgz": "b391a9198ff5d06574ad57e13e3fcccd50165af1858e05afa8297734e7fa017d",
+  "kf6-syndication-6.30.0.tgz": "ad06c9e357ee9f0658cb59bbf6bd84bcf6ac26895798aaf4d04bbfc3c2a35e25",
+  "kf6-syntax-highlighting-6.30.0.tgz": "17f1413c38af7e0308ba66336f5a1593d0e8775503b11d00e10a19b46d6ca00b",
+  "kf6-systemsettings-6.7.5.tgz": "b1e21afdec9983ec0997c454fa1f0987006167fae212d1f51661313f390122fd",
+  "kgamma-6.7.5.tgz": "bf0d2c0e157161b6ddef50581ee99693bc668cdffd653d4ced771f1a7e039a4a",
+  "kglobalacceld-6.7.5.tgz": "2365d17447ed2370c49933050928e96b5a82f10932f0a2cbfea9b566b9decd9f",
+  "kinfocenter-6.7.5.tgz": "b274e6e2225cf3acac875c6da35c108f09b4343c893005bc32028478baaca509",
+  "kirigami-addons-1.14.1.tgz": "1fac91535ec125ccd25606f1b17ae10ff7224e89ac98a39299673ec00ad15852",
+  "kmenuedit-6.7.5.tgz": "192b85e8bb7ffe29f11602ff182eb06e1d34c2301c6737a646be9386451e3f2e",
+  "kmix-26.08.1.tgz": "fb66bf6c91c0bdd07714b132f1ed29128af64d0c8bafa34808288c72b3f06811",
+  "knighttime-6.7.5.tgz": "81a157dcf8df49e4a628a2395cdac1957e2bff2f0b0c9e83ce6cbaf6a839fd67",
+  "konsole-26.08.1.tgz": "10a4795681fb070d2e0279cb784c00a49ae9d8e925951f785ce9fc1e1df88ecb",
+  "kpipewire-6.7.5.tgz": "ca10edd5f8c90d091feb7e40edc103fa4a5a3371741b9e6576627c695f6b095b",
+  "kquickimageeditor-0.6.0p1.tgz": "d022d14af12a10b305a11dc243163e395e3dbeabd7208db9521d6c09c8c38a52",
+  "kscreen-6.7.5.tgz": "dbb8344eea94ce475146629802c3c0029d5295b526a8174a4d51e65f70c33874",
+  "kscreenlocker-6.7.5.tgz": "af1def33a6ab5390942bb630c24cbf82e55ff016bf8c2bf0804b7b8c445d78c2",
+  "ksshaskpass-6.7.5.tgz": "b846d22ec8f8e124e5ff00cc231a65fc48c6bd37cb0e8247cfa0db9eac2cf569",
+  "ksystemstats-6.7.5.tgz": "41df40573500c94088873a912224970c25562dd271fad4a340d63c0ae72796ae",
+  "kwin-6.7.5.tgz": "f31cc9ad7025ee605b3b4ed5fa8a3403147d6e603bce0aad07def2bee33ebc3f",
+  "kwin-x11-6.7.5.tgz": "6b5f0f13c0119483f0a01acbfd9aa6db72facd29f8e301f9a47d2f1ba06bca44",
+  "kwrited-6.7.5.tgz": "7b5666ffa077b5f52fdd52f24fd4327c557ed9e0608f5a70b8aeaac8bff71c56",
+  "lame-3.101.tgz": "93f87541378af8ebafe5b3e2517777d394aa011d646f00419945df31db486c0d",
+  "lapack-3.12.1p0.tgz": "7ecc8374c81851278642f0232fa0afc5a25ff2633c8b572289092aeda9f006ba",
+  "layer-shell-qt-6.7.5.tgz": "d521dc2b68d1bd4fbe50b6d49320b7f6544628980d442a77ab7c494d60d0e0d8",
+  "lcms2-2.18pl20260420.tgz": "1a1ae13ea17759838b9f55291a863003c9ac464f995740915d828dd06c460518",
+  "leptonica-1.87.0.tgz": "8ed47c8c7c5e7e92e052ef27379504d3e247b273292a8aa292045345972d9e4a",
+  "lerc-4.2.0.tgz": "88b07c66506b1d8368ca8f3d3a8e692b62e6658d27003b2cde8be72df0383c97",
+  "libaccounts-glib-1.26p6.tgz": "cc37c8e854c02a3790b4c3d19a71c5f292418682321bbb095b974c6a450e73eb",
+  "libaccounts-qt-1.17p0.tgz": "3d19604b5849164346f3bc6b70761deea49249939809c25ed435cdd5bbc6e2c4",
+  "libao-1.2.0p2.tgz": "c3aa3f779599bb66962797be5a55cf74b25c770b2e8b595647c82b5f931a6afd",
+  "libarchive-3.8.9.tgz": "978b0ba2657cde1bc7108801ad5a91946a28f45e7afe1fd5b23dcd6c06507d81",
+  "libass-0.17.5.tgz": "5b0f5d6e84682b9c9a0d0006e14655da61681e2494e62ae1bf730cf4bd8e76f3",
+  "libavif-1.4.0p0.tgz": "fc495129605a58d94c31e3544bfa03ff1957fc701ed85d448a625aa4c1b93f7d",
+  "libb2-0.98.1v0.tgz": "a1be9bbdc8eed4f4843803a168b9cfbbe4d6bb203b076fd92db04db626b0adb4",
+  "libbluray-1.3.4p1.tgz": "0ac86456323ad94f4a53daebac9630e3eacfa5108e768be5dafcf546e023b3a5",
+  "libbs2b-3.1.0p6.tgz": "5f792b728a66e1dc33c9830a7b02089467d61491f82afc0589c3a2b1109bd199",
+  "libcamera-0.7.2p2.tgz": "eb818d9b81945acb48045046d662784cb2a6a17ed97762ae2e7340cd23f1fb99",
+  "libcanberra-0.30p7.tgz": "32f7a754d1aed77b95f9a75ac3910ef98ecb386aed4badcb39e0f906ee522791",
+  "libcddb-1.3.2p2.tgz": "5cae9bfe1d431c96cf9d4ba0c748d3769a689ac03f712ef489865e0742d4397d",
+  "libdaemon-0.14p1.tgz": "09c87b49297d18084ed7d82127fcae6d282bbe58accdd70f41b6322860f56039",
+  "libdbusmenu-16.04.0p5.tgz": "3088d1c6d24b5ab47d76beed9cdcd94ecc1e65c4fd57febca68626e99c523896",
+  "libdeflate-1.26.tgz": "7d7d734e43d155be91164c46987eb76b65381502e253d43059bb1eedbb91b066",
+  "libdisplay-info-0.3.0.tgz": "8b8afb0b80715c4b9679fa507029713842db425b7f3dce5477a4fc80b087dcef",
+  "libdmtx-0.7.8.tgz": "32304718f8d2e0892ff54df4d8f1788851846592dcc42d6eb41a78fbdab3e48b",
+  "libdvbpsi-1.3.3.tgz": "0ccaee33ab6bd3b976f3c648555daad7bdc6fb4524ac830d61733bb391822119",
+  "libdvdcss-1.4.3.tgz": "bebf868891a22261e33335120b6f231ff35cfeb9763c58b9035c264784e662b4",
+  "libdvdnav-6.1.1v0.tgz": "a7fca3300d65e381e33c49095de4b291a5e73d94262895cd937cadc9a09e32c8",
+  "libdvdread-6.1.3.tgz": "018fc01eb7e928d614176b405316c993e00db85035dacf6956c3d7ba03c4d8fa",
+  "libebml-1.4.7.tgz": "990f03da5c812f0f1f8962b60c4b301a0562901d9d96b2eeefb33cc837e29ec2",
+  "libebur128-1.2.6.tgz": "5b442b9a80c7eb533d32a20013ec3d4b944e1aa1d673a377729e943976352fdb",
+  "libei-1.6.0.tgz": "1a8ec8a84110993c18c91b48f849be6906368e36714fbbb1e487387289e77119",
+  "libevent-2.1.13.tgz": "3481b61e3157d2a60d60265a3de762ee39f0cd687905d6be187ba0587aa19a50",
+  "libexif-0.6.26.tgz": "38b16ae93f02a93c5203ca831071e8fb6fda4d54b0430aaabe406c484706e219",
+  "libffi-3.8.0.tgz": "5c7607bf64e1a39e7832610af00d07fa470f79249485236ea5c5bb588f71ffbc",
+  "libgcrypt-1.12.4.tgz": "7c9e9810047150e37a882b564f1af01813ec9c6a6fd20f8143692203ca144835",
+  "libgpg-error-1.61.tgz": "050fa310a8f5de86c3962ea7614120bb3b4da9f99a989d5862991d51ef2ea489",
+  "libhidapi-0.15.0.tgz": "16c6613a03a3d8c046182665ca40bc8769049151b1b1234f5ff9a0cbe064cc21",
+  "libiconv-1.19.tgz": "fdf448c7b3b881c714230802e91b609fab8c67ddb601396f7a5e72e9c26e6551",
+  "libidn-1.44.tgz": "415e0516ba14e10bac1f049452e8aa602cc6dc4386fd8b9f0af2bf1edf70479f",
+  "libidn2-2.3.0p0.tgz": "b07d490dc8488861b24019b244259f330d20fbebf6acc381b5be49e6f28f150e",
+  "libinih-58.tgz": "8b466a41264b8bfca2019c79459702c22603bbf4814e38dcac477628eb38507f",
+  "libinotify-20240724.tgz": "f656e1e08c0f1bef1e6f413b1ed2b545c7e13007393ce88c8380c763c8fe96a1",
+  "libinput-openbsd-1.30.2p1.tgz": "f0634f169f5cc5eb9a68e75f19fd8aeb43d3aa3ce2be8a664123f02f62818e9f",
+  "libjxl-0.12.0.tgz": "cd961d3f90ac4ef15a70f6608e9ffa2013fde19b8c55cd13c935736d73a1d259",
+  "libksysguard-6.7.5.tgz": "680d2972a57cee47c5cea5fb8cc663587df36833ee8aee9092b672577d68545c",
+  "libltdl-2.4.2p3.tgz": "cf671200bdf53e88bd693f43fea9d91ef8caacabe12c89ad41156ea8cac3a4ec",
+  "libmatroska-1.7.2.tgz": "19d47a81d97b637e502d0f47ca98bde7101516a15b8156e44648198ad45dac33",
+  "libmtp-1.1.23.tgz": "8a28441806e0f6d6f9c7dfe55e4d57d008e8afd280196d8b2a20e6066dfbd10f",
+  "libnfs-7.0.0pl20260825.tgz": "530d82cd1609bf26123b80fb20a1d632eb9c941b2bee90cf219172795c9c7128",
+  "libnotify-0.8.8p0.tgz": "c4a7e188fa6c08620264114c7bb1d0762cfc1a1428307264e10261ada4499381",
+  "libogg-1.3.6p0.tgz": "bb1487fdb15b1d5da8439a3b483e0cf1dfa233e5c18f6ddd48b11b42ae9c69f2",
+  "libpipewire-1.6.9.tgz": "a8a836494c3b94c79c917315b3060720126cce21ac7dbfbb034fb90341b9de2c",
+  "libplasma-6.7.5.tgz": "03127e1a70154d6b6ff8b8c9dc0bdf31089e677ca142fe6dcf563a4e3e34ab08",
+  "libproxy-0.5.12.tgz": "bbf375befc9df18857a06dd6e54078c0f1fac2e7f07e3b6b153eb238b1525c0d",
+  "libpsl-0.21.1p1.tgz": "875a665cf318c766dffe736a97bfee8df9324422296166657770ffbb919687da",
+  "libqaccessibilityclient-0.6.0p0.tgz": "01cf39ee66dc6ea8db906944af50106fdb9bae4750623f0598d3bed6048ecf4e",
+  "libqalculate-5.8.0p1.tgz": "25ba0d5b880528a29c16abe53068f83bab8177c05f0ef2517ed41c3cee885e92",
+  "libqrencode-4.1.1.tgz": "2b13bf392847b641259373f044534d09584e7e07143202477d8549e561415bd5",
+  "libraw-0.21.5.tgz": "b2e5702c513d0f60ecd23e76ca126f2136397182c45b275e768b5b4184f6ca14",
+  "librsvg-2.63.2v0.tgz": "0edee88064fe96c11a3e55e9d260886c816a08398cec73688ce37b44b2877a89",
+  "libsamplerate-0.2.2p0.tgz": "f1a8e31002055dadc3fc85f33c2a91d8c3f3bc3ac522f6cbf1e0327cb5384786",
+  "libsecret-0.21.8.2.tgz": "67f1abd056ece45fc1574ca5b6651fe10fe97a6ebbeb9a6e1f86e7a31f480c7f",
+  "libsmb2-6.2.0pl20260809.tgz": "fd4445bc7a1803d91412d98086ae654f284068d254fb20421ae8061e901b0786",
+  "libsndfile-1.2.2p0.tgz": "d90664654f29942317847a0b504e7befd75c3d793f7c918ae7054b82e0798988",
+  "libsoup3-3.6.6.tgz": "18b76f6c83eae836499a489ff4776d7e02ea326dcce98493018b4efa6d479dda",
+  "libsoxr-0.1.3p0.tgz": "4c66712460d4d691fde33b7d6548c752e1b2dc8d8fffee1ac808bdeeb9a7f96a",
+  "libssh-0.12.2.tgz": "da3647ad1853f92f5d24088b7854141d8d361dd2b19b9681d639df1107d6d50d",
+  "libtalloc-2.5.0.tgz": "847e26b4a3b79733d870232a98210053f78fd0261969a3a8d991bc85f74f6e68",
+  "libtasn1-4.21.0.tgz": "ccf3609be395e0a22a1c12e635f8ed52c431515f615bf23f636fffb3b5801fd0",
+  "libtextstyle-1.0.tgz": "b874445efa60520576d9733d624e18a5548f0a9063b5541b188f6380bbec3bef",
+  "libtheora-1.2.0v0.tgz": "b7425a2feffdd5e2409a62a153e355f9104d1a88051bacf83896c6c6ff0bab60",
+  "libudev-openbsd-20260922.tgz": "8786af79f00cc25d12ef3bba363d51dd9774f54dda15d9e127a2b8849bc26530",
+  "libudfread-1.1.2.tgz": "144388300e9a4c3d36dbe1c633142278a38c49f69faf7d05d9692a0b1da6ebda",
+  "libunbound-1.26.1.tgz": "9c3a2ccfdb269749b416ec56463de7caf7f75949a7bc3b5118ac0b686ba91fd0",
+  "libunibreak-7.0.tgz": "8a00d327d34f648409e86f6cbed15d4925b284fd144a41707758cb599dad40e3",
+  "libunistring-0.9.7.tgz": "f47c2e11e50ce428e46678a5f9112d19cd6ca9f7e79352aa52867fd0a24b5332",
+  "libupnp-1.14.25.tgz": "de01696ba0327bd546d1acb5181bfcdb7f066eb971a903727390b3f93b29b08f",
+  "libusb1-1.0.30.tgz": "967d1c95aa54bf41f7c8d77026bfad22f95ce77bf6ad27a34bcff957f58da56a",
+  "libv4l-1.24.1.tgz": "b84d29508440c31d4ac3530c6de439cdb7c1137209347bd8b7d1679b5183362b",
+  "libvidstab-1.1.0.tgz": "959d5d69c048829ebd28e5d5a7848980fa30b4a79ed5f87fb9c1719c84fa69ba",
+  "libvorbis-1.3.7.tgz": "61dd48e5277e9e764bc81547e8f6ccbb959d0201e331b1d5ae2149a0d7223576",
+  "libvpx-1.16.0p1v0.tgz": "534a554bcd69fe6c6431443be07be2d119ffc45c4832038372289ce8aa716452",
+  "libwebp-1.6.0p2.tgz": "c472ef0947aacd4d30848c2db0e3a1437789c78e560d7c491cf639db7622aadb",
+  "libxkbcommon-1.13.2.tgz": "2e4e2dd20488b40b67e141283c0557ef313e98012e5b719b2f0198ed493e4a22",
+  "libxml-2.15.4.tgz": "33c5fa2845bb22674e88ae0b33e76ddf0896632228213db74bf6cac8d35df192",
+  "libxslt-1.1.45.tgz": "c78c0e7a13019e982839cea842cd35b345d2bbd02854436eac8f80ddfc9ba4a6",
+  "libyaml-0.2.5.tgz": "5dbd9c8a8fdfac34d4705c3b176dc1ac344bd04593adb819f478f4d2d25eb096",
+  "libyuv-1948.tgz": "6a79ec6455c2f4e2fa2108ccafb810e0bf6a7277e65800ffc82728aebb161b0e",
+  "libzip-1.11.4.tgz": "5e6560af6e158a6c28857989b8ec53e672a0fd87331859afcc66839bbadea746",
+  "llvm-22.1.8p10.tgz": "2ca69207e7fed778c475fb7bd80b3d378ae5f5e6a73815f612666d33263e45c0",
+  "lmdb-0.9.33.tgz": "c1f785dc6c2f57a1ace1de677e3f7079fe2d2b81f1b1c7efef8ef35465d57c2c",
+  "lscpu-1.3.0p0.tgz": "ad7cdbb5ad22103b095ab90c914b314cf6a0ca929a0df7e17f54ab304a50bfd6",
+  "lua-5.2.4p3.tgz": "aea7583d0f41314b61a4cf4ea3720beb610a20c1ec1920ff839bffdba49a851e",
+  "lua-5.4.8p2.tgz": "164d605a415ab7712a420ff15078ff4b5beec175cffad4a9a2d56b1bfc46990f",
+  "lz4-1.10.0.tgz": "6327b2ccbc00961e9720dcfa5c9104d247038ef2d18a0e114e15bd2c404b2279",
+  "lzo2-2.10p2.tgz": "db52115f9c212ff6bfd3b2a27787f2e4803d2489e321a8c9944d48f27c7a385e",
+  "milou-6.7.5.tgz": "9df05ae2edd118812546490242dbf05f71f04b62ff0456c89b2e5dbc7aa6a88b",
+  "minizip-4.1.0.tgz": "46137c4de006235b39cd720f71ad5569bfab5a864c5a11646b6fb949883de3fa",
+  "mpfr-4.2.2.tgz": "98959f93167f371e8bf8d478d66a24e6c2bfad74a6630be363419a60a1daa790",
+  "mpg123-1.33.7.tgz": "c1add61932c7c64ba6bd6baf2624668bbabd176ff6d597a17f5e67f5c8ecfd76",
+  "nettle-4.0p0.tgz": "844940fc9e42acd070d1a4c0ceeb619a0159f8f2c82726ca432732f310078f8f",
+  "nghttp2-1.70.0.tgz": "0c4ea7b5100472943a541de0e8d37964d11ef5f9dd136ec68a60a38cea19f987",
+  "nghttp3-1.18.0.tgz": "bb5149f4c1559d3e3d6dfdcee5739171c7b27fde0a156d13324de93c7b93e002",
+  "ngtcp2-1.25.0.tgz": "065f7127928db4c6ade50c8967de8793bb97de2769005467cea788a6dcceaa40",
+  "noto-emoji-2.051p0v0.tgz": "0468426dfbbb8ed72c1afe5d738c5cb261936ec35d3192d33a858818dc8b62f2",
+  "noto-fonts-2026.09.01v0.tgz": "2b7ec82b258dcdd0d693682d3cbb955fe5611d9328133f41314a2547262017aa",
+  "nspr-4.40.tgz": "a911c93f34d219a11a893073d111d6d42ebfa402b133670f52b026260a244d07",
+  "nss-3.130.tgz": "e9994cc327147a2ce6c978c8f68e8b4750f65c7f39d88f6d391dfcb149877fe0",
+  "openbsdisks2-0.5.0.tgz": "dc7025d640b995fe435d11b6ad2d173628661dcb04a1911630c1285137c6e6e0",
+  "opencv-4.13.0p4.tgz": "49a96a656c7c9474359b7b759657599d2f6cf47aa67d5405a4e8aa40922eb9f5",
+  "openexr-3.5.1.tgz": "f0e3876082fed086bc739e418be8926877a3bf1062d3c611ba46991d5b40a236",
+  "openh264-2.6.0.tgz": "6a4f54af9aefc6e0e73ca3457830bae2520c855c3a362c13c4b8205fd6369a98",
+  "openjp2-2.5.4.tgz": "aad284600dca70dbd8ff04fd4a58eacc2c79db4c2a680271d0af6db42568fd64",
+  "openjph-0.32.0.tgz": "548d8711703964951801e71f2dfc1e46a5176fbc8231072d4af1cca4da3fcaca",
+  "openldap-client-2.6.15v0.tgz": "df2f1d368049e0ac33478b585b96edbe6b2481a650c3742fa5db40d4aa0e06fa",
+  "openpam-20241220p0.tgz": "dd837cc15fe03266b4f03696e75d4618a70fa8bfb88bd38a94b9c8dae345355f",
+  "opus-1.6.1.tgz": "1dcc829a65eb041f7814d6c8fd4503faa7a92a15ae10d74a2b31ecd9582d02b8",
+  "orc-0.4.44.tgz": "6957f7b3d6cd413bdf86c7b6d5d16759259eec1fc90baff2c5af8a3f36db84ab",
+  "oxygen-6.7.5.tgz": "e537b991ab3fb71f93b0077a762f474b22ce95cf1166c0ee9679ee85b168de8e",
+  "oxygen-icons-6.30.0.tgz": "99b8819179820a08889273e13730998ded4c577d5d5ca1d324b5f0be304b0e5b",
+  "oxygen-sounds-6.7.5.tgz": "5f34e6e375b4865ecbf749e3d72b9b691729b25c0fcd172eae09eb3f96670c11",
+  "p11-kit-0.26.5.tgz": "1fb173392a7878b365fad3a74810f7374fe4c78a18390f09d5586614ce0e674a",
+  "pango-1.58.2.tgz": "3fe4ec65f6a122f01cb7327fb8058ab553f010e3009ca3b9dfe3b942e52750e2",
+  "papirus-icon-theme-20260801.tgz": "59603629dc739456a768ed178dddb4b36cea7da293cb21e3b3ea6e4280300ab1",
+  "pcaudiolib-1.3.tgz": "d9b59c0e81a2bff3259c1582f61a220b80ff1cf9fa0f49dec00af961a81497ff",
+  "pcre2-10.48.tgz": "6f1861c234e979af1d4886ca5da2ba9661726db6b9c4572499b4b7f928661c67",
+  "phonon-backend-vlc-qt6-0.12.0p0.tgz": "4c2290f5c6709922383e17e7a1aafcdddb3eb05c44943f265bd184c9d384d75d",
+  "phonon-qt6-4.12.0p0.tgz": "dfbb8b630e9844f3a79e3de4956387df55cf14df568cc40bd31f6ebbffc835fa",
+  "pipewire-1.6.9p1.tgz": "85b365fae05520bd3f6eb87486c66140eedc05a8ed894ef263c0f0b3fed10e60",
+  "plasma-activities-6.7.5.tgz": "50b08e6889f862c73aa0391335bc31a5e295507512050dbd3d9749520d816aff",
+  "plasma-activities-stats-6.7.5.tgz": "eb72d84fb388e810c1f72310c30a2f71204943db017d5c4e93b318ac8258bfac",
+  "plasma-browser-integration-6.7.5.tgz": "32e5cffeed38952ffa6b0485de15a99c8dffddd155b96a99671180eb8a4ef269",
+  "plasma-desktop-6.7.5.tgz": "806d440f3129588ed29f8c96020a75993c44c819ae09a562f2ff8d1f31048174",
+  "plasma-integration-6.7.5.tgz": "4cb02e2692077a89586bf84ec32c24e2c537b821f07ca89797213584202005c3",
+  "plasma-nano-6.7.5.tgz": "4fd0fde22836335a688091ea2bf08b0ca8b693e5e2a5207a4260416c07c48c3e",
+  "plasma-pa-6.7.5.tgz": "24c14cf75cf100660d3cfa4669700daa1a01c6e7c796064f77814e430f43a2f2",
+  "plasma-sdk-6.7.5.tgz": "31c36d882549b165aa5d31d9c4415768f4c7944f7d85785ac5e0f0083c9fadbe",
+  "plasma-wayland-protocols-1.21.0.tgz": "e7bc4a36dae2226968b3829e73b3df42366cc9c4161c8ab36cfb92353b6eabef",
+  "plasma-workspace-6.7.5.tgz": "33c7586c2c2557006d416d9d60095ef4f2e9e8fe60f959177857df415ba5aa4a",
+  "plasma-workspace-wallpapers-6.7.5.tgz": "3309f0fb7192fb65d644b00e9e7e580669cdfbf1e8bd4a38a6592628713a8738",
+  "plasma5support-6.7.5.tgz": "aaefb4a101193a26dbd35352c8acd8889a2e4fce215f3dbbc3fc3d9947313416",
+  "png-1.6.59.tgz": "d32850b111a3c285c665fc8349dcf9143b129f193451a1731c06899e95887615",
+  "polkit-127p0.tgz": "bdefc16161764a936907c1226e6a4d3a4731089395346a55d41e70f9481dc84c",
+  "polkit-kde-agent-6.7.5.tgz": "2b442c3c7d2c88f2a733c597054f66314349b1119c75604698b1f9e1200b9658",
+  "polkit-qt6-0.201.1.tgz": "0ab4b0f54b55cb6e9c77aeae92461edc9264cd035f0a4214d3c0235b8dcd4114",
+  "poppler-26.09.0.tgz": "d09afef08e1efaaba298ecc9271a22f9d645bd4cf51b76d8ae1f30393056373f",
+  "poppler-data-0.4.12.tgz": "3761753eae6e1b9181d8c708068f6e71738c7b7890491cebe1af099e7417c9f4",
+  "poppler-qt6-26.09.0.tgz": "ae5188f48b4880a32ecb14a316e9551150fd3860b0362ba920a129de1c3bed75",
+  "popt-1.16p4.tgz": "6ad416ce647cc7e9c1e0479cb5a11d3e0c2c39be2578eb576bf0c11c5db4d860",
+  "powerdevil-6.7.5.tgz": "85f13a3de3f7b45c2458857f82bd727b5d0b0f4bdf159835980ff3dd640b3c7c",
+  "print-manager-6.7.5v0.tgz": "b084a31ac1ee9417953c8b736937d1bd8e77fba9afbb62e17fa1459c9fa29c4a",
+  "protobuf-7.36.2.tgz": "600b99a9fa6e37632b23f311bdb771a7ffbb2be3bc4e60b0c4365aa6b67b4fdb",
+  "pulseaudio-17.0p4.tgz": "bb7f65a7657d9a54c754b9c5b455de39258289f106c6e9639099500081989f95",
+  "pulseaudio-qt-1.9.0.tgz": "449c4b87464d16f174b31c41d811ccf7443ddcd34a4104805c43735136eababf",
+  "py3-MarkupSafe-3.0.3p1.tgz": "a8eafc86a4cceee34877d57c8550fd4818df0bdc79350cd3467869f2feed3e89",
+  "py3-beaker-1.13.0p3.tgz": "d6d6f6e5599a07dea960b765c985110e14adb163c65f8009ca1f24336c2afd00",
+  "py3-cairo-1.29.1.tgz": "0d0312149bb0c7bc577917928ab520aa6bb5603c99ef59a7561ecf8e8616c147",
+  "py3-charset-normalizer-3.4.9.tgz": "37938b00713024c0eb6f7f14833771860549d3ecca73e4016ff36714f2bc30a3",
+  "py3-cryptodome-3.23.0.tgz": "8fb7d9faf093d66d992862cea271c9607d7146c6c15701f28623679b3f46f967",
+  "py3-dnspython-2.8.0.tgz": "b0a1db16ba3fe21fa49f77e350662af514595f59cf7962dffb83c286d11cd0cf",
+  "py3-gobject3-3.56.3.tgz": "cb4b9becc773fa3e3e2512b78eea0fe43d767f8ce0d235cc1317a172500deb15",
+  "py3-mako-1.3.12p0.tgz": "c6958269b9238ec4bb5dbec8b7bf96c99aea9aaaa30ed36974a21251a7afbb48",
+  "py3-markdown-3.10.3p0.tgz": "70939326b88a65519dd65f4079a91a84451335db1810546665bf98d73ca75610",
+  "py3-more-itertools-10.8.0p1.tgz": "7ca9cc18686a89deca0f337f0ff0e5179361e48a721e3fa0ff50ff72d5b8fee9",
+  "py3-numpy-2.5.3.tgz": "a70a1394af357239b2ba320e3742b010f085a105d328fe537aa607f9b62aba29",
+  "py3-packaging-26.3.tgz": "70b8f3422028fec73e8e379393df8ab4c36d19112e9b0ae5d95d4e85dddacd78",
+  "py3-setuptools-80.9.0v0.tgz": "db2fcc95a6f9e79dc7c898fa65a347b0febd991933f27fc0ecd927a79ba55ef9",
+  "py3-talloc-2.5.0.tgz": "471120b60c3e577a72989b56a593b1c9613bb6347cebb2c09391a46618e9e5b4",
+  "py3-tdb-1.4.15.tgz": "6ea812abcea162e30515917e68ee54a87174f1a918339de74c2bc1e4a5d81f37",
+  "py3-wheel-0.48.0.tgz": "0e5af79e629b2706f7a41745df9779997badd15e76254e41559f42831d0b4f8e",
+  "py3-xdg-0.28p5.tgz": "8c519310067b3483a744dff398569dada7031c3f070ee2586231a68d86ed1aa0",
+  "python-3.14.7p0.tgz": "3821f813a6a46c180d8d95653d8c489cfdb1928b6d14f6f5bc92525c45ccf6f4",
+  "qca-qt6-2.3.12.tgz": "4250c4ffb7c4d3c3533c02a44dd77378eb78b14c9e73ff1e64c3ebd55863a655",
+  "qcoro-0.13.0.tgz": "550df697ac9ad9c3c3f2918eeafaed2a31c3cf2193055f1d2a125cb581020afd",
+  "qqc2-breeze-style-6.7.5.tgz": "f4d427708981571c41af64d1b3cc19c7330a0d386e75e38a35e805a19395723f",
+  "qt6-global-6.11.2.tgz": "3b3daa0d0a3575b9de4bbfb4bb6d13911e9c93440b2024cd511c72f02bbfa4d7",
+  "qt6-qt5compat-6.11.2.tgz": "3931a982388ff1dd0a1b4c299b63cf5bba75991073344799b96fe0f334a74429",
+  "qt6-qtbase-6.11.2p1.tgz": "ac8b48fb49fce4ab4a7636332b1d7db73b8509c42ed9e8b33f5f576c214becf4",
+  "qt6-qtdeclarative-6.11.2.tgz": "a80a5c624a20bc06b936ccfe2ba51c7b123d2eb3d0498c23e5e406704c78b22f",
+  "qt6-qtlanguageserver-6.11.2.tgz": "319049aada90ff296ae96080c48c98fef62de7da54c7aefb849714597894c8f2",
+  "qt6-qtlocation-6.11.2.tgz": "51d93f550732280782e4519eb568acfbb4d045db509b012f60480d0249fb4938",
+  "qt6-qtmultimedia-6.11.2p0.tgz": "1085ac953ffa79d8c9548144ab45d70243c1b68be0a9ea9fde1437b577d40e4b",
+  "qt6-qtpositioning-6.11.2.tgz": "5c8cc0a7ab7f547258091782246594e4c4698af7283b615163d77d6583698dd2",
+  "qt6-qtquick3d-6.11.2.tgz": "feadfc4bafe00dd1df79b6aeeb0b9c65c5fbfff9daca20250ab8ef1e9d32b5a7",
+  "qt6-qtsensors-6.11.2.tgz": "ba0dc6793bc2a57e36316bab550be0513f00231f5e8d57a7ffd16e763d73c128",
+  "qt6-qtserialport-6.11.2.tgz": "dd11c872edb25a54e580e186903d40e0dc721503062fe85b9eea3aaed0d0c45f",
+  "qt6-qtshadertools-6.11.2.tgz": "c7d6bb00ff16a29980ea38ad82d61e4a921e75b48f989f31f7037ee382fbd5bd",
+  "qt6-qtspeech-6.11.2.tgz": "6d5bcfa14e3069ea10e1abd840a9852d9ddeedb0faecd8911091e4e8b0de604c",
+  "qt6-qtsvg-6.11.2.tgz": "30e8cce07b42c0f89f212d891d557a6c5488bb882431cdb7af02fa080430643a",
+  "qt6-qttools-6.11.2.tgz": "4679e0d632c839fc7e5f717cebd8f1d7eaa6b6bab7ec1e88e8dda8a6fd0976fc",
+  "qt6-qtwebchannel-6.11.2.tgz": "0501de952e5fd3ee3a97fdef9fadd8ef05bbf300c98f5d0b4a7fb91ade656957",
+  "qt6-qtwebengine-6.11.2p0.tgz": "88c3284ba79801d0ac06356faf20fa84056ece4dbf97362a53e2a9b009bc51f1",
+  "qt6-qtwebsockets-6.11.2.tgz": "4a238f67b4b87513ef72563eabd9ee6b92394095e626af234f94c812776123ee",
+  "qtbase-5.15.19pl0p0.tgz": "1853dbdc34fddbeff2c6a9bfe2ffd800b256041765dee5f125294936d3d0dc17",
+  "qtkeychain-qt6-0.15.0.tgz": "408cf540c8a5a98c4c7a223b69249a922ac04457634b14fbfdd5d696bb41e5f0",
+  "qtsvg-5.15.19pl0.tgz": "de02e30d236204bfbfab3e28c74beef62be0d8ede3374c65bebb39eec313392f",
+  "qtx11extras-5.15.19pl0.tgz": "ffa4458f170ad59257f42345b9b3b51fa4eefbb06fe5754ee56581285c004511",
+  "readline-8.3p0.tgz": "57e538208abde454c7a27f6e8731da216a7cfe8f20dc939fc9c411c0ed23ecf4",
+  "samba-4.25.0v0.tgz": "38700234a4fbac1e6fe1dc3dbe1322c261016095c2d7e857ea8e89a65304dc85",
+  "scim-1.4.9p28.tgz": "45fed977f830118da2c52ad8c1b75f013cff34be66500045f639e675082d6aff",
+  "sdl-1.2.15p12.tgz": "b80ff69347f2eb40145f8c2a17f9163520f7c62f65fc789281b03ddf8b9e06e1",
+  "sdl-image-1.2.12p5.tgz": "4a4c74fd5949f282ecdd91c291b812294ffc9f5848da6ddaaf68da9871ca4491",
+  "sdl2-2.32.10p1.tgz": "ba4901ac0ada90412931730e58fb56d2bb124c340b6c5552f69503fe80186968",
+  "shared-mime-info-2.5.1.tgz": "c813b0128904f2afd1b3a6d2d9c466e1557542cff14e4f86f675ad77799aa8b3",
+  "signond-qt6-8.61.tgz": "8f9577bdb97aca9ef0b9db6c1cb9bbe65b1c9025809cc269461da652c467fc13",
+  "snappy-1.1.10p3.tgz": "0a23534be28653d8da5afa97fd551ba53b42ba3ce6039386e0843cb1c360c1cb",
+  "sound-theme-freedesktop-0.8p0.tgz": "9a9128d8442aafbf9374b085db97c1fa5128e1b7b092c6df4fc835643c93d428",
+  "soundtouch-2.3.3.tgz": "8f8fc260cbdb6016b68b7e342d49db7f4f5042eea84ee558d8460205feba96b5",
+  "spectacle-6.7.5v0.tgz": "feb31e98d89af0a3c78b6e9d1d73506344b7cfeb0462f5af9a9e3b1486437c14",
+  "speech-dispatcher-0.12.1p0.tgz": "a5342e5ded80810cb87f2196cbf8acbcc3f8e490dab79a1a7299c22f3a0d4847",
+  "speex-1.2.1.tgz": "014af769b2cb484d8828e2540a80526fdcebaa64ae997c33d0e631a06c1eae1a",
+  "speexdsp-1.2.1.tgz": "bb892e6baa19f46c9b9d55ec81cf1df265e7b06607d295884c78d5c8578117c3",
+  "sqlite3-3.53.2.tgz": "119e280769fc6b23b104d0c521376a701c563a193dfeb6571c36e6e9f73a0ca3",
+  "svt-av1-4.0.1.tgz": "b8951eb4d24f9b45b6351acd74816203c78b9bddfda1ba6b495b692a2c8f1093",
+  "taglib-2.0.2.tgz": "e1875e5f0bb1553205b129c4204530d55dbd2ab40ca88a25da76dfa3cf0873f8",
+  "tdb-1.4.15.tgz": "afea93adedd0258714969286a29901404c0768d512f146d9fc05f3d27dba548b",
+  "tesseract-5.5.3.tgz": "f5e45e1ffcf8225b2706c85763e9ade5a337b13bafa26d64c461093aff5ae6a3",
+  "tesseract-eng-4.1.0v0.tgz": "a55c14cd1c3b2ec2a53dc9190e4137abd127790ac5c77f761030535469e0344f",
+  "tiff-4.7.2.tgz": "45b9c7fd62ca1c2f16adc1c90bbb723d643d608f7cf577da96df0a12797a82e0",
+  "upower-1.91.3.tgz": "b8c1178c8d1eb942383211b0c6babfea3472422d3b7b2a8e00d65c1c4b1c0660",
+  "vlc-3.0.24.tgz": "499586145c7aee4c6cdabd7bba97bd3bde29fa870d54b32dc421f158d56e9773",
+  "vulkan-headers-1.4.357.0.tgz": "dc01b88a494e33a98eaffae193e7a9f44bb452d74651808619ab169327b8c927",
+  "vulkan-loader-1.4.357.0.tgz": "bfd1f4ff0a5ea5a37dbee7c70af649d09ea0deaa40311d2c9b6e2e7085448ec5",
+  "vulkan-tools-1.4.357.0.tgz": "3eb8e13e1b116a8608ae2ed8cc3560bc55a6440b0e8dcc0f8c966414dbc06533",
+  "wayland-1.26.0.tgz": "a9f4de6626d4883f0749c5a0ad5983b78937db42eafadb6e13f1a274536c2696",
+  "wayland-protocols-1.49.tgz": "6fde71d799de192d0e506feaede41d4ee0ea688ebd3ea6d0bd0c6dcde4bfe2b6",
+  "wireplumber-0.5.17p1.tgz": "65d626dce9cd74d0a212e2559914b2ca4eddc6bdcef31f9e59bf07119f5bc7d0",
+  "x264-20250909.tgz": "8e9b1212979b2445de1157a2ba3eafbb991c6bd0b9c0f4fc725fa5197678ee9a",
+  "x265-4.3.tgz": "16eaaad773c66b9c11f482214b7970170d5f011fee89581df5eb06063915cb19",
+  "xdg-desktop-portal-1.20.3p1.tgz": "6d16438e422f708f5feb6be83a9cbf0b09a793bf6ebfdc537d2b26757efe2e20",
+  "xdg-desktop-portal-kde-6.7.5.tgz": "2c62420f683cd70b4ce69f971a89c45cf3a649bf076aa363d8f12424093acc96",
+  "xsettingsd-1.0.4.tgz": "e8112b0cc2cedd659d5c0d8ba7b79148362c01e062def968d699f6cb1fecc97d",
+  "xvidcore-1.3.7.tgz": "c145380bc9d8950cc772098d9ea36486fd8e8fe25cbc5eb5d710966da944a876",
+  "xwayland-24.1.13.tgz": "863a0886d5a4dd25c187e25fc8c4b587c82e382895b8dbac75e305771f90a9fc",
+  "xz-5.8.4.tgz": "9c8270c4db552789243b3900878f9f05a35b54793a28c2dedfcd07239962268e",
+  "zimg-3.0.6.tgz": "e26f8edc77e15b8c8cfd7b8f197d9faefb6c1610186f0181c40fa92586b2e606",
+  "zstd-1.5.7p0.tgz": "faef2492d60892865f7f47b5af9641a05a6c5147a6bb2515f36fa7b980746133",
+  "zxing-cpp-2.2.1p1.tgz": "dd6ee1d6681eb25984e706471736b790d34f3c91fe4751972ea278e9e0e5332e"
+ },
+ "polkit": [
+  {
+   "class": "colour profiles and device lights",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "yes"
+   },
+   "exec_path": "",
+   "id": "org.kde.kameleonhelper.writecolor",
+   "origin": "kf6-kdeplasma-addons-6.7.5.tgz org.kde.kameleonhelper.policy"
+  },
+  {
+   "class": "colour profiles and device lights",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.kameleon.qmk.helper.HasDevices",
+   "origin": "kf6-kdeplasma-addons-6.7.5.tgz org.kde.kameleon.qmk.helper.policy"
+  },
+  {
+   "class": "colour profiles and device lights",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.kameleon.qmk.helper.ApplyColor",
+   "origin": "kf6-kdeplasma-addons-6.7.5.tgz org.kde.kameleon.qmk.helper.policy"
+  },
+  {
+   "class": "hardware information (DMI)",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.kinfocenter.dmidecode.memoryinformation",
+   "origin": "kinfocenter-6.7.5.tgz org.kde.kinfocenter.dmidecode.policy"
+  },
+  {
+   "class": "hardware information (DMI)",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "yes"
+   },
+   "exec_path": "",
+   "id": "org.kde.kinfocenter.dmidecode.systeminformation",
+   "origin": "kinfocenter-6.7.5.tgz org.kde.kinfocenter.dmidecode.policy"
+  },
+  {
+   "class": "signal or renice any process as root",
+   "defaults": {
+    "allow_active": "auth_admin",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.ksysguard.processlisthelper.changecpuscheduler",
+   "origin": "libksysguard-6.7.5.tgz org.kde.ksysguard.processlisthelper.policy"
+  },
+  {
+   "class": "signal or renice any process as root",
+   "defaults": {
+    "allow_active": "auth_admin",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.ksysguard.processlisthelper.changeioscheduler",
+   "origin": "libksysguard-6.7.5.tgz org.kde.ksysguard.processlisthelper.policy"
+  },
+  {
+   "class": "signal or renice any process as root",
+   "defaults": {
+    "allow_active": "auth_admin",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.ksysguard.processlisthelper.renice",
+   "origin": "libksysguard-6.7.5.tgz org.kde.ksysguard.processlisthelper.policy"
+  },
+  {
+   "class": "signal or renice any process as root",
+   "defaults": {
+    "allow_active": "auth_admin",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.ksysguard.processlisthelper.sendsignal",
+   "origin": "libksysguard-6.7.5.tgz org.kde.ksysguard.processlisthelper.policy"
+  },
+  {
+   "class": "system-wide software and fonts",
+   "defaults": {
+    "allow_active": "auth_admin_keep",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.fontinst.manage",
+   "origin": "plasma-workspace-6.7.5.tgz org.kde.fontinst.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "yes"
+   },
+   "exec_path": "",
+   "id": "org.kde.powerdevil.backlighthelper.brightness",
+   "origin": "powerdevil-6.7.5.tgz org.kde.powerdevil.backlighthelper.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "yes"
+   },
+   "exec_path": "",
+   "id": "org.kde.powerdevil.backlighthelper.brightnessmax",
+   "origin": "powerdevil-6.7.5.tgz org.kde.powerdevil.backlighthelper.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.powerdevil.backlighthelper.setbrightness",
+   "origin": "powerdevil-6.7.5.tgz org.kde.powerdevil.backlighthelper.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "yes"
+   },
+   "exec_path": "",
+   "id": "org.kde.powerdevil.backlighthelper.syspath",
+   "origin": "powerdevil-6.7.5.tgz org.kde.powerdevil.backlighthelper.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "yes"
+   },
+   "exec_path": "",
+   "id": "org.kde.powerdevil.chargethresholdhelper.getconservationmode",
+   "origin": "powerdevil-6.7.5.tgz org.kde.powerdevil.chargethresholdhelper.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "yes"
+   },
+   "exec_path": "",
+   "id": "org.kde.powerdevil.chargethresholdhelper.getthreshold",
+   "origin": "powerdevil-6.7.5.tgz org.kde.powerdevil.chargethresholdhelper.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "auth_admin_keep",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.powerdevil.chargethresholdhelper.setconservationmode",
+   "origin": "powerdevil-6.7.5.tgz org.kde.powerdevil.chargethresholdhelper.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "auth_admin_keep",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.powerdevil.chargethresholdhelper.setthreshold",
+   "origin": "powerdevil-6.7.5.tgz org.kde.powerdevil.chargethresholdhelper.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.powerdevil.discretegpuhelper.hasdualgpu",
+   "origin": "powerdevil-6.7.5.tgz org.kde.powerdevil.discretegpuhelper.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.consolekit.system.stop",
+   "origin": "consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "auth_admin_keep",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.consolekit.system.stop-multiple-users",
+   "origin": "consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.consolekit.system.restart",
+   "origin": "consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "auth_admin_keep",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.consolekit.system.restart-multiple-users",
+   "origin": "consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.consolekit.system.suspend",
+   "origin": "consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "auth_admin_keep",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.consolekit.system.suspend-multiple-users",
+   "origin": "consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.consolekit.system.hibernate",
+   "origin": "consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "auth_admin_keep",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.consolekit.system.hibernate-multiple-users",
+   "origin": "consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.consolekit.system.hybridsleep",
+   "origin": "consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "auth_admin_keep",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.consolekit.system.hybridsleep-multiple-users",
+   "origin": "consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy"
+  },
+  {
+   "class": "write any file as root",
+   "defaults": {
+    "allow_active": "auth_admin",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.kde.ktexteditor6.katetextbuffer.savefile",
+   "origin": "kf6-ktexteditor-6.30.0.tgz org.kde.ktexteditor6.katetextbuffer.policy"
+  },
+  {
+   "class": "power: suspend, restart, shut down, brightness, charging",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "-",
+    "allow_inactive": "no"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.UPower.enable-charging-limit",
+   "origin": "upower-1.91.3.tgz org.freedesktop.upower.policy"
+  },
+  {
+   "class": "user accounts and login",
+   "defaults": {
+    "allow_active": "yes",
+    "allow_any": "yes",
+    "allow_inactive": "yes"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.accounts.change-own-user-data",
+   "origin": "accountsservice-23.13.9p1.tgz org.freedesktop.accounts.policy"
+  },
+  {
+   "class": "user accounts and login",
+   "defaults": {
+    "allow_active": "auth_admin",
+    "allow_any": "auth_admin",
+    "allow_inactive": "auth_admin"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.accounts.change-own-password",
+   "origin": "accountsservice-23.13.9p1.tgz org.freedesktop.accounts.policy"
+  },
+  {
+   "class": "user accounts and login",
+   "defaults": {
+    "allow_active": "auth_admin_keep",
+    "allow_any": "auth_admin",
+    "allow_inactive": "auth_admin"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.accounts.user-administration",
+   "origin": "accountsservice-23.13.9p1.tgz org.freedesktop.accounts.policy"
+  },
+  {
+   "class": "user accounts and login",
+   "defaults": {
+    "allow_active": "auth_admin_keep",
+    "allow_any": "auth_admin",
+    "allow_inactive": "auth_admin"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.accounts.set-login-option",
+   "origin": "accountsservice-23.13.9p1.tgz org.freedesktop.accounts.policy"
+  },
+  {
+   "class": "run any program as another user",
+   "defaults": {
+    "allow_active": "auth_admin",
+    "allow_any": "auth_admin",
+    "allow_inactive": "auth_admin"
+   },
+   "exec_path": "",
+   "id": "org.freedesktop.policykit.exec",
+   "origin": "polkit-127p0.tgz org.freedesktop.policykit.policy"
+  }
+ ],
+ "polkit_active_yes": [
+  "org.freedesktop.UPower.enable-charging-limit",
+  "org.freedesktop.accounts.change-own-user-data",
+  "org.freedesktop.consolekit.system.hibernate",
+  "org.freedesktop.consolekit.system.hybridsleep",
+  "org.freedesktop.consolekit.system.restart",
+  "org.freedesktop.consolekit.system.stop",
+  "org.freedesktop.consolekit.system.suspend",
+  "org.kde.kameleon.qmk.helper.ApplyColor",
+  "org.kde.kameleon.qmk.helper.HasDevices",
+  "org.kde.kameleonhelper.writecolor",
+  "org.kde.kinfocenter.dmidecode.memoryinformation",
+  "org.kde.kinfocenter.dmidecode.systeminformation",
+  "org.kde.powerdevil.backlighthelper.brightness",
+  "org.kde.powerdevil.backlighthelper.brightnessmax",
+  "org.kde.powerdevil.backlighthelper.setbrightness",
+  "org.kde.powerdevil.backlighthelper.syspath",
+  "org.kde.powerdevil.chargethresholdhelper.getconservationmode",
+  "org.kde.powerdevil.chargethresholdhelper.getthreshold",
+  "org.kde.powerdevil.discretegpuhelper.hasdualgpu"
+ ],
+ "polkit_any_yes": [
+  "org.freedesktop.accounts.change-own-user-data"
+ ],
+ "rcscripts": [
+  [
+   "/etc/rc.d/avahi_daemon",
+   "avahi-0.9rc5p0.tgz"
+  ],
+  [
+   "/etc/rc.d/avahi_dnsconfd",
+   "avahi-0.9rc5p0.tgz"
+  ],
+  [
+   "/etc/rc.d/messagebus",
+   "dbus-1.16.2p1v0.tgz"
+  ],
+  [
+   "/etc/rc.d/nmbd",
+   "samba-4.25.0v0.tgz"
+  ],
+  [
+   "/etc/rc.d/samba",
+   "samba-4.25.0v0.tgz"
+  ],
+  [
+   "/etc/rc.d/saslauthd",
+   "cyrus-sasl-2.1.28p3.tgz"
+  ],
+  [
+   "/etc/rc.d/smbd",
+   "samba-4.25.0v0.tgz"
+  ],
+  [
+   "/etc/rc.d/winbindd",
+   "samba-4.25.0v0.tgz"
+  ]
+ ],
+ "root_services": [
+  "org.freedesktop.Accounts",
+  "org.freedesktop.ConsoleKit",
+  "org.freedesktop.PolicyKit1",
+  "org.freedesktop.UDisks2",
+  "org.freedesktop.UPower",
+  "org.kde.fontinst",
+  "org.kde.kameleon.qmk.helper",
+  "org.kde.kameleonhelper",
+  "org.kde.kinfocenter.dmidecode",
+  "org.kde.ksysguard.processlisthelper",
+  "org.kde.ktexteditor6.katetextbuffer",
+  "org.kde.powerdevil.backlighthelper",
+  "org.kde.powerdevil.chargethresholdhelper",
+  "org.kde.powerdevil.discretegpuhelper"
+ ],
+ "session_services": [
+  {
+   "exec": "/usr/local/bin/dolphin --daemon",
+   "file": "/usr/local/share/dbus-1/services/org.kde.dolphin.FileManager1.service",
+   "name": "org.freedesktop.FileManager1",
+   "package": "kf6-dolphin-26.08.1.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/kactivitymanagerd",
+   "file": "/usr/local/share/dbus-1/services/org.kde.ActivityManager.service",
+   "name": "org.kde.ActivityManager",
+   "package": "kactivitymanagerd-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/kscreen_osd_service",
+   "file": "/usr/local/share/dbus-1/services/org.kde.kscreen.osdService.service",
+   "name": "org.kde.kscreen.osdService",
+   "package": "kscreen-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/ksystemstats",
+   "file": "/usr/local/share/dbus-1/services/org.kde.ksystemstats1.service",
+   "name": "org.kde.ksystemstats1",
+   "package": "ksystemstats-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kscreen_backend_launcher",
+   "file": "/usr/local/share/dbus-1/services/org.kde.kscreen.service",
+   "name": "org.kde.KScreen",
+   "package": "kf6-libkscreen-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/ksecretprompter",
+   "file": "/usr/local/share/dbus-1/services/org.kde.secretprompter.service",
+   "name": "org.kde.secretprompter",
+   "package": "plasma-workspace-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kauth/fontinst",
+   "file": "/usr/local/share/dbus-1/services/org.kde.fontinst.service",
+   "name": "org.kde.fontinst",
+   "package": "plasma-workspace-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/krunner --daemon",
+   "file": "/usr/local/share/dbus-1/services/org.kde.krunner.service",
+   "name": "org.kde.krunner",
+   "package": "plasma-workspace-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/plasma_waitforname org.kde.KSplash",
+   "file": "/usr/local/share/dbus-1/services/org.kde.KSplash.service",
+   "name": "org.kde.KSplash",
+   "package": "plasma-workspace-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/ksmserver-logout-greeter",
+   "file": "/usr/local/share/dbus-1/services/org.kde.LogoutPrompt.service",
+   "name": "org.kde.LogoutPrompt",
+   "package": "plasma-workspace-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/plasma-shutdown",
+   "file": "/usr/local/share/dbus-1/services/org.kde.Shutdown.service",
+   "name": "org.kde.Shutdown",
+   "package": "plasma-workspace-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/plasma_waitforname org.freedesktop.Notifications",
+   "file": "/usr/local/share/dbus-1/services/org.kde.plasma.Notifications.service",
+   "name": "org.freedesktop.Notifications",
+   "package": "plasma-workspace-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/baloorunner",
+   "file": "/usr/local/share/dbus-1/services/org.kde.runners.baloo.service",
+   "name": "org.kde.runners.baloo",
+   "package": "plasma-workspace-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/spectacle --dbus",
+   "file": "/usr/local/share/dbus-1/services/org.kde.Spectacle.service",
+   "name": "org.kde.Spectacle",
+   "package": "spectacle-6.7.5v0.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/spectacle --dbus",
+   "file": "/usr/local/share/dbus-1/services/org.kde.spectacle.service",
+   "name": "org.kde.spectacle",
+   "package": "spectacle-6.7.5v0.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/xdg-desktop-portal-kde",
+   "file": "/usr/local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.kde.service",
+   "name": "org.freedesktop.impl.portal.desktop.kde",
+   "package": "xdg-desktop-portal-kde-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kiod6",
+   "file": "/usr/local/share/dbus-1/services/org.kde.kiod6.service",
+   "name": "org.kde.kiod6",
+   "package": "kf6-kio-6.30.0.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kiod6",
+   "file": "/usr/local/share/dbus-1/services/org.kde.kioexecd6.service",
+   "name": "org.kde.kioexecd6",
+   "package": "kf6-kio-6.30.0.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kiod6",
+   "file": "/usr/local/share/dbus-1/services/org.kde.kpasswdserver6.service",
+   "name": "org.kde.kpasswdserver6",
+   "package": "kf6-kio-6.30.0.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kiod6",
+   "file": "/usr/local/share/dbus-1/services/org.kde.kssld6.service",
+   "name": "org.kde.kssld6",
+   "package": "kf6-kio-6.30.0.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kiod6",
+   "file": "/usr/local/share/dbus-1/services/org.kde.kmtpd5.service",
+   "name": "org.kde.kmtpd5",
+   "package": "kf6-kio-extras-26.08.1p1.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/at-spi-bus-launcher",
+   "file": "/usr/local/share/dbus-1/services/org.a11y.Bus.service",
+   "name": "org.a11y.Bus",
+   "package": "at-spi2-core-2.60.6.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/knighttimed",
+   "file": "/usr/local/share/dbus-1/services/org.kde.NightTime.service",
+   "name": "org.kde.NightTime",
+   "package": "knighttime-6.7.5.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/ibus-daemon --replace --panel disable --xim",
+   "file": "/usr/local/share/dbus-1/services/org.freedesktop.IBus.service",
+   "name": "org.freedesktop.IBus",
+   "package": "ibus-1.5.34.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/ibus-portal",
+   "file": "/usr/local/share/dbus-1/services/org.freedesktop.portal.IBus.service",
+   "name": "org.freedesktop.portal.IBus",
+   "package": "ibus-1.5.34.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/kded6",
+   "file": "/usr/local/share/dbus-1/services/org.kde.kded6.service",
+   "name": "org.kde.kded6",
+   "package": "kf6-kded-6.30.0.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/ksecretd",
+   "file": "/usr/local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.kwallet.service",
+   "name": "org.freedesktop.impl.portal.desktop.kwallet",
+   "package": "kf6-kwallet-6.30.0.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/ksecretd",
+   "file": "/usr/local/share/dbus-1/services/org.kde.secretservicecompat.service",
+   "name": "org.kde.secretservicecompat",
+   "package": "kf6-kwallet-6.30.0.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/kwalletd6",
+   "file": "/usr/local/share/dbus-1/services/org.kde.kwalletd5.service",
+   "name": "org.kde.kwalletd5",
+   "package": "kf6-kwallet-6.30.0.tgz"
+  },
+  {
+   "exec": "/usr/local/bin/kwalletd6",
+   "file": "/usr/local/share/dbus-1/services/org.kde.kwalletd6.service",
+   "name": "org.kde.kwalletd6",
+   "package": "kf6-kwallet-6.30.0.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/xdg-permission-store",
+   "file": "/usr/local/share/dbus-1/services/org.freedesktop.impl.portal.PermissionStore.service",
+   "name": "org.freedesktop.impl.portal.PermissionStore",
+   "package": "xdg-desktop-portal-1.20.3p1.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/xdg-desktop-portal",
+   "file": "/usr/local/share/dbus-1/services/org.freedesktop.portal.Desktop.service",
+   "name": "org.freedesktop.portal.Desktop",
+   "package": "xdg-desktop-portal-1.20.3p1.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/dconf-service",
+   "file": "/usr/local/share/dbus-1/services/ca.desrt.dconf.service",
+   "name": "ca.desrt.dconf",
+   "package": "dconf-0.40.0p2.tgz"
+  },
+  {
+   "exec": "/usr/local/libexec/glib-pacrunner",
+   "file": "/usr/local/share/dbus-1/services/org.gtk.GLib.PACRunner.service",
+   "name": "org.gtk.GLib.PACRunner",
+   "package": "glib2-networking-2.80.1p0.tgz"
+  }
+ ],
+ "setid": [
+  [
+   "/usr/local/bin/pkexec",
+   2541,
+   "root:bin",
+   "polkit-127p0.tgz"
+  ],
+  [
+   "/usr/local/lib/polkit-1/polkit-agent-helper-1",
+   2541,
+   "root:bin",
+   "polkit-127p0.tgz"
+  ],
+  [
+   "/usr/local/libexec/dbus-daemon-launch-helper",
+   2536,
+   "root:_dbus",
+   "dbus-daemon-launch-helper-1.16.2.tgz"
+  ],
+  [
+   "/usr/local/libexec/kscreenlocker_greet",
+   1517,
+   "root:auth",
+   "kscreenlocker-6.7.5.tgz"
+  ]
+ ],
+ "setid_xsets": [
+  [
+   "/usr/X11R6/bin/xlock",
+   1517,
+   "root:auth"
+  ],
+  [
+   "/usr/X11R6/bin/xterm",
+   1517,
+   "root:utmp"
+  ]
+ ],
+ "stems": [
+  "kde-plasma"
+ ],
+ "system_services": [
+  {
+   "exec": "/usr/local/libexec/kf6/kameleon-qmk-helper",
+   "file": "/usr/local/share/dbus-1/system-services/org.kde.kameleon.qmk.helper.service",
+   "name": "org.kde.kameleon.qmk.helper",
+   "package": "kf6-kdeplasma-addons-6.7.5.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kauth/kameleonhelper",
+   "file": "/usr/local/share/dbus-1/system-services/org.kde.kameleonhelper.service",
+   "name": "org.kde.kameleonhelper",
+   "package": "kf6-kdeplasma-addons-6.7.5.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kauth/kinfocenter-dmidecode-helper",
+   "file": "/usr/local/share/dbus-1/system-services/org.kde.kinfocenter.dmidecode.service",
+   "name": "org.kde.kinfocenter.dmidecode",
+   "package": "kinfocenter-6.7.5.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kauth/ksysguardprocesslist_helper",
+   "file": "/usr/local/share/dbus-1/system-services/org.kde.ksysguard.processlisthelper.service",
+   "name": "org.kde.ksysguard.processlisthelper",
+   "package": "libksysguard-6.7.5.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kauth/fontinst_helper",
+   "file": "/usr/local/share/dbus-1/system-services/org.kde.fontinst.service",
+   "name": "org.kde.fontinst",
+   "package": "plasma-workspace-6.7.5.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kauth/backlighthelper",
+   "file": "/usr/local/share/dbus-1/system-services/org.kde.powerdevil.backlighthelper.service",
+   "name": "org.kde.powerdevil.backlighthelper",
+   "package": "powerdevil-6.7.5.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kauth/chargethresholdhelper",
+   "file": "/usr/local/share/dbus-1/system-services/org.kde.powerdevil.chargethresholdhelper.service",
+   "name": "org.kde.powerdevil.chargethresholdhelper",
+   "package": "powerdevil-6.7.5.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kauth/discretegpuhelper",
+   "file": "/usr/local/share/dbus-1/system-services/org.kde.powerdevil.discretegpuhelper.service",
+   "name": "org.kde.powerdevil.discretegpuhelper",
+   "package": "powerdevil-6.7.5.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/sbin/console-kit-daemon --no-daemon",
+   "file": "/usr/local/share/dbus-1/system-services/org.freedesktop.ConsoleKit.service",
+   "name": "org.freedesktop.ConsoleKit",
+   "package": "consolekit2-1.2.7p0.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/kf6/kauth/kauth_ktexteditor_helper",
+   "file": "/usr/local/share/dbus-1/system-services/org.kde.ktexteditor6.katetextbuffer.service",
+   "name": "org.kde.ktexteditor6.katetextbuffer",
+   "package": "kf6-ktexteditor-6.30.0.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/upowerd",
+   "file": "/usr/local/share/dbus-1/system-services/org.freedesktop.UPower.service",
+   "name": "org.freedesktop.UPower",
+   "package": "upower-1.91.3.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/accounts-daemon",
+   "file": "/usr/local/share/dbus-1/system-services/org.freedesktop.Accounts.service",
+   "name": "org.freedesktop.Accounts",
+   "package": "accountsservice-23.13.9p1.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/bin/openbsdisks2 --syslog",
+   "file": "/usr/local/share/dbus-1/system-services/org.freedesktop.UDisks2.service",
+   "name": "org.freedesktop.UDisks2",
+   "package": "openbsdisks2-0.5.0.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/lib/polkit-1/polkitd --no-debug",
+   "file": "/usr/local/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service",
+   "name": "org.freedesktop.PolicyKit1",
+   "package": "polkit-127p0.tgz",
+   "user": "root"
+  },
+  {
+   "exec": "/usr/local/libexec/geoclue",
+   "file": "/usr/local/share/dbus-1/system-services/org.freedesktop.GeoClue2.service",
+   "name": "org.freedesktop.GeoClue2",
+   "package": "geoclue2-2.8.2p0.tgz",
+   "user": "_geoclue"
+  },
+  {
+   "exec": "/bin/false",
+   "file": "/usr/local/share/dbus-1/system-services/org.freedesktop.Avahi.service",
+   "name": "org.freedesktop.Avahi",
+   "package": "avahi-0.9rc5p0.tgz",
+   "user": ""
+  }
+ ],
+ "total_distinct": 5238,
+ "total_lines": 5548,
+ "wxneeded": [
+  "/usr/local/bin/python3.14",
+  "/usr/local/lib/qt6/bin/qml",
+  "/usr/local/lib/qt6/bin/qmlcontextpropertydump",
+  "/usr/local/lib/qt6/bin/qmldom",
+  "/usr/local/lib/qt6/bin/qmleasing",
+  "/usr/local/lib/qt6/bin/qmlformat",
+  "/usr/local/lib/qt6/bin/qmllint",
+  "/usr/local/lib/qt6/bin/qmlls",
+  "/usr/local/lib/qt6/bin/qmlplugindump",
+  "/usr/local/lib/qt6/bin/qmlpreview",
+  "/usr/local/lib/qt6/bin/qmlprofiler",
+  "/usr/local/lib/qt6/bin/qmlscene",
+  "/usr/local/lib/qt6/bin/qmltc",
+  "/usr/local/lib/qt6/bin/qmltestrunner",
+  "/usr/local/lib/qt6/bin/qmltime",
+  "/usr/local/lib/qt6/bin/svgtoqml",
+  "/usr/local/lib/qt6/libexec/QtWebEngineProcess",
+  "/usr/local/lib/qt6/libexec/gn",
+  "/usr/local/lib/qt6/libexec/qmlaotstats",
+  "/usr/local/lib/qt6/libexec/qmlcachegen",
+  "/usr/local/lib/qt6/libexec/qmlimportscanner",
+  "/usr/local/lib/qt6/libexec/qmljsrootgen",
+  "/usr/local/lib/qt6/libexec/qmltyperegistrar",
+  "/usr/local/lib/qt6/libexec/qwebengine_convert_dict",
+  "/usr/local/lib/qt6/libexec/webenginedriver"
+ ],
+ "wxneeded_outside_usr_local": [],
+ "wxneeded_shared_objects": [
+  "/usr/local/lib/libQt6LabsAnimation.so.2.0",
+  "/usr/local/lib/libQt6LabsFolderListModel.so.2.0",
+  "/usr/local/lib/libQt6LabsPlatform.so.0.0",
+  "/usr/local/lib/libQt6LabsQmlModels.so.2.1",
+  "/usr/local/lib/libQt6LabsSettings.so.2.0",
+  "/usr/local/lib/libQt6LabsSharedImage.so.2.0",
+  "/usr/local/lib/libQt6LabsStyleKit.so.0.1",
+  "/usr/local/lib/libQt6LabsStyleKitImpl.so.0.0",
+  "/usr/local/lib/libQt6LabsSynchronizer.so.0.0",
+  "/usr/local/lib/libQt6LabsWavefrontMesh.so.2.0",
+  "/usr/local/lib/libQt6Pdf.so.2.1",
+  "/usr/local/lib/libQt6PdfQuick.so.1.0",
+  "/usr/local/lib/libQt6PdfWidgets.so.1.0",
+  "/usr/local/lib/libQt6Qml.so.9.0",
+  "/usr/local/lib/libQt6QmlCompiler.so.6.1",
+  "/usr/local/lib/libQt6QmlCore.so.3.0",
+  "/usr/local/lib/libQt6QmlLocalStorage.so.2.0",
+  "/usr/local/lib/libQt6QmlMeta.so.0.0",
+  "/usr/local/lib/libQt6QmlModels.so.7.0",
+  "/usr/local/lib/libQt6QmlNetwork.so.2.1",
+  "/usr/local/lib/libQt6QmlWorkerScript.so.2.0",
+  "/usr/local/lib/libQt6QmlXmlListModel.so.2.0",
+  "/usr/local/lib/libQt6Quick.so.9.0",
+  "/usr/local/lib/libQt6QuickControls2.so.3.1",
+  "/usr/local/lib/libQt6QuickControls2Basic.so.0.0",
+  "/usr/local/lib/libQt6QuickControls2BasicStyleImpl.so.0.0",
+  "/usr/local/lib/libQt6QuickControls2FluentWinUI3StyleImpl.so.0.0",
+  "/usr/local/lib/libQt6QuickControls2Fusion.so.0.0",
+  "/usr/local/lib/libQt6QuickControls2FusionStyleImpl.so.0.0",
+  "/usr/local/lib/libQt6QuickControls2Imagine.so.1.0",
+  "/usr/local/lib/libQt6QuickControls2ImagineStyleImpl.so.0.0",
+  "/usr/local/lib/libQt6QuickControls2Impl.so.2.1",
+  "/usr/local/lib/libQt6QuickControls2Material.so.2.0",
+  "/usr/local/lib/libQt6QuickControls2MaterialStyleImpl.so.0.0",
+  "/usr/local/lib/libQt6QuickControls2Universal.so.0.0",
+  "/usr/local/lib/libQt6QuickControls2UniversalStyleImpl.so.0.0",
+  "/usr/local/lib/libQt6QuickDialogs2.so.3.0",
+  "/usr/local/lib/libQt6QuickDialogs2QuickImpl.so.4.2",
+  "/usr/local/lib/libQt6QuickDialogs2Utils.so.2.0",
+  "/usr/local/lib/libQt6QuickEffects.so.2.1",
+  "/usr/local/lib/libQt6QuickLayouts.so.4.0",
+  "/usr/local/lib/libQt6QuickParticles.so.3.1",
+  "/usr/local/lib/libQt6QuickShapes.so.3.1",
+  "/usr/local/lib/libQt6QuickShapesDesignHelpers.so.1.0",
+  "/usr/local/lib/libQt6QuickTemplates2.so.8.1",
+  "/usr/local/lib/libQt6QuickTest.so.3.0",
+  "/usr/local/lib/libQt6QuickVectorImage.so.0.1",
+  "/usr/local/lib/libQt6QuickVectorImageGenerator.so.2.0",
+  "/usr/local/lib/libQt6QuickVectorImageHelpers.so.0.1",
+  "/usr/local/lib/libQt6QuickWidgets.so.5.0",
+  "/usr/local/lib/libQt6WebEngineCore.so.2.1",
+  "/usr/local/lib/libQt6WebEngineQuick.so.3.0",
+  "/usr/local/lib/libQt6WebEngineQuickDelegatesQml.so.1.0",
+  "/usr/local/lib/libQt6WebEngineWidgets.so.1.1",
+  "/usr/local/lib/libpython3.14.so.0.0",
+  "/usr/local/lib/python3.14/lib-dynload/_asyncio.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_bisect.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_blake2.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_bz2.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_codecs_cn.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_codecs_hk.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_codecs_iso2022.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_codecs_jp.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_codecs_kr.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_codecs_tw.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_csv.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_ctypes.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_ctypes_test.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_curses.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_curses_panel.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_dbm.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_decimal.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_elementtree.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_hashlib.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_heapq.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_hmac.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_interpchannels.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_interpqueues.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_interpreters.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_json.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_lsprof.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_lzma.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_md5.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_multibytecodec.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_multiprocessing.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_pickle.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_posixshmem.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_posixsubprocess.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_queue.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_random.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_remote_debugging.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_sha1.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_sha2.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_sha3.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_socket.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_sqlite3.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_ssl.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_statistics.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_struct.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_testbuffer.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_testcapi.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_testclinic.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_testclinic_limited.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_testimportmultiple.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_testinternalcapi.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_testlimitedcapi.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_testmultiphase.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_testsinglephase.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_xxtestfuzz.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_zoneinfo.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/_zstd.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/array.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/binascii.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/cmath.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/fcntl.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/grp.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/math.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/mmap.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/pyexpat.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/readline.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/resource.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/select.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/syslog.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/termios.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/unicodedata.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/xxlimited.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/xxlimited_35.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/xxsubtype.cpython-314.so",
+  "/usr/local/lib/python3.14/lib-dynload/zlib.cpython-314.so",
+  "/usr/local/lib/qt6/plugins/designer/libqwebengineview.so",
+  "/usr/local/lib/qt6/plugins/imageformats/libqpdf.so",
+  "/usr/local/lib/qt6/plugins/qmllint/libqdslintplugin.so",
+  "/usr/local/lib/qt6/plugins/qmllint/libquicklintplugin.so",
+  "/usr/local/lib/qt6/plugins/qmlls/libqmllsquickplugin.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_debugger.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_inspector.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_local.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_messages.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_native.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_nativedebugger.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_preview.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_profiler.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_quickeventreplay.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_quickprofiler.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_server.so",
+  "/usr/local/lib/qt6/plugins/qmltooling/libqmldbg_tcp.so",
+  "/usr/local/lib/qt6/qml/Qt/labs/StyleKit/impl/liblabsstylekitimplplugin.so",
+  "/usr/local/lib/qt6/qml/Qt/labs/StyleKit/liblabsstylekitplugin.so",
+  "/usr/local/lib/qt6/qml/Qt/labs/animation/liblabsanimationplugin.so",
+  "/usr/local/lib/qt6/qml/Qt/labs/folderlistmodel/libqmlfolderlistmodelplugin.so",
+  "/usr/local/lib/qt6/qml/Qt/labs/platform/liblabsplatformplugin.so",
+  "/usr/local/lib/qt6/qml/Qt/labs/qmlmodels/liblabsmodelsplugin.so",
+  "/usr/local/lib/qt6/qml/Qt/labs/settings/libqmlsettingsplugin.so",
+  "/usr/local/lib/qt6/qml/Qt/labs/sharedimage/libsharedimageplugin.so",
+  "/usr/local/lib/qt6/qml/Qt/labs/synchronizer/liblabssynchronizerplugin.so",
+  "/usr/local/lib/qt6/qml/Qt/labs/wavefrontmesh/libqmlwavefrontmeshplugin.so",
+  "/usr/local/lib/qt6/qml/Qt/test/controls/libquickcontrolstestutilsprivateplugin.so",
+  "/usr/local/lib/qt6/qml/QtCore/libqtqmlcoreplugin.so",
+  "/usr/local/lib/qt6/qml/QtNetwork/libqmlnetworkplugin.so",
+  "/usr/local/lib/qt6/qml/QtQml/Models/libmodelsplugin.so",
+  "/usr/local/lib/qt6/qml/QtQml/WorkerScript/libworkerscriptplugin.so",
+  "/usr/local/lib/qt6/qml/QtQml/XmlListModel/libqmlxmllistmodelplugin.so",
+  "/usr/local/lib/qt6/qml/QtQml/libqmlplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/Basic/impl/libqtquickcontrols2basicstyleimplplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/Basic/libqtquickcontrols2basicstyleplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/FluentWinUI3/impl/libqtquickcontrols2fluentwinui3styleimplplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/FluentWinUI3/libqtquickcontrols2fluentwinui3styleplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/Fusion/impl/libqtquickcontrols2fusionstyleimplplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/Fusion/libqtquickcontrols2fusionstyleplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/Imagine/impl/libqtquickcontrols2imaginestyleimplplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/Imagine/libqtquickcontrols2imaginestyleplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/Material/impl/libqtquickcontrols2materialstyleimplplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/Material/libqtquickcontrols2materialstyleplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/Universal/impl/libqtquickcontrols2universalstyleimplplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/Universal/libqtquickcontrols2universalstyleplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/impl/libqtquickcontrols2implplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Controls/libqtquickcontrols2plugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Dialogs/libqtquickdialogsplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Dialogs/quickimpl/libqtquickdialogs2quickimplplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Effects/libeffectsplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Layouts/libqquicklayoutsplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/LocalStorage/libqmllocalstorageplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Particles/libparticlesplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Pdf/libpdfquickplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Shapes/DesignHelpers/libqtquickshapesdesignhelpersplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Shapes/libqmlshapesplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Templates/libqtquicktemplates2plugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/VectorImage/Helpers/libqquickvectorimagehelpersplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/VectorImage/libqquickvectorimageplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/Window/libquickwindowplugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/libqtquick2plugin.so",
+  "/usr/local/lib/qt6/qml/QtQuick/tooling/libquicktoolingplugin.so",
+  "/usr/local/lib/qt6/qml/QtTest/libquicktestplugin.so",
+  "/usr/local/lib/qt6/qml/QtWebEngine/ControlsDelegates/libqtwebenginequickdelegatesplugin.so",
+  "/usr/local/lib/qt6/qml/QtWebEngine/libqtwebenginequickplugin.so"
+ ],
+ "wxneeded_xsets": [],
+ "xsets_listed": 294
+}

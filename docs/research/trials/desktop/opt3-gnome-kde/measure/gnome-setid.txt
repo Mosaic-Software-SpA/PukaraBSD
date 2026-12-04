@@ -1,0 +1,9 @@
+# set-user-ID and set-group-ID files: MODE OWNER PATH PACKAGE (mode from the packing list)
+4755 root:bin /usr/local/bin/pkexec polkit-127p0.tgz
+4755 root:bin /usr/local/lib/polkit-1/polkit-agent-helper-1 polkit-127p0.tgz
+4555 root:bin /usr/local/libexec/camel-lock-helper-1.2 evolution-data-server-3.60.2.tgz
+4750 root:_dbus /usr/local/libexec/dbus-daemon-launch-helper dbus-daemon-launch-helper-1.16.2.tgz
+2555 root:kmem /usr/local/libexec/libgtop_server2 libgtop2-2.41.3p5.tgz
+# in the X sets
+2755 root:auth /usr/X11R6/bin/xlock
+2755 root:utmp /usr/X11R6/bin/xterm

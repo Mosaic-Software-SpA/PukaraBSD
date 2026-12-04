@@ -1,0 +1,8 @@
+# set-user-ID and set-group-ID files: MODE OWNER PATH PACKAGE (mode from the packing list)
+4755 root:bin /usr/local/bin/pkexec polkit-127p0.tgz
+4755 root:bin /usr/local/lib/polkit-1/polkit-agent-helper-1 polkit-127p0.tgz
+4750 root:_dbus /usr/local/libexec/dbus-daemon-launch-helper dbus-daemon-launch-helper-1.16.2.tgz
+2755 root:auth /usr/local/libexec/kscreenlocker_greet kscreenlocker-6.7.5.tgz
+# in the X sets
+2755 root:auth /usr/X11R6/bin/xlock
+2755 root:utmp /usr/X11R6/bin/xterm

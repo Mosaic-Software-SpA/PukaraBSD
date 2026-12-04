@@ -1,0 +1,25 @@
+closure: plasma = kde-plasma
+signed index: build/trials/desk-heavy/build/desk-pkgs/SHA256.sig verified under build/trials/desk-heavy/src/upstream/openbsd-80-pkg.pub
+packages: 426 (every one's SHA-256 equal to its signed line)
+download size: 2145988976 bytes (2.0 GiB)
+installed size (files in the archives, samples included): 6531992424 bytes (6.1 GiB)
+files in the closure: 192761
+files the verification list would hold for the closure: 4335 lines, 4155 distinct hashes
+  by kind: elf-exec 1, elf-pie-program 1058, elf-shared-object 2820, other 68, script 388
+  bytes the kernel hashes when they are first run or mapped: 2336392243 (2.2 GiB)
+X sets (xbase, xfont, xserv, xshare, with xetc.tgz): 294 lines, 285 distinct hashes
+alpha list (base, man, site): 919 lines
+base + X sets: 1213 lines
+base + X sets + closure: 5548 lines, 5238 distinct hashes; limits 65536 lines (pukara-kctl), 65536 hashes (kernel); FITS (8.5% of the lines)
+closure paths also in the X sets: 0; in the base list: 0
+conflicting paths inside the closure: 0
+WXNEEDED programs: 25 in the closure (0 outside /usr/local, the one wxallowed mount), 0 in the X sets; shared objects with the marker (no effect): 195
+set-ID files: 4 in the closure, 2 in the X sets
+files with JIT markers: 2 in the closure, 1 in the X sets
+files over the kernel's 1 GiB hashing limit: 0
+largest listed files: /usr/local/lib/libQt6WebEngineCore.so.2.1 300.8 MiB, /usr/local/llvm22/lib/libLLVM.so.0.0 165.0 MiB, /usr/local/llvm22/lib/libclang-cpp.so.0.0 84.3 MiB, /usr/local/llvm22/bin/llvm-exegesis 68.0 MiB, /usr/local/lib/libPyImath_Python3_14-3_2.so.0.0 46.2 MiB
+rc.d scripts: 8; new accounts: 6; install-time commands: 19
+D-Bus system services: 16; system bus policy files: 17; session services: 34; autostart entries: 0
+D-Bus system services activated as root: 14: org.freedesktop.Accounts org.freedesktop.ConsoleKit org.freedesktop.PolicyKit1 org.freedesktop.UDisks2 org.freedesktop.UPower org.kde.fontinst org.kde.kameleon.qmk.helper org.kde.kameleonhelper org.kde.kinfocenter.dmidecode org.kde.ksysguard.processlisthelper org.kde.ktexteditor6.katetextbuffer org.kde.powerdevil.backlighthelper org.kde.powerdevil.chargethresholdhelper org.kde.powerdevil.discretegpuhelper
+polkit actions: 36; allow_any=yes: 1; allow_active=yes: 19
+  by class: colour profiles and device lights 3, hardware information (DMI) 2, power: suspend, restart, shut down, brightness, charging 20, run any program as another user 1, signal or renice any process as root 4, system-wide software and fonts 1, user accounts and login 4, write any file as root 1
