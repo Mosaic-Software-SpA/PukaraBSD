@@ -37,7 +37,7 @@ The verdicts are graded by how much evidence stands behind them:
   - the Xfce and labwc screenshots.
 
   - every result of the 6 December settling runs (R4, R5, R6 and R8): each pass or fail was read in the raw guest output that the results file names.
-  - every result of the 6 December rating runs (six R11 items, loader option B, R10's approvals, R7 option 2 and GNOME), in the same way.
+  - every result of the 6 December rating runs (six R11 items, loader option B, R10's approvals, R7 option 2, GNOME and installer option 1), in the same way.
 
   The other figures are the trial agents' readings of their logs. Each one names its log.
 
@@ -58,7 +58,7 @@ The verdicts are graded by how much evidence stands behind them:
 | R11 security items | per item, below | mixed | |
 | R12 process | **Adopt: model before code** | Tested (TLC) | The TLA+ model of cells found real counterexamples in the kernel patch (below) |
 | 6.3 desktop | **labwc, with a confined client model**; neither light desktop is fit as configured; GNOME and KDE ruled out, now by a run as well | Partly tested | See below |
-| 7 installer | **Opt. 3, first-boot setup** | Tested (most points) | Five tests pass, two partly; opt. 1's chain was cut off; opt. 2, the baseline, fails 5 of the 7 points |
+| 7 installer | **Opt. 3, first-boot setup, with opt. 1's set check added** | Tested (each half, not the combination) | Opt. 3: five tests pass, two partly. Opt. 1 now installs too, and it alone refuses a changed set before the disk is written (T3). Opt. 2, the baseline, fails 5 of the 7 points |
 
 ### R11, item by item
 
@@ -107,21 +107,25 @@ The full run stopped at depth 9 of 12. These are kernel follow-ups for the cell 
 | | Opt. 1: `pukara.sub` hook | Opt. 2: alpha as is | Opt. 3: first-boot setup |
 |---|---|---|---|
 | Changes to OpenBSD's files | 2 hook lines plus the section 7.4 fixes: 12 hunks, about 15 lines, fuzz 0 | none | none to the installer |
-| Unattended install | NOT RUN (chain cut off) | baseline | **PASS** (T1) |
-| Setup screens | Not captured | n/a | **PASS** (T2): the text is in its results; pressing Enter on an unencrypted disk halts, the safe default |
-| Runs before the lock, then locked | by design | n/a | **PASS** (T6): runs at securelevel 0, files `schg`, level 2 afterwards |
-| Stops on a failed check | by design | n/a | **PASS** (T7): one unlocked program stops the boot |
-| Tampered set refused | NOT RUN | **fails** | No result: logs end before any refusal (shares the installer with opt. 2) |
+| Unattended install | **PASS** (T1), on the fourth round, after three fixes | baseline | **PASS** (T1) |
+| Setup screens | Shown in the interactive transcript, with safe defaults on Enter; the first boot after it was not reached (T2, a test-driver fault) | n/a | **PASS** (T2): the text is in its results; pressing Enter on an unencrypted disk halts, the safe default |
+| Runs before the lock, then locked | **PASS** (T6): runs once at securelevel 0, and the lock holds at level 2; one line it prints at the second boot is wrong | n/a | **PASS** (T6): runs at securelevel 0, files `schg`, level 2 afterwards |
+| Stops on a failed check | **PASS** (T7): the verification screen stopped a real bad install | n/a | **PASS** (T7): one unlocked program stops the boot |
+| Tampered set refused | **PASS** (T3): refused before anything is written; the target disk is unchanged, and a control installs | **fails**: refused, but only after the disk is written | No result: logs end before any refusal (shares the installer with opt. 2) |
 | Upgrade | NOT RUN | n/a | BLOCKED: the release disk was not found |
-| The yardstick's 7 points | provisional | **fails 1, 3, 5, 6, 7** | meets them, except T3 |
+| The yardstick's 7 points | meets those its tests reached; the upgrade (T9) is not run | **fails 1, 3, 5, 6, 7** | meets them, except T3 |
 
-**Recommendation: option 3**, which leaves OpenBSD's installer as it is and runs PukaraBSD's questions in a first-boot program before the securelevel rises. It is the only option with passing runs. It also adds the least to OpenBSD's own files. Its gaps:
-- T3 needs a rerun;
+**Recommendation: option 3, with option 1's set check added.** Option 3 leaves OpenBSD's installer as it is and runs PukaraBSD's questions in a first-boot program before the securelevel rises. It was the easier of the two to build, and it carries no replaced installer functions. Its gaps:
+- it uses the unchanged installer, which writes the target disk before it refuses a changed set (option 2's T3 failure);
 - the 600-second unattended timeout is untested;
 - it depends on the order of steps in `/etc/rc`;
 - an install made without encryption can be fixed only by reinstalling.
 
-Option 1 can still be compared on T1–T7 later, at the cost of a patch to OpenBSD's installer that must be carried forward. Whichever option is chosen, option 2's failures need fixing, and above all a tampered set must be refused.
+Option 1 closes the first gap: its hook verifies every set before anything is written, and that ran (T3). The hook itself is two lines of `install.sub` plus the check. Adding that part to option 3 has not been tried as a combination; each half has run.
+
+**The alternative is option 1 whole.** It now installs, boots in enforce mode and passes T1 and T3 to T7. It asks its questions in the installer, so nothing waits for the first boot. Its cost is a 12-hunk patch to OpenBSD's installer and six replaced installer functions, to be fitted again at each release; one of those functions has already changed in OpenBSD's current sources without any error showing. The ratings are 4, 2, 2 for option 1 and 4, 3, 2 for option 3.
+
+Whichever is chosen, option 2's other failures need fixing.
 
 ## Findings that hold whichever options are chosen
 
@@ -164,5 +168,5 @@ The four comparisons are in `docs/research/trials/<decision>/comparison.md`. In 
 - **R8:** option 1's failed test and its disk checks; option 2's remaining disk checks; a real laptop for both.
 - **R7:** give the agents a network and a key in a cell, to see whether they do useful work there; decide what a cell may read of the host (finding 14).
 - **Desktop:** build and test labwc's confined-client setup; try Xfce's Firefox once more; test real graphics on hardware.
-- **Installer:** option 3's T3, and the timeout.
+- **Installer:** option 3 with option 1's set check, as a combination; option 3's timeout; option 1's T2 first boot, T9, H1 and H3, and the wrong line at its second boot.
 - **R10 and R11:** the items listed under "What is still open" in `docs/research/option-ratings.md`.

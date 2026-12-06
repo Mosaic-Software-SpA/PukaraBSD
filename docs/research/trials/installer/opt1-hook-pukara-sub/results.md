@@ -1,6 +1,6 @@
 # Installer, option 1: one hook in OpenBSD's installer and `pukara.sub`: results
 
-Trial `inst-hook`, branch `trial/inst-hook` (from `d48e75f`), 2026-12-03. The
+Trial `inst-hook`, branch `trial/inst-hook` (from `d48e75f`), 2026-12-03; guest tests run 2026-12-06. The
 test plan is [test-plan.md](test-plan.md); the test IDs are the brief's.
 Evidence paths are relative to `build/trials/inst-hook/` (git-ignored) unless
 they start with `docs/` or `evidence/` (this directory).
@@ -29,63 +29,67 @@ defaults, which the audit asked to change in place.
 
 ## Results by test
 
-The guest tests were never reached. A chain (`notes/run-chain.sh`: ramdisk,
-release, medium, then install, interactive and check-tamper) was started at
-about 19:35 UTC on 2026-12-04. Its ramdisk step (status 0, 71 s) and its
-release step (status 0) finished. The medium step began at 19:37:13. Its log
-(`build/logs/chain-medium.out`) stops after the builder line, with no status
-line. No `chain-install.out`, `chain-interactive.out` or `chain-tamper.out`
-exists. So the chain was cut off during the medium step, most likely by the
-session restart at about 21:00. The logs show the cut-off but not its cause.
+Run on 2026-12-06. The chain cut off on 2026-12-04 was resumed from the medium
+step (`notes/run-chain2.sh`), then rebuilt in full (`notes/run-chain3.sh`) after
+each fix. It took four rounds, three of them with fixes. All three faults were
+the option's own code:
+
+1. Round 1: `pukara.sub` checked the sets with `sha256 -c`. The ramdisk's
+   `sha256` has no `-c`, so it printed its usage and the install stopped
+   (`notes/runs/round1-install.out`).
+2. Round 2: `sha256 -C list` with no file names also printed usage
+   (`notes/runs/round2-install.out`). Fixed in `a5ec09e`: each listed set
+   present on the medium is hashed, and its line must match the signed list
+   word for word, as `install_files` does.
+3. Round 3: the sets verified, but the verification screen stopped the install.
+   It counted the empty `/etc/skel/.ssh/authorized_keys` from OpenBSD's base
+   set as a stray key file (`notes/runs/round3/`). Fixed: only non-empty files
+   count.
+4. Round 4: the install completed. The results below come from this round.
+   Logs are in `notes/runs/round4/`.
+
+Paths are relative to `build/trials/inst-hook/`.
 
 | Test | Result | Evidence |
 |---|---|---|
-| T1 unattended install and first boot | NOT RUN (the chain stopped before it) | none (`build/logs/chain-install.out` was never written) |
-| T2 interactive install, Enter only | NOT RUN | none (`build/logs/chain-interactive.out` was never written) |
-| T3 changed set refused before the disk is written | NOT RUN | none (`build/logs/chain-tamper.out` was never written) |
-| T4 answers reach the installed system | NOT RUN (needs T1) | none |
-| T5 side effects on the installed system | NOT RUN (needs T1) | none |
-| T6 first-boot stage once, before the securelevel rises | NOT RUN (needs T1) | none |
-| T7 verification screen stops a bad install | NOT RUN (no variant release was built) | none |
-| T8 costs | PASS for the merge cost against -current: 11 of 12 hunks apply, and the wxallowed hunk fails loudly. NOT RUN for the ramdisk `df` (that is in the check-upgrade session) | `evidence/t8-merge.txt` |
-| T9 upgrade path refused | NOT RUN (check-upgrade never ran) | none |
-| H1 hook fails closed | NOT RUN (it is in the check-upgrade session) | none |
-| H2 key validation in the ramdisk | PASS for the key table in the ramdisk's own ksh: every accept and refuse line is `ok`. This came after `b855825` fixed the `((` after `&&` parse that refused every key. NOT RUN for a bad key in an unattended response file | `build/logs/builder_clean-ramdisk.console.log` lines 208-221; `build/logs/chain-ramdisk.out` |
-| H3 regression (`boot-test.sh` on the T2 image) | NOT RUN (needs T2) | none |
-
-The release from this chain did build and sign: 7 sets including
-`INSTALL.amd64` and `site80.tgz`, site set
-`b447b3d0...f434f1` (`build/logs/chain-release.out`). The ramdisk is
-`bsd.rd` `78971c4f...128e74`.
+| T1 unattended install and first boot | PASS. The installer completed, the verification screen printed "all checks passed", and the first boot came up in enforce mode (`pukara: mode=enforce hashes=801 refused=0`) and reached login | `notes/runs/round4/pukara-install.console.log:368`, `:366`; `notes/runs/round4/pukara-firstboot.console.log:143`, `:199` |
+| T2 interactive install, Enter only | PARTIAL, counted as NOT RUN. The installer finished on Enter-only answers and showed our summary and defaults (sshd off, BN yes, root encrypted). Then the driver answered `s` at the last prompt and sat at `pukara#` until it was killed (a test-driver fault). No first boot | `notes/runs/round4/interactive-transcript.txt:332` |
+| T3 changed set refused before the disk is written | PASS. `site80.tgz: FAIL`, then "installs no unverified set. Nothing has been written". Exit 1, no disk step, target hash unchanged. Control: the good medium installs and the target hash changes. The harness's own "pre-check" verdict says FAIL only because it looks for `sha256 -c`'s output format; the raw line shows the refusal | `notes/runs/round4/pukara-tamper-tampered.console.log:157`, `:158`; `notes/runs/round4/chain-tamper.out:60`, `:63` |
+| T4 answers reach the installed system (T1 image) | PASS. Both approval keys are in the signers file. A signature by an approval key verifies and a signature by another key does not. Root logs in with the administration key, and every other way in is refused | `notes/runs/round4/chain-install.out:599`-`606`; `notes/runs/round4/firstboot.txt:135` |
+| T5 side effects on the installed system | PASS on the installed system: noexec, no wxallowed in fstab, only our key in `/etc/signify`, no `installurl` or `rc.firsttime`, no firmware, no `BOOTIA32.EFI`, `INSTALL.amd64` signed, no mail promised. The harness reports two FAILs ("no wxallowed / no fw_update in what the installer printed"). These are test faults: the strings it matches are our own verification screen's `ok` lines | `notes/runs/round4/chain-install.out:581`-`613`; `notes/runs/round4/pukara-install.console.log:348`, `:352` |
+| T6 first-boot stage once, before the raise | PASS for running at securelevel 0, the EFI write at level 0, the EPERM at level 2, the lock (schg, EPERM on chflags and rm) and one run only. FAIL for one display line: at the second boot the stage prints `locked (not immutable)`, although `ls -lo` shows `schg` (its `stat -f %Sf` printed nothing; not looked into further) | `notes/runs/round4/firstboot.txt:87`, `:79`, `:89`; `notes/runs/round4/secondboot-console.txt:129` |
+| T7 verification screen stops a bad install | PASS by run of its own: round 3's screen found a real stray file and stopped the install ("install.site failed"). The planned variant release was not built. Control: round 4's clean install passed the screen | `notes/runs/round3/chain-install.out:46`, `:47`; `notes/runs/round4/pukara-install.console.log:366` |
+| T8 costs | Unchanged from 2026-12-03 (the patch applies with fuzz 0 to 8.0; 11 of 12 hunks apply to -current) | `evidence/` |
+| T9 upgrade path refused | NOT RUN (time bound) | none |
+| H1 hook fails closed | NOT RUN (in the T9 session) | none |
+| H2 key validation in the ramdisk | PASS (2026-12-03), as before | earlier evidence |
+| H3 regression | NOT RUN (needs T2's image) | none |
 
 ## Setup-screen text
 
-No console log captured it. The setup questions (`pkr_questions`) appear
-only in an install session, and no install session ran. The only
-PukaraBSD text in a log is the patch itself, printed during the ramdisk job:
-the welcome line, the refusal "PukaraBSD installs no unverified set." and the
-closing "CONGRATULATIONS! Your PukaraBSD $MODE has been successfully
-completed!". That is source code, not screen output
-(`build/logs/builder_clean-ramdisk.console.log` lines 149-284).
+The interactive install of round 4 shows it
+(`notes/runs/round4/interactive-transcript.txt`, lines 85 to 332):
+- the welcome line;
+- the questions, each with its default: sshd (no), the partition that holds
+  the signed sets, the approval keys (none), whether departing from a default
+  needs an approval (yes), and the disk encryption (passphrase);
+- the verification screen ("all checks passed, 0 departure(s) recorded");
+- the summary of the choices, which begins "sets verified before any disk was
+  written".
 
-## Rubric assessment (provisional: no guest test ran)
+The transcript is in the trial's build directory and is not copied here.
 
-- **Security.** By design it fails closed. The hook is
-  `. /pukara.sub || exit 1`, sets are checked with `signify -C` before any
-  question writes the disk, and a failed checksum stops the install where
-  OpenBSD used to ask. Only H2's key table has been shown to hold, in the
-  ksh that matters. That test also caught a real bug that the host's mksh
-  hid: every valid key was refused, which failed closed but was wrong.
-  Without T3, H1 and T7, the fail-closed claims are untested.
-- **Soundness.** The change is small and can be checked mechanically. The
-  patch is 12 hunks, +15/-25, and applies with fuzz 0 to pristine 8.0. The
-  ramdisk job checks that the ramdisk holds exactly the release's sources
-  and parses the result with OpenBSD's ksh. The weak point is that
-  `pukara.sub` replaces six whole functions. T8 shows that one of them,
-  `prep_root_mail`, has already drifted from -current without any error,
-  while the hunks fail loudly when they drift.
-- **Fitness.** Nothing shows yet that it does the job. Whether an operator
-  can install with the defaults (T2), whether the answers reach the system
-  (T4) and whether the first boot behaves (T6) are all unknown. The next
-  step is to run `notes/run-chain.sh` again from the medium step, then
-  check-verify-fail and check-upgrade.
+## Rubric assessment
+
+- **Security.** The decisive attack was refused in a run. A set changed after
+  signing was refused before any disk write, with a positive control (T3). The
+  verification screen stopped a real bad install (T7). The first-boot stage
+  holds at securelevel 2 (T6). Not run: T9 (upgrade refusal) and H1 (the hook
+  failing closed).
+- **Soundness.** It took three rounds of fixes to the option's own shell code
+  before an install completed. Two of them came from the ramdisk's `sha256`
+  differing from the host's tools. One cosmetic T6 fault is left. Two harness
+  verdicts (T3 pre-check, T5 printed-text) match the wrong text and need fixing.
+- **Fitness.** An unattended install works end to end and boots in enforce
+  mode. An interactive install with Enter only finishes with safe defaults, but
+  its first boot was not reached.

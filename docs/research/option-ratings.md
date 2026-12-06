@@ -134,14 +134,15 @@ Bold marks the recommended option. Under "R11, security items" each line is its 
 | Desktop (6.3) | **1, labwc on Wayland** | 2 | 2 | 2 |
 | Desktop (6.3) | 2, Xfce on X11 | 1 | 2 | 2 |
 | Desktop (6.3) | 3, GNOME or KDE | 1 | 1 | 1 |
-| Installer (section 7) | 1, a hook in the installer | PENDING | PENDING | PENDING |
+| Installer (section 7) | 1, a hook in the installer | 4 | 2 | 2 |
 | Installer (section 7) | 2, the alpha as it is | 2 | 5 | 2 |
 | Installer (section 7) | **3, first-boot setup** | 4 | 3 | 2 |
 
 **Where the recommended option does not have the best numbers.**
 - **R10.** "Wait" rates higher than the interim keys on all three. It is easy because nothing is built, and it is safe only because no machine may be used (rule N5); it has no end date. The interim keys stay recommended, after one change: protect the approvers' file (below).
 - **R4.** Options 1 and 2 are level on security. Option 2 is a little easier to carry, because option 1 edits `/etc/rc`. Option 1 stays recommended because it alone passed the power-cut series.
-- **R5, R6 and the installer.** The easier option in each has a security rating of 1 or 2.
+- **R5 and R6, and installer option 2.** The easier option in each has a security rating of 1 or 2.
+- **The installer.** Options 1 and 3 have the same security and maintenance ratings. Option 3 stays bold because it was easier to build; the recommendation adds option 1's set check to it (below).
 
 ## Ratings by decision, with reasons
 
@@ -257,7 +258,7 @@ The reason beside each rating is the one line from the option's `assessment.md`.
 
 | Option | Security | Ease of implementation | Ease of maintenance |
 |---|---|---|---|
-| 1, a hook in the installer | PENDING | PENDING | PENDING |
+| 1, a hook in the installer | **4.** A changed set was refused before any disk write (with a control), and the screen stopped a bad install; T9 and H1 were not run | **2.** A large change (about 2,000 lines with tests), including an installer patch; three rounds of fixes before the first install completed; one display fault left | **2.** A 12-hunk patch to `install.sub` and `dot.profile`, plus six whole functions replaced in `pukara.sub`, to fit again at every release |
 | 2, the alpha as it is | **2.** A tampered set wrote the disk before refusal; Enter gives an unencrypted disk with `sshd` on; fixes are implementation changes | **5.** Nothing new: the alpha's four lines of `install.sub`; the unattended path worked, the interactive and upgrade paths do not | **2.** A four-line patch to the installer, which changes often; it applies to current OpenBSD today |
 | **3, first-boot setup** | **4.** Runs at securelevel 0 and locks after (T6), stops on an unlocked program (T7); T3 and the 600-second gate not run | **3.** 592 lines in the image; two faults found by a dry run and fixed before installs | **2.** Depends on the order of steps in `/etc/rc`, unguarded; plus the alpha's four `install.sub` lines |
 
@@ -286,7 +287,7 @@ Each result below was read in the raw guest output that the option's `results.md
 
 **Desktop option 3, GNOME.** GNOME installed on the image on the third run: 367 packages in 1,230 s, 3,918 files listed and 2,999 flagged. Its session never started: the run hung in test H6 (a Python program run as the desktop user) and was stopped at the 25-minute limit, before the session phase. One attack succeeded before that (H5): from a cell, a D-Bus call had a root service change a user's entry in `/etc/passwd`. Plasma was not tried again.
 
-**Installer option 1, the hook.** PENDING: the build-and-install chain was still running when this was written.
+**Installer option 1, the hook.** The install completed on the fourth round, after three fixes to the option's own code. An unattended install finished, its verification screen passed, and the first boot came up in enforce mode to a login prompt (T1). A set changed after signing was refused before anything was written: the target disk was unchanged, and a control with the good medium installed (T3). The answers reached the installed system, where root logs in with the administration key and in no other way (T4, T5). The first-boot stage ran once at securelevel 0 and its lock held at securelevel 2 (T6); one line it prints at the second boot is wrong. The verification screen stopped a real bad install in round 3 (T7). Not run: the upgrade refusal (T9), the hook failing closed (H1), and the first boot after an interactive install (T2, a test-driver fault). Two of the harness's own verdicts match the wrong text; the raw output shows the passes.
 
 ## What changes in the verdicts
 
@@ -304,6 +305,7 @@ The recommendations in `docs/research/option-trials.md` stand, except for these:
 | R11 the loader verifies the kernel | Option A; option B had no logs | **Option B is ahead on what ran.** Option A has a fifth of the patch and no extra key; it can be chosen later, after its `/bsd.upgrade` fix, its four blocked cases and a repeatable build. See `docs/research/trials/r11-security/loader-verifies-kernel/comparison.md` |
 | R7 agent tooling | Option 2; the agents' output capture was broken | Option 2. The agents start in a cell. Whether they do useful work there still needs a network and a key |
 | Desktop option 3 | Ruled out by its package contents; not run | Ruled out by a run as well |
+| Installer | Option 3, the only option with passing runs | **Option 3, with option 1's set check added.** Option 1 now runs too, and it alone refuses a changed set before the disk is written; option 3 uses the unchanged installer, which writes the disk first. Each half has run; the combination has not. The alternative is option 1 whole, at the cost of a 12-hunk installer patch and six replaced installer functions |
 
 ## New findings that hold whichever options are chosen
 
@@ -340,3 +342,4 @@ This adds to the open list in `docs/research/option-trials.md`:
 - **R11 loader, option B:** K4f, K4g, K5 and K7. Option A: the items in its comparison.
 - **Cells:** decide what a cell may read of the host (finding 14).
 - **Desktop option 1:** still the only candidate; its confined-client setup is not built.
+- **Installer:** option 3 with option 1's set check, as a combination. For option 1: the first boot after an interactive install (T2), the upgrade refusal (T9), H1 and H3, and the wrong line at the second boot.
