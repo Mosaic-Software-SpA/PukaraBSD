@@ -31,15 +31,17 @@ the decisions (W3).
 | Release key kept safe (B0.1 to B0.3) | PASS: key only as an `age` file; no clear copy found; wrong passphrase signs nothing | Not applicable: no release key for staff |
 | A release reaches a machine (B1) | PASS: internal-class release installs; first boot verifies the list (`purpose=vexec-list class=internal`), enforce, securelevel 2 | By design none (W2: only the TEST key and OpenBSD's keys on the image) |
 | Refusals (tamper control, B2a to B2d) | PASS: tampered set, OpenBSD's `SHA256.sig`, unknown key, `class=production` and no header are all refused, nothing installed | Hold trivially: nothing is accepted |
-| Approvals (A1 to A4) | Not reported: the results file's session tables are still a placeholder | W1 FAIL against the plan as written (broker will not start with no key enrolled, so no request at all); W1c PASS (an enrolled software key works end to end) |
+| Approvals (A1 to A4), run on 6 December | PASS against outside attacks, on the image at securelevel 2: approved requests are accepted (A1, A1b, A3a, A4a); no approval, another key, a request changed after signing, expiry, replay, another machine, and a hardware-style key without touch or PIN are each refused (A2a to A2e, A4b to A4d). A3d.plain failed from a fault in the test script. **Against root on the machine: FAIL.** Root appended its own key to `/etc/pukara/approval-signers`, which is neither immutable nor on the verification list, and approved its own request | W1 FAIL against the plan as written (broker will not start with no key enrolled, so no request at all); W1c PASS (an enrolled software key works end to end) |
 | Base state (W0) | B1's first boot: enforce, securelevel 2 | PASS: securelevel 2, enforce |
 | Cost of waiting (W3) | Exception ends 2027-06-30 (BN-R10-1, BN-R10-2); FIDO2 upgrade needs no code change | Third audit items 4 and 5 blocked with no date; AJ, AK, X, AV, BC wait on purchases with no date |
 | Code | +1081/-29 lines over 15 files | None (120-line test script) |
 
 ## Verdict
 
-**Option 1, provisionally: its release half (b) is proved; its approval half
-(a) still needs its session results.**
+**Option 1, after one change: its release half (b) is proved, and its approval
+half (a) holds against outside attacks, but not against root on the machine
+until the signers file is protected.** (Updated on 6 December, after the
+approval sessions ran.)
 
 - **Security.** Option 1 gives up hardware keys for a bounded time: software
   approval keys and a passphrase-encrypted release key, each under a BN
@@ -54,7 +56,8 @@ the decisions (W3).
   `/dev/shm` when it is made. The verifier's handling of the end date was
   corrected before the runs. Option 2's broker refuses everything when no
   key is enrolled and works once one is (W1, W1c). W1 failed only because
-  the plan expected the refusal at a later step.
+  the plan expected the refusal at a later step. Option 1's approval verifier
+  behaves as designed for every outside attack that was run (A1 to A4).
 - **Fitness.** Option 1 lets a signed release reach staff machines now, for
   a passphrase per release and one `ssh-keygen -Y sign` per approval, with
   no second computer or token. Option 2 is not fit at all: no daily work
@@ -62,9 +65,16 @@ the decisions (W3).
 
 ## What remains open
 
-- Option 1's approval sessions (A1 to A4): the results file has no table
-  for them yet, and its rubric assessment is still empty. Until both exist,
-  half (a) is unproved.
+- Option 1's approval key file. Root at securelevel 2 enrolled its own key and
+  approved its own request (6 December; `opt1-interim-keys/results.md`, "Root
+  replaces the approval key"). This is the weakness that broke R5 option 2.
+  The small fix is to put the signers file and the exceptions file on the
+  verification list, or make them immutable at install; then test the attack
+  again. In the design the check belongs in the broker behind decision Q's
+  separate channel, which is not built.
+- One fault of the option's own was found and fixed on the way: OpenBSD's `od`
+  prints the byte 10 as `010`, so every approval was refused on the image until
+  the check was corrected. The image still carries the old verifier.
 - A4 used a software stand-in for FIDO2. It shows how the verifier handles
   the flags. It cannot show a real token refusing to sign without a touch
   or a PIN.

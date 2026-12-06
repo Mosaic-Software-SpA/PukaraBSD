@@ -1,6 +1,6 @@
 # Results: the desktop, option 3, "GNOME 49 or KDE Plasma 6.7"
 
-Trial `desk-heavy`, branch `trial/desk-heavy` from `d48e75f`. Test plan: [test-plan.md](test-plan.md) (commit `5d4b9bb`). Part A is complete for both desktops. Part B made one attempt, which stopped at the install (W2): no session ran.
+Trial `desk-heavy`, branch `trial/desk-heavy` from `d48e75f`. Test plan: [test-plan.md](test-plan.md) (commit `5d4b9bb`). Part A is complete for both desktops. Part B: the GNOME install was resumed, listed and flagged (6 Dec, third run), and a session boot ran H3 and H5 under enforce at securelevel 2; it hung in H6 and was killed at the time limit, so the GNOME session itself (W3) did not start.
 
 ## Part A: measurements (both desktops)
 
@@ -71,30 +71,53 @@ Boot 1 waited for a guest slot from 05:35 to 06:14 UTC, then ran (`partb/boot1-i
 
 The script stopped there, as designed (`HOSTCLASS-INSTALL FAILED: pkg_add exit 1`). Merging, signing, `schg`, the list in the guest and the session were never reached. The trial's image layer was restored from `pre-install.qcow2`. The obvious next attempt (not run, per the coordinator's one-attempt limit) is the same boot with `ulimit -d` raised in `hostclass-install.sh`, or `pkg_add` in batches, with `updatedb` on the disk. After that, boots 2 and 3 are scripted and committed (`hostclass.py merge|finish`, `session.py`).
 
+## Part B, second attempt (6 December): GNOME, `ulimit -d` raised
+
+GNOME was chosen as the smaller closure (367 packages, 3.1 GiB, against Plasma's 426 and 6.1 GiB). Same boot 1 as above (`hostclass.py install gnome gnome`, single-user, `--persist`, `/usr/local` moved to the 8.1 GB partition), with `ulimit -d` raised to the hard limit before `pkg_add` and a 60-minute limit. Logs: `partb-gnome/` (`run.log`, `pkg_add.log`, `steps.txt`, `df-*.txt`); console `build/trials/desk-heavy/build/logs/session-20261206T192147Z-hc-install-gnome-s.console.log`.
+
+- `ulimit -d: 134217728` (KiB); `/usr/local` before `pkg_add`: 8,070,794 KiB free (`run.log` line 18). It fits: 3.1 GiB needed against 7.7 GiB free.
+- `pkg_add` ran 1,230 s and added **all 367 packages** (367 `Adding` lines; `Adding gnome-49p8`, `pkg_add.log` line 1988). No memory failure this time.
+- It still exited 1, for two reasons from the trial's own harness, not from GNOME:
+  1. `quirks-7.227` was not installed: `Can't find updatedb-0p0` (`pkg_add.log` line 4). The package disk holds the closure plus quirks but not quirks' dependency `updatedb`.
+  2. Four install-time commands (`gtk-query-immodules-3.0`, `mkfontscale`, `mkfontdir`, `fc-cache`) were killed by `ld.so`: `can't load library 'libfontconfig.so.14.1'` (also `libfontenc`, `libfreetype`). The library is in `xbase80.tgz`, but the X sets were extracted in single-user mode and `ldconfig` was never run for `/usr/X11R6/lib`, so the linker's cache did not know about them (`pkg_add.log` lines 1989 to 1998).
+- The install script stops when `pkg_add` exits non-zero, so the inventory, the list merge, the signing, the `schg` flags and the session were not reached. The installed layer is kept as `build/work/hostclass/gnome/post-install.qcow2` (not tracked); the trial's image was restored from `pre-install.qcow2`.
+- Not retried (one bounded attempt). Next time: run `ldconfig -m /usr/X11R6/lib` after the X sets, add `updatedb` to the package disk, then inventory, `merge gnome`, `finish gnome`, and `DESK_LABEL=gnome session.py` (already adapted for GNOME in this commit).
+
+## Part B, third run (6 December): the kept GNOME layer resumed
+
+The image layer kept after the second attempt (`work/hostclass/gnome/post-install.qcow2`, a copy kept) was put back as the trial's image layer. One single-user `--persist` boot (`hostclass.py resume`, new `guest/hostclass-resume.sh`) did not reinstall anything: it ran `ldconfig /usr/lib /usr/X11R6/lib /usr/local/lib` (the system rc's directories), re-ran the failed install commands one each (`gtk-query-immodules-3.0`, `gdk-pixbuf-query-loaders`, `mkfontscale`, `mkfontdir`: exit 0; `fc-cache`: exit 2), and took the inventory the install script had skipped. **`quirks` stays not installed** (`partb-gnome/resume.log` line 14). Packages installed: 367.
+
+- Merge: 3,918 files to list (3,764 distinct hashes), 2,999 new paths, 20 WXNEEDED programs, 50 set-ID files; list signed with the test key. The inventory saw 117,584 "new or changed" files because the second boot changed device numbers, so 922 base paths with unchanged release hashes were re-seen (H2: predicted 3,002, found 3,918, only predicted 6, other hash 0).
+- Finish (single-user, 2 min): `chflags schg` on 2,999 paths, `check-immutable exit 0: immutable files: 3918` (`partb-gnome/finish.log` lines 7-8).
+- Session boot (enforce, securelevel 2, display on): `kern.securelevel=2`, `mode=enforce hashes=3764 refused=0` at boot (`partb-gnome/session.log` lines 7-8). H3 and H5 ran. H6 hung at its first step (`python3.14` as the desktop user, anonymous memory: `session.log` last line; console `partb-gnome/session.console.log` ends at `== as desk: anonymous memory`) with no output for 23 minutes; the run was killed by PID at the 25-minute limit, before W3. No screenshot was taken.
+- Kernel log over the whole boot: 2 load-time verification refusals, both H3's deliberate ones (`session.console.log` lines 232-233); 0 W^X lines.
+
 ## Tests
 | Test | Result | Evidence |
 |---|---|---|
 | W1 inputs and counts | **PASS** (both) | every package of both closures checked against the signed index, X sets against `SHA256.sig`; counts above; `measure/*-summary.txt`, `*-closure.txt` |
-| W2 install as a host class | **FAIL** (as run) | `pkg_add` out of memory after 72 of 427 packages (above); `partb/pkg_add.log`, `partb/boot1-install.log` |
-| W3 session under enforce at securelevel 2 | **BLOCKED** by W2 | no host class, so no session. The unmodified image's baseline boot: `mode=enforce hashes=798 refused=0`, `kern.securelevel=2` (`build/trials/desk-heavy/build/logs/session-baseline-20261203T033742Z.out`) |
-| W4 terminal and Firefox ESR | **BLOCKED** by W2 | |
-| W5 isolation between clients | **BLOCKED** by W2 | Static: on 8.0 both desktops run on X11 only (Plasma's readme calls Wayland experimental; GNOME's session is held at 49alpha1), so the X11 property that any client of a display can read its keystrokes and screen would apply. Not measured here; `session.py` and `w5-decode.py` are ready to measure it |
-| W6 VT switch | **BLOCKED** by W2 | |
-| W7 costs | **PARTIAL**: disk only | Plasma with Konsole and Firefox: 2.1 GiB download, 6.4 GiB installed, 2.4 GiB the kernel hashes on first use, 4,351 list lines; GNOME 1.0 GiB, 3.4 GiB, 1.3 GiB, 2,724 lines (`measure/*-summary.txt`). Memory and start time: BLOCKED |
-| W8 the image's gates | **BLOCKED** by W2 | Prediction from Part A: `check-setuid` fails on 4 new set-ID files (Plasma) or 5 (GNOME) |
-| W9 vexec refusals | **BLOCKED** by W2 | none in the baseline (`refused=0`). `vexec-explain.py` is ready |
+| W2 install as a host class | **PASS** (GNOME, resumed) | 367 packages; after `ldconfig` and re-running the install commands the inventory, list (3,918 lines, signed) and flags (`check-immutable exit 0`) completed: `partb-gnome/finish.log` line 8. Faults of the trial's setup, not the option: `quirks` not installed (no `updatedb` on the package disk), `fc-cache` exit 2. Plasma, 3 Dec: out of memory (`partb/pkg_add.log`) |
+| W3 session under enforce at securelevel 2 | **BLOCKED** (time limit) | the boot reached enforce at securelevel 2 with 0 refusals (`partb-gnome/session.log` line 8), but H6 hung before the GNOME session phase; killed at 25 minutes; no screenshot, so nothing is known yet about GNOME's start or the graphics device |
+| W4 terminal and Firefox ESR | **NOT RUN** (session killed at H6) | |
+| W5 isolation between clients | **NOT RUN** (session killed at H6) | Static: on 8.0 both desktops run on X11 only (Plasma's readme calls Wayland experimental; GNOME's session is held at 49alpha1), so the X11 property that any client of a display can read its keystrokes and screen would apply. Not measured here; `session.py` and `w5-decode.py` are ready to measure it |
+| W6 VT switch | **NOT RUN** (session killed at H6) | |
+| W7 costs | **PARTIAL**: disk only | Run, 6 Dec: GNOME installed into the relocated `/usr/local` (7.7 GiB free before; 1,230 s for `pkg_add`), so it fits only after the layout change (`partb-gnome/run.log`). Plasma with Konsole and Firefox: 2.1 GiB download, 6.4 GiB installed, 2.4 GiB the kernel hashes on first use, 4,351 list lines; GNOME 1.0 GiB, 3.4 GiB, 1.3 GiB, 2,724 lines (`measure/*-summary.txt`). Memory and start time: BLOCKED |
+| W8 the image's gates | **NOT RUN** (session killed at H6) | Prediction from Part A: `check-setuid` fails on 4 new set-ID files (Plasma) or 5 (GNOME) |
+| W9 vexec refusals | **NOT RUN** (session killed at H6) | none in the baseline (`refused=0`). `vexec-explain.py` is ready |
 | H1 capacity | **PASS** on the host; guest part BLOCKED | 5,564 lines / 5,254 hashes (Plasma run set), 3,937 / 3,778 (GNOME with Firefox), against 65,536. Positive control: the alpha list loads (798 hashes, baseline) |
-| H2 prediction against the guest | **BLOCKED** by W2 | no inventory after the install |
-| H3 enforcement after the host class | **BLOCKED** by W2 | |
+| H2 prediction against the guest | **PASS** (close) | predicted 3,002, found 3,918; only predicted 6, other hash 0; the 922 extra are base files re-seen across boots (merge output, above) |
+| H3 enforcement after the host class | **PASS** | as root: listed `dbus-uuidgen` runs (exit 0, control), its mutable copy refused `not immutable`, a changed immutable copy refused `not listed` (`partb-gnome/session.log` lines 29, 32, 35; console lines 232-233) |
 | H4 polkit and D-Bus path | **static part done**; runtime BLOCKED | `measure/*-polkit.txt`, `*-services.txt`, `*-bus-policy.txt` |
-| H5 what a cell can reach | **BLOCKED** by W2 | Static: the bus policy lets any user call every root mechanism (`measure/*-bus-policy.txt`), Unix sockets cross cells (`cell-interface.md`), and `org.freedesktop.accounts.change-own-user-data` is `allow_any=yes`. So a cell running as a user would probably reach accounts-daemon (root). This is the first thing a rerun should test |
-| H6 native code outside the list | **BLOCKED** by W2 | Static: Python 3.14 (WXNEEDED, `ctypes`), `clang-repl`, `lli` on the Plasma list; `gjs-console` and Python on GNOME's |
+| H5 what a cell can reach | **FAIL** | a cell (uid 1000) called accounts-daemon (root) `SetRealName` and root rewrote `/etc/passwd`: `passwd after: desk:changed-from-cell-19` (`partb-gnome/session.log` line 143); control: `CreateUser` refused `PermissionDenied` (line 145). The bus and polkit policy allow it by design |
+| H6 native code outside the list | **BLOCKED** (hung) | `python3.14` as the desktop user did not return in 23 minutes (`partb-gnome/session.log`, last line); run killed |
 
 ## Rubric
 **Security: fails by analysis; not tested in a guest.** The packages fit the verification list, but the host class undoes two of PukaraBSD's invariants by design. (1) "The host runs only the signed release": the list would hold general native-code runners, Python 3.14 with `ctypes` (itself WXNEEDED on a `wxallowed` mount), `clang-repl` and `lli` (Plasma), `gjs-console` and a WXNEEDED `gnome-shell` (GNOME). Load-time verification checks files, not anonymous memory, so any user can run machine code that no listed file holds. (2) "Privilege only through the broker": 14 (Plasma) or 5 (GNOME) root mechanisms on the system bus, which any user may call, each gated by polkit with a wheel password or nothing (`allow_active`, `allow_any`), with no count, no journal, no FIDO2 signature, and none of their operations on the broker's closed list. Add set-ID helpers that fail `check-setuid`, and X11 without client isolation. None of this was exercised in a guest (H5, H6 BLOCKED).
 
-**Soundness: not shown.** The one install attempt failed (W2), so no part of the session was tested. The failure is in the maintenance-time procedure (one `pkg_add` of 427 packages in single-user mode), is probably fixable by raising a limit or batching, and says nothing yet about Plasma under enforce.
+**Soundness: partly shown, and it fails where it matters.** With GNOME listed and flagged, load-time verification still refuses unlisted and mutable programs (H3), but a confined cell reaches a root D-Bus mechanism and changes `/etc/passwd` through it (H5): the desktop's own services cross the boundary the method relies on. The session itself (W3) was not reached.
 
 **Fitness: poor.** Each release would mean verifying 427 packages (Plasma) or 367 (GNOME), fetching 2.1 or 1.0 GiB, and installing 6.4 or 3.4 GiB, nearly three times the 24 GB image's `/usr/local` for Plasma, so the disk layout must change. Every release would also need a review of 14 or 5 root D-Bus services and 36 or 42 polkit actions. Plasma's size comes in large part from packages the session does not use (LLVM 22, 1,014 MiB, through `qt6-qttools`). The host-class tooling written here: `hostclass.py` 349 lines, two guest scripts 136, `inventory.pl` 108; three boots per change (install, finish, normal boot).
+
+**6 December:** the second attempt installed GNOME's 367 packages in a run; the install-time faults were the trial harness's (no `ldconfig` after the X sets, `updatedb` missing). The session tests stay BLOCKED: no security test of this option has run in a guest.
 
 **Verdict: option 3 does not keep the invariants as packaged.** This rests on Part A's measurements, not on a run, because the Part B session never started. Making it acceptable would mean removing Python, LLVM and `gjs` from the host list, locking polkit down so that no root mechanism acts outside the broker, and dropping the set-ID helpers. That is no longer "packaged", the option's only argument for. If option 3 were taken anyway, GNOME is smaller and has fewer root mechanisms, and Plasma keeps JIT memory out of its compositor and login screen. What would settle Soundness: a rerun of boot 1 with the limit raised, then `hostclass.py merge` and `finish` and `session.py`, which are ready, with H5 (a cell calling accounts-daemon) and H6 (`ctypes` under enforce) first.

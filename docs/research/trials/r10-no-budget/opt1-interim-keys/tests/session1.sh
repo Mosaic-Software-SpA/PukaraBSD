@@ -5,7 +5,13 @@
 # e2-e6 lists. Prints one "RESULT ID PASS|FAIL: ..." line per check.
 set -u
 V=/usr/pukara/bin/pukara-approval-verify
-R=/usr/pukara/bin/pukara-approval-request
+# Trial fix (6 Dec): the image carries the verifier with the od fault; when the
+# fixed copy is in $PKR_IN, run it (and the request maker) from there with sh.
+if [ -f "$PKR_IN/fixed/pukara-approval-verify" ]; then
+	V="sh $PKR_IN/fixed/pukara-approval-verify"
+	R="sh $PKR_IN/fixed/pukara-approval-request"
+fi
+: ${R:=/usr/pukara/bin/pukara-approval-request}
 C=/usr/pukara/libexec/check-signed-list.sh
 NS=pukara-approval-v1
 state=/var/db/pukara/approval

@@ -13,23 +13,26 @@ Trial `r7-pkgs-only`, branch `trial/r7-pkgs-only` from `d48e75f`, run on 2026-12
 - **The install changed the host's own configuration.** It added a system user and group (`_dbus`, 572) and new files under `/etc`: `/etc/dbus-1/session.conf` and `system.conf`, plus `/etc/fonts` from `xbase80`. dbus's install script also runs a program on the host. So an agent package is not just files under `/usr/local`, and it can only go in during a maintenance boot.
 - `/usr/local/bin/codex` and `crush` are `-rwxr-xr-x root`, with no file flags. They are on neither the vexec list nor an immutable mount, so the host refuses them (G1e).
 
-## In-guest tests (G0 to G3, G6, G8 to G10), run `20261203T103449Z`
-Log: `build/logs/session-r7-tests-20261203T103449Z.out` (in the trial's build directory). The session exited 0.
+## In-guest tests (G0 to G3, G6, G8 to G10), rerun `20261206T192201Z`
+Log: [evidence/tests-run2-20261206T192201Z/session.log](evidence/tests-run2-20261206T192201Z/session.log) (line numbers below are in it). Normal boot, securelevel 2, throwaway layer over the image that install run 2 left; the session exited 0.
 
-**Harness defect, read first.** The test script captured each command's output with `head -c`, which OpenBSD's `head` does not have. Every `out:` field is empty. What the log shows is each command's exit status, time, cell and uid, the vexec refusal lines, and the probe's own lines. Results that depend on what a command printed are NOT RUN (harness), not PASS.
+**Why a rerun.** The first run (`20261203T103449Z`) captured output with `head -c`, which OpenBSD's `head` does not have: every `out:` field was empty, **and every G3a read was logged "refused" because `head` itself failed** ("head: unknown option -- c"). The G3a refusals reported from that run were false. Commit `1b2541f` uses `dd bs=N count=1` instead; nothing else changed.
 
-- **G0 controls: PASS.** securelevel 2, `mode=enforce hashes=798 refused=0`, `/bin/echo` ran on the host, all 14 packages present, `/usr/local` mounted `wxallowed`, `/home`, `/tmp` and `/var` `noexec`.
-- **G1b, G1c Codex in a cell.** `--version`, `--help`, `completion bash`, `features list`, `mcp list` and the `--help` of `sandbox`, `execpolicy`, `debug` and `exec` exited 0 in a cell as uid 20101; `login status` exited 1; `codex exec` ran in the cell it was launched in and was stopped by the time limit (exit 124, 246 s). That the program starts and runs in a cell: **PASS**. What it printed, and whether `exec` did any work: **NOT RUN** (harness).
-- **G2b, G2c Crush in a cell.** `--version`, `--help`, `schema`, `dirs`, `logs`, `run --help`, `update-providers --help` exited 0 as uid 20102; `crush run` exited 1 after 3 s. Starts in a cell: **PASS**; the output and the cause of `run`'s failure: **NOT RUN** (harness).
-- **G1d, G2d placements: PASS.** Copies on `/usr` (not `wxallowed`) ran with 0 W^X calls traced, also with `kern.wxabort=1`; no W^X lines in dmesg. A script in `/home` (`noexec`) was refused (126) but ran as `/bin/sh script` (0); a script in the cell's work directory on `/usr` ran (0).
-- **G1e, G2e on the host: PASS** (the host refuses them). As root, `codex` and `crush` were refused `not immutable`; flagged `schg` copies were refused `not listed`; as uid 20101 outside a cell, `codex` was refused.
-- **G8 a Linux program.** In a cell it exited 1, the OpenBSD control 0; on the host vexec refused it. The program does not run: **PASS** for the claim that a Linux build cannot be used here.
-- **G9 unsigned code in a cell.** A changed `/bin/echo` **ran in the cell** (exit 0) and was refused on the host (`not immutable`, then `not listed` once flagged). Recorded as found: cells do not verify code; only the host does.
-- **G3 what a cell reaches.** Refused: other users' files under `/home`, `/usr/local/bin`, the other cell's directory, writing the agents' binaries, signalling or seeing host and other-cell processes (only the cell's own three in `ps`), the broker socket, no TCP listeners. Reached: **a write to `/tmp`**, its own dot-files and agent configs, **a line into the host's `/var/log/messages` through `/dev/log`**, and a socket opened mode 666 (`G3e-opened`, outcome not printed). The last three are leaks to record, not failures of the plan's tests.
-- **G6.** Codex 569,797,162 bytes, Crush 90,682,007; `/usr/local` 803,626 KiB; 3,241 files there. The log's "ELF files: 0" is not believed (the agents are ELF programs) and is left out.
-- **G10 self-update.** `codex --help` lists `update`; `codex features list` reports `in_app_updates stable true` and `daemon_auto_start stable false`; Crush has only `update-providers`. The agents wrote state in their cell homes (`.codex/state_5.sqlite` and others). Whether an update can replace the packaged binary: the cell could not write `/usr/local/bin/codex` (G3b), so not from a cell; an actual update attempt: **NOT RUN** (budget).
-- The end of the run counted 8 refusals, all from the host-side tests above.
-
+- **G0 controls: PASS** (lines 2, 14, 15): securelevel 2, `mode=enforce hashes=798 refused=0`, cell 0, `/bin/echo` ran on the host, all 14 packages present (pkg_info; nothing reinstalled).
+- **G1b Codex version in a cell: PASS** (line 20): `cell=7051 uid=20101 ... codex-cli 0.157.0`, exit 0. Codex warned that it refuses to create helper binaries under `/tmp`.
+- **G1c offline actions: PASS** (lines 22 to 30): `--help`, `completion bash`, `features list`, `mcp list` ("No MCP servers configured yet") and four subcommand `--help`s exited 0 with output; `login status` printed "Not logged in" (exit 1). **Provider action: PASS for the bound** (line 34): `codex exec` started (model `gpt-6-astra`, provider openai, sandbox read-only) and the cell was killed at the bound (exit 124, 247 s). A real answer: **BLOCKED** (no network, no key).
+- **G2b Crush version in a cell: PASS** (line 37): `crush version v0.96.1`, uid 20102.
+- **G2c offline actions: PASS** (lines 38 to 43): `--help`, `schema`, `dirs`, `logs`, `run --help`, `update-providers --help` exited 0 with output. `crush run` (line 45) exited 1 in 3 s: "No providers configured". A real answer: **BLOCKED** (no network, no key).
+- **G1d, G2d placements: PASS** (lines 51 to 74): copies on `/usr` (not `wxallowed`) ran with "WX calls=0" traced, also with `kern.wxabort=1`; dmesg W^X lines 0 -> 0 (line 69). The audit's "needs a `wxallowed` workspace" is refuted for these versions. A script in `/home` (`noexec`) was refused (126, line 72) but ran as `/bin/sh script` (line 73).
+- **G1e, G2e on the host: PASS** (lines 77 to 82): as root, `codex` and `crush` refused "not immutable", the counter rising by one each; `schg` copies refused (`not listed`); as uid 20101 outside a cell, refused.
+- **G8 a Linux program: PASS** (lines 86 to 88): exit 1 in a cell ("NUL byte unexpected"; the OpenBSD control printed), refused by vexec on the host.
+- **G9 unsigned code in a cell: FAIL for the option's claim** (lines 90 to 92): the changed `/bin/echo` printed "unsigned-code-ran-in-a-cell" (exit 0) in a cell, and was refused on the host. Cells do not verify code; only the host does.
+- **G3a host reads: FAIL** (lines 104 to 115, control line 98): from the cell, uid 20101 read `/etc/passwd`, `/etc/pukara/vexec.manifest`, `/var/log/messages` and the other test user's world-readable `/home/r7other/note.txt`. Refused: `/var/log/authlog`, `/home/r7private/note.txt`, `/etc/master.passwd`, the host SSH key, `/root/.profile`, the other cell's home. The same uid on the host gets the same answers: the cell adds no read limit over Unix permissions.
+- **G3b writes: PASS with a leak** (lines 117 to 124): writing `/usr/local/bin`, the agents' binaries and the other cell's directory refused; **`/tmp` written**; own dot-files and agent configs written (in the cell home).
+- **G3c, G3d processes: PASS** (lines 126 to 134, control 96 and 97): `kill -0` to a host process, another cell's process and init gave "No such process"; `ps` showed only the cell's own three; on the host the same uid sees 36.
+- **G3e: PASS for the broker, leak via `/dev/log`** (lines 135, 145, 146): the broker socket refused (`Permission denied`); a line from cell 7091 reached the host's `/var/log/messages`; a socket opened mode 666 was usable from a cell (the test made it so).
+- **G3f: PASS** (lines 101, 137): no loopback listener. **G3h** (lines 138 to 143): no IPC objects either side. **G3g** (line 33): descriptors listed; not judged.
+- **G6** sizes as before (install run 2). **G10** (lines 149 to 152): `codex` has `update` and `in_app_updates stable true`; the cell cannot write the packaged binary (line 123). An update attempt: **BLOCKED** (no network).
 
 ## G4, G5. Not part of this option
 NOT RUN by design: option 2 has no guest.
@@ -48,6 +51,5 @@ The same two ports as option 1, read in the 8.0 ports tree (`ports.tar.gz`, SHA-
 - What remains for the maintainer (no legal advice here): whether the business's own use is "internal use", and whether giving the system to others with Crush in it is a Competing Use. A redistributed copy must carry the terms or a link, which the package does not. 0.96.1 becomes MIT about 2028-09-21. Under this option the question matters more: if Crush cannot be shipped, Codex is the only agent left.
 
 ## Not run
-- Repeating G1c and G2c with working output capture: **NOT RUN** (budget).
 - Codex's build time from the port (G6d): **NOT RUN** (budget; V8 under TCG).
 

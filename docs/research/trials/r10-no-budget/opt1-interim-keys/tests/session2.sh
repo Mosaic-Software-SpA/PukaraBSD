@@ -3,6 +3,12 @@
 # A1b, A4a-e, with what a4-host.sh made on the host in $PKR_IN.
 set -u
 V=/usr/pukara/bin/pukara-approval-verify
+# Trial fix (6 Dec): the image carries the verifier with the od fault; when the
+# fixed copy is in $PKR_IN, run it (and the request maker) from there with sh.
+if [ -f "$PKR_IN/fixed/pukara-approval-verify" ]; then
+	V="sh $PKR_IN/fixed/pukara-approval-verify"
+	R="sh $PKR_IN/fixed/pukara-approval-request"
+fi
 NS=pukara-approval-v1
 w=/tmp/r10b
 rm -rf $w && mkdir -m 700 $w && cd $w || exit 1
