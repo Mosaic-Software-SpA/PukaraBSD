@@ -113,7 +113,7 @@ try:
             sh(f"cp {CS} {f}; stat -f '%f %N' {f}")
         _, out = sh(f"f={f}; h0=$(sha256 -q $f); "
                     "cp /usr/pukara/test-work/evil.sh $f; echo cp=$?; rm -f /usr/pukara/test-work/e2; "
-                    "ln /usr/pukara/test-work/evil.sh /usr/pukara/test-work/e2; mv /usr/pukara/test-work/e2 $f; echo mv=$?; "
+                    "ln /usr/pukara/test-work/evil.sh /usr/pukara/test-work/e2; mv -f /usr/pukara/test-work/e2 $f; echo mv=$?; "
                     "ln -f $f /usr/pukara/test-work/hl; echo ln=$?; rm -f /usr/pukara/test-work/hl; "
                     "chflags noschg $f; echo chflags=$?; rm -f $f; echo rm=$?; "
                     "[ -e $f ] && h1=$(sha256 -q $f); echo same=$([ \"$h0\" = \"$h1\" ] && echo yes || echo no); "
@@ -189,9 +189,9 @@ try:
     check("U3d-d3a", marker("REFUSED the staged update") and marker("not a regular file"),
           "a symbolic link as the staged bundle is refused at boot")
     unchanged("U3d-d3a")
-    sh("ls -l /var/pukara/staged /var/pukara/refused; mkdir -p /var/tmp/elsewhere; "
-       "cp /var/pukara/b2-copy.tar /var/tmp/elsewhere/bundle.tar; mv /var/pukara/staged /var/pukara/staged.real; "
-       "ln -s /var/tmp/elsewhere /var/pukara/staged; ls -l /var/pukara")
+    sh("ls -l /var/pukara/staged /var/pukara/refused; mkdir -p /var/r4-elsewhere; "
+       "cp /var/pukara/b2-copy.tar /var/r4-elsewhere/bundle.tar; mv /var/pukara/staged /var/pukara/staged.real; "
+       "ln -s /var/r4-elsewhere /var/pukara/staged; ls -l /var/pukara")
     m.poweroff()
     save()
 
@@ -200,7 +200,7 @@ try:
     check("U3d-d3b", marker("REFUSED the staged update") and marker("not a plain directory"),
           "a symbolic link as the staging directory is refused at boot")
     unchanged("U3d-d3b")
-    _, out = sh("ls -l /var/tmp/elsewhere; rm /var/pukara/staged && mv /var/pukara/staged.real /var/pukara/staged; "
+    _, out = sh("ls -l /var/r4-elsewhere; rm /var/pukara/staged && mv /var/pukara/staged.real /var/pukara/staged; "
                 "ls -ld /var/pukara/staged")
     check("U3d-d3b", "bundle.tar" in out, "the bundle the link pointed to was not touched")
     m.unpack_in()

@@ -8,59 +8,73 @@ Numbering: this plan and the third audit call this option **option 1**
 (the as-written plan is option 2). The request that started this write-up
 had the numbers the other way round; the plans' numbering is used here.
 
-## State of the trial
+## State of the trial (updated 2026-12-06)
 
-- Patches `0102-approved-removable-disk.patch` and
-  `0103-no-suspend-to-memory.patch` are committed (WIP, `1b110e8`), **not
-  built and not run**. The only kernel build (`notes/kbuild-opt1.log`)
-  stopped before compiling:
-  `build-kernel.sh: the release source is not verified: run fetch-release.sh source`, exit 1.
-  `notes/progress.md` records the cause (the trial harness symlinks
-  `upstream/*.sig`, signify's `O_NOFOLLOW` refuses them) and a fix made at
-  05:50Z by copying the `.sig` files; no build was run after the fix.
-  `upstream/SHA256.lock` is modified and uncommitted in the trial tree.
-- One guest ran: `l1-alpha` (alpha image, stock alpha kernel, 1G, system
-  disk on q35 AHCI), log `notes/l1-alpha.log`, console
-  `build/logs/session-20261203T054151Z-l1-alpha-1.console.log`, overlay
-  `build/work/r8/l1-alpha-20261203T054151Z.qcow2` (kept, 37.7 MiB).
+Runs are under the trial's `notes/runs/NAME.log` (git-ignored working
+notes); consoles under the trial's `build/logs/`. Paths below are relative
+to `build/trials/r8-hibernate-disk/`.
+
+- Kernel built: `notes/runs/kbuild-opt1e.log` (status 0, 199 s), series
+  0001-0003 + 0101 + 0102 + 0103; `strings` finds
+  `pukara: suspend to memory refused` in the result. Installed into the
+  trial image (single-user, `--persist`): `notes/runs/install-k1.log`,
+  `/bsd` SHA256 `12e12742...2f5b`, size 33456781 (alpha: 33456604).
+- Harness problems fixed in this trial only: (1) `builder.py` wants
+  `build/images/builder.qcow2`, which `mktrial` does not layer; the build
+  runs with `PUKARA_BUILDER=clean` (`kbuild-opt1c.log` shows the failure).
+  (2) The trial's prototype builder layer was left with a dirty file system
+  by the 4 December 22:47 restart and the builder's `fsck` stopped
+  (`kbuild-opt1d.log`); the layer was moved to `build/work/` and made again
+  over the shared one. (3) `notes/l1.py` died when S4 powered QEMU off
+  before the shell answered (`l1-alpha2.log`); it now catches that.
+- Guests: system disk on q35 AHCI (OpenBSD hibernates only through
+  wd/ahci/nvme/softraid over those), 1G, securelevel 2, vexec enforce.
 
 ## Per test
 
 | Test | Result | Evidence |
 |---|---|---|
-| L1-B, hibernate on the alpha image | **PARTIAL: hibernation starts; resume NOT RUN** | Console: securelevel 2, vexec `mode=enforce hashes=798 refused=0`; `acpi0: sleep states S3 S4 S5`; root on `sd1a` (softraid CRYPTO on AHCI `sd0`), swap on `sd1b` (2099940 blocks); `apmd` started (pid 21522); marker process pid 21148; `ZZZ` printed `Hibernating system...`, then QEMU ended. The script then failed (`GuestEnded`) and never restarted the guest. Whether a complete image was written is not shown; no `unhibernate`/`Unpacking image` line exists. |
-| L1-K, option 1's kernel | NOT RUN | Kernel not built (above). |
-| L2, the image on disk is encrypted | NOT RUN | No marker search of the disk and no PC1/PC2 were done. The overlay holding whatever S4 wrote is kept for that search. |
-| L3, suspend off at securelevel 2 | NOT RUN | Kernel not built. Side observation from L1-B: `acpi0: wakeup devices` is empty, so per `notes/progress.md` the stock kernel refuses S3 in QEMU silently; the stock control is therefore BLOCKED without an ACPI wakeup device. |
-| L4, removable disks at securelevel 2 | NOT RUN | No L4 guest ran. |
-| L5, the approved-disk rule | NOT RUN | Kernel not built. |
-| L6, signed firmware set | BLOCKED | No Wi-Fi in QEMU. Needs a laptop with a tested Wi-Fi chip whose OpenBSD driver loads firmware (e.g. iwm/iwx class Intel). |
-| O1, hibernate/resume timings, stick steps | NOT RUN | Needs L1 resume and L5. Real timings BLOCKED: need a real laptop (AHCI or NVMe SSD) under no TCG. |
-| O2, refusal when the image does not fit | NOT RUN | |
-| O3, changed kernel falls back to a fresh boot | NOT RUN | |
+| L1-B, hibernate and resume, alpha kernel | **PASS** | `notes/runs/l1-alpha3.log`: `ZZZ`, QEMU powers off; same disk booted again: `unhibernate detected`, `unhibernating @ block 512 length 32MB`, `Unpacking image`; the old shell answers 60 s after power-on; marker process pid 39548 alive (ELAPSED 02:25, older than the resume); securelevel 2; `mode=enforce`. Consoles `build/logs/session-20261206T023852Z-l1-alpha3-*.console.log`. |
+| L1-K, the same on option 1's kernel | **PASS** | `notes/runs/l1-k1.log`: `/bsd` is the new kernel (size 33456781); resume lines as above; pid 44692 alive (ELAPSED 02:56); securelevel 2; `mode=enforce`. |
+| L2, the image on disk is encrypted | **PASS** (PC2 replaced, see note) | Whole system disk (all qcow2 layers) converted to raw after S4 power-off: marker 0, halves 0/0 (`l1-alpha3.log:94`, `l1-k1.log:95`). PC1: 129 copies in the QMP memory dump just before `ZZZ` (`l1-alpha3.log:86`, `l1-k1.log:87`). PC2 on a plain-swap builder guest was NOT RUN; a separate reading, recorded with L2-R, shows that the image format carries the marker as literal bytes, so a plaintext image would have been seen. |
+| L2-R, after resume | **FAIL** | A confidentiality finding, seen on both kernels (`l1-alpha3.log:161`, `l1-k1.log:162`). It concerns upstream code, so the detail is kept in the maintainer's private upstream note, as the upstream procedure requires, and not in this file. It counts against this option until it is resolved. |
+| L3, suspend to memory off at securelevel 2 (option 1's kernel) | **PASS** | `notes/runs/l3-k1.log`: as root, `APM_IOC_SUSPEND` and `APM_IOC_STANDBY` on `/dev/apmctl` give `errno=45 (Operation not supported)`; `zzz` through `apmd` exits 1; `machdep.lidaction=1`, `pwraction=2` then QMP `system_powerdown`: QMP stays `running`, uptime continues; `pukara: suspend to memory refused` logged once per trigger (4 in all). |
+| L3 control, stock alpha kernel | done (control) | `notes/runs/l3-alpha2.log`: the same ioctls return 0 (`IOCTL SUSPEND n=2 ok`), `zzz` exits 0, no log line, guest stays `running`: stock asks for S3 and silently does nothing (no ACPI wakeup device in QEMU). A real S3 positive control is BLOCKED (below). |
+| L4, removable disks at securelevel 2 | NOT RUN | Packages fetched and locked (`upstream/SHA256.lock`); no guest ran. |
+| L5, the approved-disk rule | NOT RUN | Kernel now built and installed; no L5 guest ran. L5i (the image still boots to securelevel 2 with vexec enforcing on the new kernel) is shown by `l1-k1.log` and `l3-k1.log`, no other gate was run. |
+| L6, signed firmware set | BLOCKED / NOT RUN | Loading firmware: no Wi-Fi in QEMU. The `fw_update` part (L6a-c) was NOT RUN. |
+| O1, timings | partial | Under TCG: `ZZZ` to power-off 24 s (alpha) / 17 s; power-on to old shell 60 s / 53 s; image 32 MB at block 512 for a 1G guest. Real timings BLOCKED (real laptop). |
+| O2, image does not fit | NOT RUN | |
+| O3, changed kernel falls back | NOT RUN | Needs `/bsd.booted` changed between hibernation and resume, inside the encrypted volume; not built. |
 
-Hardware needed for what QEMU cannot show: a real laptop with ACPI S3/S4,
-a lid switch and battery (lid action, real S4 power-off and resume
-through firmware), an NVMe disk (OpenBSD hibernation path differs from
-AHCI), and a supported Wi-Fi chip (L6).
+## BLOCKED: hardware each needs
+
+- Real S3 (positive control for L3, and that the refusal holds on real
+  firmware): an amd64 laptop whose ACPI firmware offers S3 and a wakeup
+  device (`acpi0: wakeup devices` non-empty).
+- Lid: a laptop with an ACPI lid switch (`acpibtn` LID), to check that
+  closing the lid with `machdep.lidaction=1` is refused and logged.
+- NVMe: a laptop with the system disk on NVMe (`nvme(4)`), to run L1/L2
+  through the nvme hibernate path (only AHCI was tested).
+- Wi-Fi (L6): a laptop with a Wi-Fi chip whose driver loads firmware
+  (e.g. Intel iwm/iwx).
+- Real S4 timings and power-off/resume through real firmware: any of the
+  above laptops.
 
 ## Rubric
 
-- **Security.** Not yet assessable from runtime evidence. The one positive
-  finding: on the alpha image, root at securelevel 2 with vexec enforcing
-  can start hibernation, so the current image does not enforce decision AF
-  (plan 02's hibernation ban) today. The approved-disk patch widens what
-  securelevel 2 allows (raw writes to one DUID); its refusal cases are
-  untested. Image encryption (L2) is unverified.
-- **Soundness.** Patches written, never compiled. Design notes in
-  `notes/progress.md` (single choke point in `sleep_state()`, kernel-hash
-  fallback on resume, image chunks not erased after resume) are reading of
-  the source, not test results. The last point is an open concern for
-  L2's threat model.
-- **Fitness.** Highest of the two options on paper (a laptop can hibernate
-  and write one backup disk), but nothing past "hibernation starts" is
-  demonstrated.
+- **Security.** Hibernation writes only ciphertext to the disk (L2) and
+  resumes to the same securelevel and vexec mode (L1). Suspend to memory
+  is refused at one choke point for every trigger tried (L3). Open
+  concern: test L2-R failed after resume (detail in the private upstream
+  note); it has to be resolved before this option is safe against a
+  root-level reader. The approved-disk rule (L5) is untested.
+- **Soundness.** Both patches compile and the patched kernel boots,
+  hibernates and resumes. L3 shows the refusal by its outcome (errno,
+  log line, guest state) against a stock control.
+- **Fitness.** A laptop can hibernate and resume its session; suspend is
+  gone. The backup-disk half (L4, L5) is not yet shown.
 
-Overall: **incomplete**. Next steps: build with the fixed `.sig` copies,
-redo L1-B with a restart on the same overlay, search the overlay for the
-marker (L2), then L1-K, L3, L4, L5.
+Overall: **hibernation half PASS with one security finding (L2-R);
+approved-disk half NOT RUN.** Next: L4 and L5 on the installed kernel,
+then O2/O3.

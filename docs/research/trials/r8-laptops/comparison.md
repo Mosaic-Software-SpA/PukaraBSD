@@ -1,47 +1,33 @@
-# R8 (laptops): comparison of the two trials
+# R8 (laptops): comparison of the two options
 
-Option 1 (`trial/r8-hibernate-disk`): hibernation to the encrypted swap,
-no suspend, a signed firmware set, one approved disk.
-Option 2 (`trial/r8-as-written`): keep AF and H as written (no suspend, no
-hibernation, no disk writes at securelevel 2).
-Numbering as in the third audit and both test plans. Results:
-`opt1-hibernate-and-disk/results.md` (on its own branch) and
-`opt2-as-written/results.md`.
+Written by the orchestrator after the settling runs of 6 December 2026. Both options ran on their own kernels, in
+QEMU. The evidence is in each option's `results.md`; every result used here was checked against the raw guest
+output that the results file names.
 
-## What was shown
-
-| | Option 1 | Option 2 |
+| | Opt. 1: hibernation allowed, suspend refused, one approved disk | Opt. 2: the plan as written (no suspend, no hibernation) |
 |---|---|---|
-| Kernel built | No (build stopped: release source not verified) | No (never attempted) |
-| Guests run | 1 (L1-B, alpha image) | 0 own; shares option 1's L1-B |
-| Tests PASS | 0 | 0 |
-| Tests FAIL | 0 | L1-B: the image today hibernates, AF not enforced |
-| BLOCKED | L6 (Wi-Fi); L3 stock control | L3 stock control |
-| NOT RUN | everything else | everything else |
-
-The one runtime fact, common to both: on the alpha image at securelevel 2
-with vexec enforcing, root can run `ZZZ` and the kernel starts hibernating
-(`Hibernating system...`, then QEMU ends). Neither resume nor image
-encryption was checked.
-
-## Rubric
-
-| | Option 1 | Option 2 |
-|---|---|---|
-| Security | Weaker on paper (RAM image at rest, one writable disk at securelevel 2); untested | Stronger on paper; untested; today's image does not meet it |
-| Soundness | 402-line patch pair, uncompiled | 83-line patch, uncompiled |
-| Fitness | Usable laptop on paper | Not a daily laptop (audit) |
+| Suspend to memory | Refused through the ioctl, `zzz` and the power button, with a log line each (L3). The stock kernel allows it | Refused (`zzz`), logged, and the machine keeps running |
+| Hibernation | Works: `ZZZ` at securelevel 2, and the same disk resumes the old session at securelevel 2 with vexec enforcing (L1) | Refused, logged, and the machine keeps running (L1-K). Control: the alpha kernel enters the hibernation code |
+| The image on disk | Encrypted: a marker found 129 times in memory is not on the raw disk (L2) | None is written |
+| After resume | **FAIL (L2-R).** A confidentiality finding; the detail is in the maintainer's private upstream note | not applicable |
+| Disks | NOT RUN (L4, L5) | Raw and block `dd` and `disklabel` to a removable disk are refused at securelevel 2 (L4f, L4c). The `dd` control at securelevel 0 succeeds; the `disklabel` control failed with an I/O error, so that control is weak. **FAIL for rule H (L4b):** a FAT disk that is not the EFI partition mounts read-write. FFS stick, FUSE and `bioctl` NOT RUN |
+| Needs real hardware (BLOCKED) | Real S3 and S4, the lid, NVMe, Wi-Fi with firmware | Real S3 and S4, the lid and power button, NVMe |
 
 ## Verdict
 
-**No decision can be made from the evidence: neither option was tested.**
-Both trials stop before a kernel was built. The only finding that holds
-either way is that the alpha image does not enforce AF, so whichever
-option is chosen, today's image is out of line with plan 02 and must get a
-kernel change.
+**Option 2, the plan as written, for now.**
 
-To decide, in order: rebuild with the copied `.sig` files; run L1-K and L3
-for both kernels; finish option 1's L1-B with a resume and L2's marker
-search on the kept overlay; run L4 once (shared); then L5. What QEMU cannot
-settle needs a real laptop with S3/S4, a lid, an NVMe disk and a supported
-Wi-Fi chip.
+- **Security.** Option 2 is enforced by its kernel and leaves nothing behind. Option 1 writes only ciphertext and
+  resumes correctly, but it fails L2-R, so it cannot be adopted until that is resolved.
+- **Soundness.** Both do what they say in QEMU. Neither has run on a real laptop.
+- **Fitness.** Option 1 would suit laptops better, because the session survives a closed lid. That is the reason
+  to come back to it once L2-R is resolved and its disk half has run.
+
+**Whichever option is chosen:** today's alpha image does not refuse hibernation or suspend, so the refusal patch
+is needed now; and a FAT disk that is not the EFI partition mounts read-write (L4b).
+
+## Still open
+
+- Option 1: L2-R, the disk checks (L4, L5), the firmware update.
+- Option 2: the FFS stick, FUSE and `bioctl` checks, a clean control for `disklabel`.
+- Both: a real laptop.

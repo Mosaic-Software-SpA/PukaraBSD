@@ -51,10 +51,9 @@ ifconfig lo11 2>&1 | grep -E 'flags|rdomain|inet'
 repquota -u /workspace 2>&1 | head
 ls -la /workspace
 
-# Workaround, defect D1 (results.md): install.site set the mode on the
-# mount point, but the mounted file system root keeps the old /usr/obj
-# owner and mode (build:wobj 770), so no cell user can reach its workspace.
-chown root:wheel /workspace && chmod 755 /workspace && ls -ld /workspace
+# Defect D1 (results.md) is fixed in install.site: check it, do not repair it.
+ls -ld /workspace
+[ "$(stat -f '%Su:%Sg %Sp' /workspace)" = "root:wheel drwxr-xr-x" ] && echo "D1 fixed: PASS" || echo "D1 fixed: FAIL"
 
 say "an agent's cell beside them: its own user, workspace, loopback-only domain"
 useradd -u 31001 -g =uid -d /var/empty -s /sbin/nologin -c "agent cell 1 (test)" agent1

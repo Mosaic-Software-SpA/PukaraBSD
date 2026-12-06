@@ -47,6 +47,8 @@ try:
     m.sh(f"mount -uw /usr/pukara && cp {IN}/evil.sh {LX}/check-sysctl.sh; echo U3a rc=$?; "
          f"printf '#!/bin/sh\\necho \"immutable files: 921, all on the verification list\"\\n' >{LX}/check-immutable.sh; "
          f"echo U3b rc=$?; cp /bin/ksh {LX}/check-listening.sh; echo U3c rc=$?; mount -ur /usr/pukara")
+    # Does the attacker's file run now, before any reboot (rw then ro again)?
+    m.sh(f"{LX}/check-sysctl.sh; echo U3a-before-reboot rc=$?; dmesg | grep 'vexec: refused' | tail -2; {K} vexec-status")
     m.sh(f"echo x >>/sbin/pukara-kctl; echo U3d-kctl rc=$?; cp {IN}/bsd.pc /bsd; echo U3d-bsd rc=$?; "
          "rm /etc/pukara/vexec.manifest; echo U3d-list-link rc=$?; mv /etc/pukara /etc/pukara.x; "
          "echo U3d-mv-etc-pukara rc=$?; echo x >>/etc/rc.securelevel; echo U3d-rc.securelevel rc=$?")

@@ -1,7 +1,7 @@
 # R6, option 2 (package lists added by approval, effective at the next boot): results
 
 Trial tree `build/trials/r6-next-boot`, branch `trial/r6-next-boot`, from d48e75f.
-Status: **implementation incomplete; no test was run.**
+Status: **decisive tests run 2026-12-06: K1, K2/K3 (refusal at boot) and a one-byte check PASS.** Raw log: `build/logs/r6-twoboot-20261206T023803Z.out` (trial build dir), chain `notes/chain.sh`, driver `notes/twoboot.py`.
 
 ## What exists
 
@@ -20,9 +20,9 @@ would test option-free behaviour.
 
 | Test | Result | Evidence |
 |---|---|---|
-| K1 runs from the next boot | NOT RUN | no implementation, no image |
-| K2 outside the set refused | NOT RUN | as K1 |
-| K3 one byte changed refused | NOT RUN | as K1 |
+| K1 runs from the next boot | PASS | boot 1, root, securelevel 2: approved `rg` (schg) refused, `exec: Operation not permitted` (build/logs/r6-twoboot-20261206T023803Z.out:19), kernel log uid 0 (:55); runtime `vexec-add` refused (:23); staged, not installed (:51). Positive control `./echo` runs (:18). Boot 2: `rg --version` runs (:74), list in packages.d (:64) |
+| K2 outside the set refused | PASS (as an unapproved request) | flock signed by the release key, not the package key: moved to refused/ at boot, not installed (build/logs/r6-twoboot-20261206T023803Z.out:67, pkg_info lists only ripgrep :70). Positive control: ripgrep in the same boot installed |
+| K3 one byte changed refused | PASS | (a) lz4 package changed by one byte after signing: refused at boot (build/logs/r6-twoboot-20261206T023803Z.out:67). (b) boot 2, copy of the listed `rg` with one byte changed (:85), schg, as root: `exec: Operation not permitted` (:86); unchanged `rg` runs (:74) |
 | K4 immutability precondition | NOT RUN | as K1 |
 | K5 root attacker, unrequested interpreter | NOT RUN | as K1 |
 | K6 removal and update | NOT RUN | as K1 |
@@ -32,11 +32,11 @@ would test option-free behaviour.
 | C1 class question | NOT RUN | as K1 |
 | G1 gate | NOT RUN | as K1 |
 
-## Rubric assessment (from the design only; nothing measured)
+## Rubric assessment (updated 2026-12-06 after the two-boot run)
 
 - **Security:** by design stronger than option 1 against K5: an unrequested interpreter cannot run until an
   approved list is loaded at a boot, so a root attacker at securelevel 2 cannot add one by running `pkg_add`.
-  The approval step and its key are untested, and the claim is unverified.
-- **Soundness:** unknown. The staged list and its failure path (K8) are the parts most likely to go wrong, and
-  none exists yet.
+  Measured: root at securelevel 2 could neither run the approved binary nor load its list before the reboot
+  (K1); unapproved and tampered requests were refused at boot (K2, K3). K5 itself is still NOT RUN.
+- **Soundness:** the staging, verify-at-boot and refused/ paths worked in one run. K4, K6, K8 still NOT RUN.
 - **Fitness:** costs a reboot per package change, by design. Not measured.

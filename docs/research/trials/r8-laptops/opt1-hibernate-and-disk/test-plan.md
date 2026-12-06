@@ -107,9 +107,8 @@ Expected: 0 copies on the system disk image; PC1 > 0; PC2 > 0.
 Pass: as expected with both controls positive. Fail: any copy on the
 system disk. If PC2 cannot be built: the test still reports, with PC2
 BLOCKED and the reason.
-L2-R (residue, own test): after resume, read the volume's swap partition
-through the decrypted device as root and count the marker: says whether
-the image stays readable through the unlocked volume after resume.
+L2-R (own test): a confidentiality check after resume. Its steps are in the
+maintainer's private upstream note, because it concerns upstream code.
 
 ### L3. Suspend to memory is off and cannot be turned on at securelevel 2
 Steps: on the alpha kernel (what the image does today) and on option 1's
@@ -203,6 +202,6 @@ refusal of the approved disk is the control for the rule itself.
 
 - Wi-Fi drivers and firmware loading (no Wi-Fi in QEMU): BLOCKED.
 - Real laptop lids, batteries, S3 on real firmware, NVMe and real AHCI
-  timings; hibernation on a disk over 512 GiB.
+  timings; hibernation on very large disks.
 - Cold-boot and DMA attacks against a sleeping or hibernating machine.
 - Performance under hardware virtualization (TCG only here).

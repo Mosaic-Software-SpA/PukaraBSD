@@ -97,6 +97,10 @@ class Machine:
     def start(self, single_user=False, loader=None):
         """Power on, give the passphrase, answer the loader's prompt. Returns
         what the loader said it boots ('sr0a:/bsd'), or raises."""
+        # Harness fix (trial only): a guest left running (a run_to that ended
+        # at login) still holds the disk's write lock; power it off first.
+        if self.vm is not None and self.vm.child is not None and self.vm.child.isalive():
+            self.off()
         self.n += 1
         s = P.Session(label=f"{self.label}-{self.n}", memory=self.memory, smp=self.smp,
                       timeout_scale=self.scale, extra_disks=self._extra())
@@ -192,7 +196,7 @@ class Machine:
         self.start(loader=loader)
         lines, cut_re = [], re.compile(cut_at.encode()) if cut_at else None
         while True:
-            i, text = self.expect([bt.LOGIN, rb"pukara(?:-ab)?: [^\r\n]*\r?\n", rb"root on [^\r\n]+",
+            i, text = self.expect([bt.LOGIN, rb"pukara(?:-ab)?: [^\r\n]*\r*\n", rb"root on [^\r\n]+",
                                    bt.DDB, rb"panic: [^\r\n]+"], timeout=timeout)
             if i == -1:
                 return "ended", lines, time.time() - self.started
@@ -236,6 +240,13 @@ class Machine:
     def unpack_in(self):
         dev = self._disk(1)
         self.sh(f"rm -rf /tmp/pkr-in && mkdir -p /tmp/pkr-in && tar xf /dev/r{dev}c -C /tmp/pkr-in && ls /tmp/pkr-in")
+        # Harness fix (trial only): tar_to_disk stores every file as uid/gid 0,
+        # so a bundle's files/ would differ from its own signed specs in owner
+        # alone. Give them the owners their specs name, as a real archive would.
+        self.sh("for b in /tmp/pkr-in/in/*/; do [ -d $b/files ] || continue; "
+                "for s in root:. etc:etc usr:usr; do n=${s%%:*}; d=$b/files/${s#*:}; "
+                "[ -f $b/$n.spec.sig ] && [ -d $d ] && tail -n +3 $b/$n.spec.sig | mtree -U -e -p $d >/dev/null 2>&1; "
+                "done; done; echo owners-from-specs done", timeout=300)
 
     def mount_out(self):
         dev = self._disk(2 if self.in_disk else 1)

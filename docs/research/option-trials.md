@@ -6,7 +6,7 @@ These are the trials of the options in the third audit (`docs/plans/third-audit.
 - the agent tooling (6.4);
 - the installer (section 7).
 
-They ran from 2 to 4 December 2026.
+They ran from 2 to 6 December 2026. The runs that settled R4, R5, R6 and R8 were made on 6 December.
 
 **How the options were kept apart ("rolled back").** Each option was built on its own branch, `trial/<name>`, from the same commit, d48e75f. Each had its own build directory, with copy-on-write disk images over the alpha's, so no option saw another's changes.
 
@@ -23,19 +23,20 @@ The verdicts are graded by how much evidence stands behind them:
 |---|---|
 | **Tested** | Settled by runs in a guest. |
 | **Provisional** | Rests on partial runs, or on analysis of the design or source. |
-| **Undecided** | The trials did not produce enough evidence to choose. |
 
 ## Limits that apply throughout
 
 - **No KVM on the build host.** Every guest ran under QEMU's software emulation (TCG). A boot, a script and a power-off take about 50 s, and an image build about 6.5 min.
 - **No vmm.** vmm does not attach under TCG, so the Linux guest (R7 option 1) could not be tried.
 - **No real hardware.** No graphics hardware, no suspend and resume, no Wi-Fi. These tests are **BLOCKED** and say which hardware they need.
-- **Usage limits, and two restarts.** The work was stopped twice by usage limits and twice by session restarts (3 and 4 December). Runs that were in flight at a restart left empty or truncated logs, and are recorded as **NOT RUN**. To keep usage down, the last pass wrote up existing evidence instead of starting new runs. Every result marked "NOT RUN (budget)" is a test that can still be run; none of them was found to fail.
+- **Usage limits and restarts.** The work was stopped twice by usage limits and three times by session restarts (3 and 4 December). Runs that were in flight at a restart left empty or truncated logs. For R4, R5, R6 and R8 those runs were made again on 6 December, this time detached from the session so that a restart could not stop them. For the other decisions, the last pass wrote up the evidence that existed instead of starting new runs: every result marked "NOT RUN (budget)" is a test that can still be run, and none of them was found to fail.
 - **Validation.** I checked key claims against the raw logs and screenshots myself:
   - the R1 mutation table;
   - the R11 baseline log (BF-4, BF-5 and ddb);
   - VL-3's timings in the vexec-lock runs;
   - the Xfce and labwc screenshots.
+
+  - every result of the 6 December settling runs (R4, R5, R6 and R8): each pass or fail was read in the raw guest output that the results file names.
 
   The other figures are the trial agents' readings of their logs. Each one names its log.
 
@@ -46,11 +47,11 @@ The verdicts are graded by how much evidence stands behind them:
 | R1 boot-test gate | **Repair it** (opt. 1) | Tested | Of 9 injected regressions, the repaired gate failed all 8 that ran; the unchanged gate passed 7 of 9 with exit 0, and one (M7) left no trace at all |
 | R2 fitness test | **Opt. 1, in the trial's tight wording B** | Provisional (analysis) | Wording B keeps the four invariants and resists every gaming test; option 2 and the audit's wording A do not |
 | R3 machine roles | **Opt. 1** | Provisional (analysis) | Keeps tier 1 with no new departure; option 2 rests on two untested mechanisms |
-| R4 update path | **Undecided**; opt. 3 ruled out | Partly tested | Opt. 3 (subset flags) fails its own baseline at securelevel 2. Opt. 2 (A/B) passes its baseline, but its attack tests were cut off. Opt. 1 (staged) never ran on a fixed image |
-| R5 person's own code | **Undecided**; leans opt. 1 by design | No runtime results | Opt. 1's setup found a real defect (`/workspace` unreachable from a cell); opt. 2's image build stalled at the installer |
-| R6 packages in a cell | **Undecided**; leans opt. 2 by design | No guest results | Opt. 1 lets root run 508 listed files, interpreters among them, with no reboot; the 36 packages' hashes do match (K9a) |
+| R4 update path | **Opt. 1, staged updates** | Tested | Options 1 and 2 both stop a root attacker's planted or altered update; option 1 also passes the power-cut series, which option 2 fails; option 3 lets root replace and roll back its unflagged files |
+| R5 person's own code | **Opt. 1, a development cell** | Tested | Every boundary test that ran held. Option 2's approval admits more than the approved code (H4), and root can take the approval over (H5) |
+| R6 packages in a cell | **Opt. 2, by approval from the next boot** | Tested (decisive tests) | Before the reboot the package is refused, for root too; bad requests are refused at boot. With option 1, root at securelevel 2 installed and ran python and node with no approval and no reboot |
 | R7 / 6.4 agent tooling | **Packaged agents only, for now** (opt. 2) | Partly tested | The Linux guest is BLOCKED (no vmm under TCG); the package route installs and verifies, but the agents' output capture was broken |
-| R8 laptops | **Undecided** | Not tested | Neither kernel was built. Finding: the alpha image does **not** enforce AF (`ZZZ` at securelevel 2 starts hibernation) |
+| R8 laptops | **Opt. 2, the plan as written, for now** | Tested in QEMU | Its kernel refuses suspend and hibernation. Option 1's hibernation works and writes only ciphertext, but fails one confidentiality test after resume (private note). Neither has run on a real laptop |
 | R9 scope | **Opt. 1 (cut), in the draft's wording** | Provisional (analysis plus runs) | Option 2 cannot be carried out as written. M2 shows that relinking at boot plus enforce gives no login prompt |
 | R10 no budget | **Opt. 1, interim keys** | Provisional | Its release half passed every test; "wait" is not fit for daily work and has no end date. Its approval tests (A1–A4) are blank, and FIDO2 used a software stand-in |
 | R11 security items | per item, below | mixed | |
@@ -131,19 +132,29 @@ These are gaps in the current alpha image, found by the trials' baseline runs:
 5. The unchanged boot gate passes 7 of 9 injected regressions (R1).
 6. A process can enter a cell with privileged groups, and the vexec cache can be fooled by a writer (R11 kernel items). Both are fixed on their trial branches.
 7. The cell patch's counterexamples from the model (R12).
-8. `/workspace` cannot be entered from a cell (R5 option 1 setup).
+8. `/workspace` cannot be entered from a cell (R5 option 1 setup). Fixed on its trial branch.
+9. A FAT disk that is not the EFI partition mounts read-write at securelevel 2, against rule H (R8, L4b).
+10. `rc.securelevel` and `/` are not flagged, so root can edit the boot script and run unlisted code after a reboot (R4 option 1, L1 to L3). This is the same gap as items 1 and 2, seen again.
+11. In a cell, a disk quota was not enforced and a long-running service died (R5 option 1, C5.7 and C5.4).
+12. python's `ctypes` does not work on the host under vexec, and `pkg_delete` leaves flagged files on disk (R6 option 1).
 
 Points the trials found in OpenBSD itself are kept in a private note, as the upstream procedure requires.
 
-## What would settle the undecided ones
+## R4, R5, R6 and R8: the settling runs
 
-Each of these is a single run, or a short chain of runs, on the trial branches as they stand:
-- **R4:**
-  - option 1: rebuild, then `seq.py` and `u4.py`;
-  - option 2: U3a and the other U tests.
-- **R5:** fix `/workspace` in `install.site`, then C1–C3; find out why option 2's image build stalls.
-- **R6:** option 1's rebuild was started; then the guest K tests. Option 2's image is still to build.
-- **R8:** rebuild the hibernate-disk kernel after its source-check fix, then try a resume; real S3/S4 needs a laptop.
+The four comparisons are in `docs/research/trials/<decision>/comparison.md`. In short:
+
+- **R4, update path: option 1 (staged).** Refused at boot: a wrong-key bundle copied straight into the staging directory, a bundle altered after staging, link redirects and a replay. Seven power cuts each ended at one whole release. Option 2 (two system partitions) also stopped the attack that was run, and it alone switches back by itself when a new release fails its first boot; but a power cut during staging left it needing a manual `fsck`, and it costs two reboots, a checking boot of about 145 s and a second system of 10.2 GB. Option 3 (flags on a subset) fails: root replaced a site script that then ran through the shell, and rolled the site back to an older release.
+- **R5, a person's own code: option 1 (a development cell).** The person's program runs in the cell and is refused on the host; from the cell, the host's processes, files and other cells were out of reach; nothing written from the cell survived to run after a reboot. Entering takes 0.13 s. With option 2 the approved code reaches the person's key and files on the host, an approved runner ran an unapproved payload, and root swapped the approval key and approved its own program.
+- **R6, packages for cells: option 2 (by approval, from the next boot).** Before the reboot the approved package is refused, for root too; after it, it runs; a request signed with the wrong key and one changed after signing are refused at boot. Option 1 works as designed, which means that root at securelevel 2 installed and ran python and node at once. Before adopting option 2, try the R5 key-swap attack against its package key.
+- **R8, laptops: option 2 (as written), for now.** Its kernel refuses `ZZZ` and `zzz` at securelevel 2 and keeps running. Option 1's hibernation works, resumes the same session and writes only ciphertext, but it fails one confidentiality test after resume, recorded in the private note. Option 1 would suit laptops better, so it is worth coming back to once that is resolved. Neither has run on a real laptop.
+
+## What is still open
+
+- **R4:** option 1's d10 and K8 (driver faults), the write-cache case, and what happens when an applied release does not boot; option 2's remaining attack variants.
+- **R5:** option 1's quota and long-running service, and four blocked checks.
+- **R6:** whether a package works inside a cell, for both options; the key-swap attack on option 2; option 2's K4–K8.
+- **R8:** option 1's failed test and its disk checks; option 2's remaining disk checks; a real laptop for both.
 - **R7:** fix the output capture (OpenBSD's `head` lacks the option used) to see whether the agents do useful work in a cell.
 - **Desktop:** build and test labwc's confined-client setup; try Xfce's Firefox once more; test real graphics on hardware.
 - **Installer:** option 3's T3, and the timeout.
