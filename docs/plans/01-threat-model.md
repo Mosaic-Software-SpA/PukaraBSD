@@ -21,3 +21,39 @@ How the switch is changed after setup (decision BU, 2026-12-01: option 1). Optio
 1. **Switching it off is itself an approved operation, through the approval path in force; switching it on again needs no approval.** Changing the approval path already works this way (plan 26). For: the one act that removes the check needs the approval key, by default a hardware key with its PIN and a touch, which a stolen root shell does not have; it works on a machine nobody can walk up to; tightening is never held up. Against: an operator who has lost the key cannot switch it off except through recovery (decision AA). **Chosen.**
 2. **Only from the physical console in single-user mode,** as recovery is in decision AA. For: no path from the network or from a cell. Against: someone has to be at the machine; on a rented machine the console is the provider's web console, guarded by a login at the provider.
 3. **A line in a configuration file that root may edit.** For: the simplest, and the plainest reading of "in its configuration". Against: root on the host is then enough to remove the approval, so the approval stops only those who could not have removed it. The record still shows that it was done.
+
+**The decision rule's two lists (decision BZ, 2026-12-08).** The rule in the [decision list](README.md) calls an option fit when a person can do each task on the daily-work list with it, and one maintainer can keep it up within the maintenance budget. Both lists below are seeds, written by the trial from the third audit's sections 3 and 6.5. The maintainer has not corrected them yet, and no earlier decision is read again under the rule until that is done.
+
+*Daily-work list.* Each task is a test, done on a named machine:
+1. Read and write mail; browse the web; take a video call in the browser with a camera and a wired or USB headset.
+2. Write office documents and spreadsheets; read PDF files; keep passwords in a password manager.
+3. Work on code in one's own environment, with the person's own tools and network access; run an agent on a task and review what it produced.
+4. Carry a laptop between rooms with the lid closed, and continue the session; join Wi-Fi.
+5. Copy files to and from a USB disk; back up to an external disk.
+6. Install a tool needed for the day's work without stopping other people's agents.
+7. Receive security fixes without reinstalling.
+
+Decisions CD and CF do not meet tasks 6 and 4. Each row says what it gives up and what would bring the other option back.
+
+*Maintenance budget.* The numbers are the maintainer's to set. Until they are set, the alpha's measured costs are the reference: one architecture, an image build of about 6.5 minutes and a boot test of 5 to 7 minutes under emulation.
+1. Time from the publication of an upstream fix to a signed fix on staff machines ([second audit](second-audit.md), finding 33).
+2. Architectures and package sets built, signed and tested for each release and each erratum.
+3. Manual steps and reboots for each release, each erratum and each new tool.
+4. Lines of code we carry that upstream does not maintain.
+
+**Cuts (decision CG, 2026-12-08).** A cut is a part of the plans set aside so that one maintainer can carry the rest. Each cut names what it removes, what it accepts, and the condition that ends it. A condition is met only by a recorded test on a named machine, with its run stamp, and the maintainer records the end of a cut as a dated revision of decision CG. A cut does not grow: anything more set aside is a new cut, recorded the same way.
+
+*Promoted.* A prototype is code written under the alpha's rule that it is never merged as it is. It is promoted when it, or code written again from it, is merged into `main`, is signed with any key other than a throwaway test key, or runs on a machine of the business other than the test host. It is promoted only after:
+- syzkaller has descriptions for every system call, `ioctl` and `sysctl` it adds or changes;
+- it has run under syzkaller on the sanitizer kernel for the time plan 22 sets, with every crash in its code fixed and kept as a reproducer (seven days of the test host is proposed, not decided);
+- plan 22's harnesses cover every parser it adds;
+- the other promotion conditions on record are met: the security work of decisions CI to CQ, and the review of decisions AZ and CR.
+
+| Cut | Removes | Accepts | Ends when |
+|---|---|---|---|
+| 1. amd64 only | arm64 and riscv64 in tier 1; their builders and test guests; every protection ported three times; second-audit finding 35 and the V and J exceptions of finding 36 | arm64 and riscv64 machines get no tier-1 protection; an amd64 assumption inside a protection is found only when an architecture returns | for arm64: the business has an arm64 machine it wants in tier 1, a builder and a test guest for arm64 run every gate, and its TPM path exists or is recorded as an exception to D9; for riscv64: in addition, plan 17's gate passes |
+| 2. Sanitizer at promotion | the sanitizer kernel and fuzzing as a step before anything after them is written (AN) | sanitizer findings arrive after more code is built on the bug; prototypes are written without it, as the alpha's were | not a cut of work; it ends if a promoted prototype is found to have skipped the gate, and then the step returns before writing |
+| 3. No relinking | U, BA and BW; the pool; the twelve relinked executables of second-audit finding 9 | the kernel, `ld.so`, `libc`, `libcrypto` and the twelve executables have the release's layout on every machine: one leaked address gives an attacker every other address inside that object, and a kernel exploit built against the release's `/bsd` needs no offsets for each machine | a TPM 2.0 driver that, on a named machine of the business, creates a key, signs with it and refuses to sign once early boot has ended, shown by the boot test; and the loader verifies the kernel (CQ). The pool may return earlier, as its own dated revision, once the loader verifies the kernel |
+| 4. A machine the business has as builder | the dedicated, bought hardware of X before the first signed release | the builder shares a history with the machine's former use; one fewer machine for daily work | AY allows the purchase |
+
+**Exceptions in force (decision BN).** Decision CH (2026-12-08) records two, both made because nothing can be bought (AY): approval keys kept in software in place of FIDO2 keys (AJ, D4), and an internal release class signed with a key kept in software in place of a production release key on a token (AA). What they expose and the conditions before any use are in the row and in plan 23. Their end date is the maintainer's to set and is not set.

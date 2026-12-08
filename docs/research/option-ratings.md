@@ -23,7 +23,7 @@ What each run showed is under "What the new runs showed" below.
 
 **The other 28 options** were rated from the evidence their trials already had; no new run was made for them. Six of them are policy options with nothing to build (R2, R3 and R9). They are rated by analysis, and their reasons say so.
 
-**Nothing is merged.** Every change stays on its trial branch, `docs/plans` is unchanged, and the decisions stay with the maintainer.
+**Nothing is merged.** Every change stays on its trial branch. The decisions stayed with the maintainer, who on 8 December 2026 decided twenty-one of the options: decisions BY to CS in `docs/plans/README.md`.
 
 ## The scales
 

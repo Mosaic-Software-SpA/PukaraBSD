@@ -7,7 +7,7 @@
 
 Six agents that took no part in the work each audited one question from the repository, the logs and the 8.0 sources. The orchestrating agent checked their main claims; section 8 lists the checks and what they corrected. The agents' full reports are working files in the git-ignored `build/work/reports/audit-*.md`.
 
-Nothing here is decided. Each recommendation is a set of options, recommended first, ready for the decision list. Observations about OpenBSD's own code are not described here (decision AR).
+Nothing here was decided when this was written. Each recommendation is a set of options, recommended first, ready for the decision list. The options were then tried one by one ([option trials](../research/option-trials.md)), and on 2026-12-08 the maintainer decided twenty-one of them: decisions BY to CS in the [decision list](README.md). Each is marked below as "Decided"; where the trials went against this audit's recommendation, the mark says so. Observations about OpenBSD's own code are not described here (decision AR).
 
 ## Short answers
 
@@ -314,7 +314,7 @@ Some discoveries concern OpenBSD's own code. Under decision AR they are not desc
 
 Each is written as a decision to put, options recommended first.
 
-**R1. Repair the gate before anything else.** The boot test is the project's only proof of the whole chain (the write-up's feature 12).
+**R1. Repair the gate before anything else.** **Decided on 2026-12-08: option 1 (BY).** The boot test is the project's only proof of the whole chain (the write-up's feature 12).
 1. **Make every check mean what it says (recommended):**
    - exit non-zero when a step is skipped, except in an explicit partial run;
    - make a test disk that cannot be built a failure;
@@ -325,32 +325,32 @@ Each is written as a decision to put, options recommended first.
    For: the gate proves what it claims. Against: some hours of work, and the image built again.
 2. **Leave the checks, and read the details log after every run.** For: no work. Against: a regression passes in silence.
 
-**R2. A fitness test in the decision rule.** Today: "when two or more options are viable, choose the most secure".
+**R2. A fitness test in the decision rule.** **Decided on 2026-12-08: option 1, in the tighter wording the trial wrote (BZ).** Today: "when two or more options are viable, choose the most secure".
 1. **An option is viable only if a person can do their daily work with it on the business's own machines, and one maintainer can keep it up (recommended).** AF, BE, BP, BS, BX and D8 are then read again. For: decisions fit the use. Against: some choices become less strict.
 2. **Keep the rule, and record exceptions under BN one by one.** For: the rule is unchanged. Against: exceptions become the norm.
 
-**R3. Two machine roles.**
+**R3. Two machine roles.** **Decided on 2026-12-08: option 1 (CA).**
 1. **Tier 1 is the agent host, headless as now. A staff desktop role gets its own plan, which starts when the update path and the person's own cell work (recommended).** For: the first useful machine comes sooner, and the desktop is designed rather than added on. Against: staff keep their present systems for a while.
 2. **The desktop in tier 1 now.** For: one system for everything. Against: the desktop's whole package set has to be listed, signed and updated before anything ships.
 
-**R4. The update path before enforcement on a staff machine** (findings 3 to 5).
+**R4. The update path before enforcement on a staff machine** (findings 3 to 5). **Decided on 2026-12-08: option 1 (CB).**
 1. **Updates staged while the system runs, and applied in early boot by the verified chain before the securelevel rises (recommended).** For: it works with flagged files and securelevel 2. Against: a reboot for each update.
 2. **Two system partitions.** For: a failed update falls back. Against: the inactive partition has to be written at securelevel 2, which raw-disk protection forbids.
 3. **Flags on a subset only.** For: fewer reboots. Against: a running root can replace files.
 
-**R5. Each person's own cell**, with decision AB's workspace file system.
+**R5. Each person's own cell**, with decision AB's workspace file system. **Decided on 2026-12-08: option 1 (CC).**
 1. **A development cell for each person, beside the agents' cells (recommended).** It has DNS and outbound access, the person's tools from packages valid in cells, and their own files outside the check. For: people work as on any Unix machine, and the host still runs only the release. Against: a second kind of cell, with a wider policy.
 2. **Unlisted code on the host after an approval** (the write-up's decision 3). For: no new kind of cell. Against: the immutability rule no longer holds on the host.
 
-**R6. Cell packages without a reboot** (BS).
+**R6. Cell packages without a reboot** (BS). **Decided on 2026-12-08: option 2, against the recommendation here (CD).** In the trial of option 1, root at securelevel 2 installed and ran python and node with no approval and no reboot.
 1. **Plan 21's refinement (b) (recommended).** The release manifest lists every file of the curated set, installed or not. For: adding a tool needs no reboot. Against: what may run is everything signed for the release, and the manifest grows.
 2. **Keep BS.** For: what may run never grows on a running system. Against: each new tool stops every agent.
 
-**R7. Agents as their vendors ship them** (BM, V).
+**R7. Agents as their vendors ship them** (BM, V). **Decided on 2026-12-08: option 2, against the recommendation here (CE).** The Linux guest could not be run on the build host, and a guest has none of the cell's rules.
 1. **Codex and Crush as signed packages valid in cells; any other agent in a Linux guest under vmd, installed as its vendor ships it (recommended).** Crush waits for its licence question to be answered. For: the business's agent of choice works, Claude Code included. Against: a guest lacks the inner cell layer (V), and it needs memory.
 2. **Packaged agents only.** For: everything that runs is signed. Against: it excludes the tools people actually use.
 
-**R8. Laptops and removable disks** (AF, D7, H).
+**R8. Laptops and removable disks** (AF, D7, H). **Decided on 2026-12-08: option 2 for now, against the recommendation here (CF).** Option 1's hibernation failed one confidentiality test after resume.
 1. **Recommended:**
    - hibernation to the encrypted swap allowed;
    - suspend to memory off;
@@ -360,7 +360,7 @@ Each is written as a decision to put, options recommended first.
    For: a laptop becomes a daily machine. Against: a narrow kernel change for the disk rule.
 2. **Keep AF and H as written.** Against: laptops cannot be used as daily machines.
 
-**R9. A scope one maintainer can carry** (BP, AN, U).
+**R9. A scope one maintainer can carry** (BP, AN, U). **Decided on 2026-12-08: option 1 (CG).**
 1. **Recommended:**
    - amd64 only in tier 1;
    - the sanitizer kernel and syzkaller before any prototype is promoted, rather than before it is written;
@@ -370,11 +370,11 @@ Each is written as a decision to put, options recommended first.
    For: the work fits one person. Against: arm64 and riscv64 wait.
 2. **Keep the scope.** Against: nothing reaches the business's machines for a long time.
 
-**R10. Working within decision AY.**
+**R10. Working within decision AY.** **Decided on 2026-12-08: option 1, with conditions (CH).**
 1. **Interim software approval keys and an internal release class, each recorded under BN with an end date (recommended).** For: staff machines can be used before tokens are bought. Against: weaker keys for a while.
 2. **Nothing on staff machines until tokens can be bought.** Against: no use until then.
 
-**R11. Security work the alpha found, before any prototype is promoted:**
+**R11. Security work the alpha found, before any prototype is promoted:** **Decided on 2026-12-08, item by item:** privileged groups (CI), the cache (CJ), hashing without the lock (CK), the debugger (CL), fail closed (CM), `wxallowed` (CN), the record of refusals (CO), the kernel files (CP), and the loader, by a signed list of kernels (CQ). Separating signed objects by purpose and release is not decided. The cell-boundary inventory was not tried.
 - list and flag `/bsd` and `/bsd.base`, and have the loader verify the kernel;
 - separate signed objects by purpose and release, so a list cannot pass as a manifest;
 - key the verification cache by something that cannot be forged, and hash without the kernel lock;
@@ -384,7 +384,7 @@ Each is written as a decision to put, options recommended first.
 - keep `wxallowed` off every file system the host runs from;
 - set `ddb.panic=0`.
 
-**R12. Process.**
+**R12. Process.** **Decided on 2026-12-08: adopted (CR).**
 - Specifications before code from now on.
 - A TLA+ model of the cell rules, taken from the prototype as it stands (BT).
 - A review by an agent that took no part before a prototype is promoted (AZ).
@@ -408,6 +408,7 @@ With load-time verification enforced, the host runs only files in the release's 
 | The person's own choice | Compilers, runtimes and editors in their own cell. Any other agent in a cell, or in a Linux guest under vmd when it has no OpenBSD build | Nothing a person adds runs on the host |
 
 ### 6.3 The desktop
+Not decided. The trials left labwc as the only candidate, not yet fit: see [plan 27](27-staff-desktop.md).
 - **Wayland with labwc (recommended).** For: clients cannot read each other's input or screens, which an agent's window must not be able to do (plans 19 and 26). It is a stacking desktop staff can use without training. Against: Wayland on OpenBSD is young. VT switching is reported missing from seatd (not verified here), and decision Q's reserved approval screen needs it. Test it on the business's laptops first.
 - **X11 with Xfce.** For: the most mature desktop on OpenBSD, and VT switching works. Against: any X client can read every other client's keystrokes and screen, so an agent with a window could watch the person.
 - **GNOME 49 or KDE Plasma 6.7.** Both are packaged. Against: they are large, and their D-Bus and polkit services overlap the broker.
@@ -415,6 +416,7 @@ With load-time verification enforced, the host runs only files in the release's 
 The agent has no window of its own. It is a terminal program in its cell, and the person attaches to it from a terminal. Approvals belong on decision Q's reserved console screen, which only the broker owns.
 
 ### 6.4 Agent tooling
+Decided on 2026-12-08 with R7: packaged agents only (CE). In the trial Codex ran from a file system without `wxallowed`, so the second point below did not hold for that version.
 - **Codex and Crush.** Codex 0.157.0 (Apache 2.0) and Crush 0.96.1 (FSL-1.1-MIT) are in OpenBSD 8.0's signed package list.
 - **Codex needs `wxallowed`.** Codex and Node are marked `WXNEEDED` in their binaries. They run only from a file system mounted `wxallowed`, and the code they generate at run time is outside load-time verification. Crush, a Go binary, needs no exemption. A cell that runs Codex needs a `wxallowed` workspace, which decision R should name. The image already mounts `/usr/local` `wxallowed`, the installer's default.
 - **Crush's licence** bars a "Competing Use": making it available in a commercial product that replaces it. Each version becomes MIT after two years. Shipping it waits on that licence question (BM, `licensing.md`).
@@ -458,6 +460,7 @@ The kernel's list holds at most 65,536 lines; a desktop set must fit in it.
 - **Hardening.** Our site set's `install.site` hardens the new system afterwards: immutable flags, `noexec` on three mounts, and no `rc.firsttime`.
 
 ### 7.2 Our customizations on the setup screens
+Decided on 2026-12-08 (CS): not the hook recommended here, but the first-boot stage of 7.3, with the installer changed only to verify the sets before the disk is written (7.4, first point). The hook was built and ran; it costs a 12-hunk patch and six replaced installer functions.
 The recommended mechanism:
 - **One hook in OpenBSD's installer.** One file of our own, `pukara.sub`, goes into the install ramdisk.
   - `install.sub` reads it once its own functions are defined (after line 3691). Nothing has been asked by then, so it serves interactive and unattended installs alike.

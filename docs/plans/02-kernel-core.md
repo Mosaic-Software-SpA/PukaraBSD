@@ -12,3 +12,5 @@
 4. **Nothing beyond upstream, and no measurement.** For: no work. Against: the question stays open.
 
 **Upstream cases:** [SysV shared-memory counting and reference-count tracing](../research/openbsd-mailing-list-lessons.md) motivate checked internal counts, ABI conversion tests, and concurrent lifetime tests including instrumentation.
+
+**Decisions of 2026-12-08.** The kernel debugger is off on a running system: `ddb.panic=0` and `ddb.console=0`, which root cannot raise at securelevel 2 (decision CL); `sysctl.conf` has to be on the verification list for this to hold. Suspend and hibernation stay refused (decision CF keeps AF); the alpha does not yet refuse hibernation, and that is repaired. Evidence: [option trials](../research/option-trials.md), R11 and R8.

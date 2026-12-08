@@ -10,7 +10,7 @@ They ran from 2 to 6 December 2026. The runs that settled R4, R5, R6 and R8 were
 
 **How the options were kept apart ("rolled back").** Each option was built on its own branch, `trial/<name>`, from the same commit, d48e75f. Each had its own build directory, with copy-on-write disk images over the alpha's, so no option saw another's changes.
 
-**What each option has.** Every option has a test plan, written and committed before any code, and a results file. Both are under `docs/research/trials/<decision>/<option>/`. A decision with two options also has a `comparison.md`. This page collects the verdicts. The evidence, with paths to logs and screenshots, is in those files and on the trial branches. Nothing has been merged into the build: the decisions stay with the maintainer, and `docs/plans` is unchanged.
+**What each option has.** Every option has a test plan, written and committed before any code, and a results file. Both are under `docs/research/trials/<decision>/<option>/`. A decision with two options also has a `comparison.md`. This page collects the verdicts. The evidence, with paths to logs and screenshots, is in those files and on the trial branches. Nothing has been merged into the build. The decisions stayed with the maintainer, who on 8 December 2026 decided twenty-one of the options: they are decisions BY to CS in `docs/plans/README.md`, which also lists what was left open.
 
 **The rubric.** Every option is judged on three things:
 - **Security:** does it keep the four invariants?

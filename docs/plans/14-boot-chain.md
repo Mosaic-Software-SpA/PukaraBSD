@@ -70,3 +70,8 @@ The machine key meets the minimum strength of decision AI: ECDSA P-256 where the
 3. **The key stays on the disk and tampering is only detected:** measurements change, so sealed disk keys (plan 08) are not released. For: least code. Against: a machine with no sealed secret to lose boots the attacker's kernel and nothing stops it.
 
 Under every option the pool remains for machines without a TPM.
+
+**Decisions of 2026-12-08** (third audit R11 and R9; evidence in the [option trials](../research/option-trials.md)).
+- **The loader verifies the kernel (CQ).** The loader carries a public key and a lowest sequence number, and starts only kernels named in a list signed with the kernel-list key. In the trial it refused a changed kernel and a changed, re-signed, old or missing list. Still to run before promotion: `/bsd.upgrade` and `boot.conf`, Secure Boot refusing a changed loader, and a build that repeats byte for byte. An old signed loader has to go into `dbx`. The kernel-list key is one more key to guard, as the release key is. Rejected: hashes compiled into the loader.
+- **The kernel files and `boot.conf` are on the list and immutable (CP).** A new `/bsd` cannot be written at securelevel 2 either.
+- **Relinking is deferred (CG):** U, BA, BW and the pool wait until a TPM driver exists. Everything above in this plan about the relink stage and the machine key waits with them. Open: how relinking, when it returns, writes a kernel that CP makes immutable.

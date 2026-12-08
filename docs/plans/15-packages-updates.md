@@ -11,3 +11,8 @@
 4. **Port one that is absent.** For: tools many people already use. Against: porting work comes first; OpenCode and Gemini CLI are written for JavaScript runtimes, which would join the package set; Claude Code is not published as source, so it cannot be built from pinned sources as decision AH requires. (This option's facts are from general knowledge and were not checked for this note.)
 
 What decision BM brings with it. Two language toolchains to build and pin: Rust, which decision W already needs, and Go. Codex's needs at run time (Python, bash, ripgrep) and its writable-and-executable memory (decision R). And a legal question about Crush, whose licence restricts competing use. Advice cannot be bought for now (decision AY), and nothing is distributed before the system goes live (plan 23), so the question has to be answered before then, not before the work starts ([licensing](licensing.md)). Both agents run inside cells and are treated as hostile there.
+
+**Decisions of 2026-12-08.**
+- **Updates (CB):** staged while the system runs, applied in early boot by the verified chain before the securelevel rises. A reboot for each update. Still to show before a staff machine: what happens when an applied release does not boot, and the write-cache case. Rejected: two system partitions; flags on a subset.
+- **Agents (CE):** packaged agents only; decision BM stands, and no agent runs in a Linux guest. Agents not packaged for OpenBSD are not supported.
+- **Packages for cells (CD):** decision BS stands; see plan 21.
