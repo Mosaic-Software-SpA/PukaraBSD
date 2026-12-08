@@ -22,7 +22,14 @@ How the switch is changed after setup (decision BU, 2026-12-01: option 1). Optio
 2. **Only from the physical console in single-user mode,** as recovery is in decision AA. For: no path from the network or from a cell. Against: someone has to be at the machine; on a rented machine the console is the provider's web console, guarded by a login at the provider.
 3. **A line in a configuration file that root may edit.** For: the simplest, and the plainest reading of "in its configuration". Against: root on the host is then enough to remove the approval, so the approval stops only those who could not have removed it. The record still shows that it was done.
 
-**The decision rule's two lists (decision BZ, 2026-12-08).** The rule in the [decision list](README.md) calls an option fit when a person can do each task on the daily-work list with it, and one maintainer can keep it up within the maintenance budget. Both lists below are seeds, written by the trial from the third audit's sections 3 and 6.5. The maintainer has not corrected them yet, and no earlier decision is read again under the rule until that is done.
+**The decision rule's two lists (decision BZ, 2026-12-08).** The rule in the [decision list](README.md) calls an option fit when a person can do each task on the daily-work list with it, and one maintainer can keep it up within the maintenance budget. Both lists below are seeds, written by the trial from the third audit's sections 3 and 6.5.
+
+Whether the seeds may be used (decision CT, 2026-12-08: option 1). Options considered.
+1. **The seeds stand as the working lists. The budget has no numbers, and until the maintainer sets them no option is unfit by cost.** For: the rule can be used now; with no number to weigh against, the more secure option stands in every comparison; a task on the list still rules an option out only by a recorded test on a named machine. Against: the list was written by an agent from the audit and may not be the business's real work; an option that one person cannot keep up is found by doing it, not beforehand. **Chosen.**
+2. **Wait for the maintainer's correction before the rule is used.** For: the lists are the business's own. Against: the rule decides nothing meanwhile, and BE, BX and D8 stay unread.
+3. **Set the budget's numbers now from the alpha's measured costs.** For: costs can be compared at once. Against: numbers from an emulated build host would reject options for costs that hardware virtualization removes, and a number is what makes a choice less strict.
+
+The maintainer corrects either list by a dated revision of CT.
 
 *Daily-work list.* Each task is a test, done on a named machine:
 1. Read and write mail; browse the web; take a video call in the browser with a camera and a wired or USB headset.
@@ -45,7 +52,7 @@ Decisions CD and CF do not meet tasks 6 and 4. Each row says what it gives up an
 
 *Promoted.* A prototype is code written under the alpha's rule that it is never merged as it is. It is promoted when it, or code written again from it, is merged into `main`, is signed with any key other than a throwaway test key, or runs on a machine of the business other than the test host. It is promoted only after:
 - syzkaller has descriptions for every system call, `ioctl` and `sysctl` it adds or changes;
-- it has run under syzkaller on the sanitizer kernel for the time plan 22 sets, with every crash in its code fixed and kept as a reproducer (seven days of the test host is proposed, not decided);
+- it has run under syzkaller on the sanitizer kernel for the time plan 22 sets, with every crash in its code fixed and kept as a reproducer (decision DA: seven days of the test host on the code as promoted, starting again after a change to it);
 - plan 22's harnesses cover every parser it adds;
 - the other promotion conditions on record are met: the security work of decisions CI to CQ, and the review of decisions AZ and CR.
 
@@ -56,4 +63,9 @@ Decisions CD and CF do not meet tasks 6 and 4. Each row says what it gives up an
 | 3. No relinking | U, BA and BW; the pool; the twelve relinked executables of second-audit finding 9 | the kernel, `ld.so`, `libc`, `libcrypto` and the twelve executables have the release's layout on every machine: one leaked address gives an attacker every other address inside that object, and a kernel exploit built against the release's `/bsd` needs no offsets for each machine | a TPM 2.0 driver that, on a named machine of the business, creates a key, signs with it and refuses to sign once early boot has ended, shown by the boot test; and the loader verifies the kernel (CQ). The pool may return earlier, as its own dated revision, once the loader verifies the kernel |
 | 4. A machine the business has as builder | the dedicated, bought hardware of X before the first signed release | the builder shares a history with the machine's former use; one fewer machine for daily work | AY allows the purchase |
 
-**Exceptions in force (decision BN).** Decision CH (2026-12-08) records two, both made because nothing can be bought (AY): approval keys kept in software in place of FIDO2 keys (AJ, D4), and an internal release class signed with a key kept in software in place of a production release key on a token (AA). What they expose and the conditions before any use are in the row and in plan 23. Their end date is the maintainer's to set and is not set.
+**Exceptions in force (decision BN).** Decision CH (2026-12-08) records two, both made because nothing can be bought (AY): approval keys kept in software in place of FIDO2 keys (AJ, D4), and an internal release class signed with a key kept in software in place of a production release key on a token (AA). What they expose and the conditions before any use are in the row and in plan 23. Neither is in use yet.
+
+When they end (decision CU, 2026-12-08: option 1). Options considered.
+1. **Each exception ends 90 days after its first use on a staff machine, or when tokens are bought if that is sooner. Going on needs a new dated entry in the decision list that says why; each approver's software key is then replaced, not extended.** For: a copied key is good for 90 days at most; the question comes back four times a year; the trial's verifier already refuses a software key whose validity runs past the record's end. Against: with no purchase in sight the entry is renewed again and again; each renewal is a release and a reboot, since the approvers' file is immutable and listed; 90 days is a chosen number, not a measured one. **Chosen.**
+2. **A fixed date, 2027-06-30, as in the trial.** For: one date, fewer renewals. Against: a copied key is good for up to seven months, and the time runs before the first use.
+3. **Until tokens can be bought.** Against: no end date, which decision BN and the rule do not allow.

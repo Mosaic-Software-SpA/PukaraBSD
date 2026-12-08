@@ -79,6 +79,7 @@ Plan 14 and decision BW said three libraries are relinked. `etc/rc:242-259` also
 2. **Only the kernel and the three libraries are relinked; the executables ship linked and release-signed.** For: least in the signing stage. Against: every machine of a release has the same `sshd` layout, a protection OpenBSD has today.
 
 ### 10. More machine-local files run commands or decide security than plan 21 lists (medium)
+**Decided on 2026-12-08: option 1 (decision CV).** The machine-local class has no signature until the machine record exists; plan 21 records that gap.
 Plan 21 lists the files a shell runs, plus `hostname.if` and `rc.conf.local`, and says stages 1 and 2 "stop a planted or altered file". These are unlisted, and each yields commands or authority at boot with no script or executable changed:
 - `/etc/ttys`: `init` executes the command field (`sbin/init/init.c:1000`).
 - root's crontab with `@reboot` (`usr.sbin/cron/entry.c:143`), run through `sh -c`.

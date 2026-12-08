@@ -374,7 +374,7 @@ Each is written as a decision to put, options recommended first.
 1. **Interim software approval keys and an internal release class, each recorded under BN with an end date (recommended).** For: staff machines can be used before tokens are bought. Against: weaker keys for a while.
 2. **Nothing on staff machines until tokens can be bought.** Against: no use until then.
 
-**R11. Security work the alpha found, before any prototype is promoted:** **Decided on 2026-12-08, item by item:** privileged groups (CI), the cache (CJ), hashing without the lock (CK), the debugger (CL), fail closed (CM), `wxallowed` (CN), the record of refusals (CO), the kernel files (CP), and the loader, by a signed list of kernels (CQ). Separating signed objects by purpose and release is not decided. The cell-boundary inventory was not tried.
+**R11. Security work the alpha found, before any prototype is promoted:** **Decided on 2026-12-08, item by item:** privileged groups (CI), the cache (CJ), hashing without the lock (CK), the debugger (CL), fail closed (CM), `wxallowed` (CN), the record of refusals (CO), the kernel files (CP), and the loader, by a signed list of kernels (CQ). Separating signed objects by purpose and release was decided the same day (CW). The cell-boundary inventory was not tried.
 - list and flag `/bsd` and `/bsd.base`, and have the loader verify the kernel;
 - separate signed objects by purpose and release, so a list cannot pass as a manifest;
 - key the verification cache by something that cannot be forged, and hash without the kernel lock;
@@ -408,7 +408,7 @@ With load-time verification enforced, the host runs only files in the release's 
 | The person's own choice | Compilers, runtimes and editors in their own cell. Any other agent in a cell, or in a Linux guest under vmd when it has no OpenBSD build | Nothing a person adds runs on the host |
 
 ### 6.3 The desktop
-Not decided. The trials left labwc as the only candidate, not yet fit: see [plan 27](27-staff-desktop.md).
+Decided on 2026-12-08: labwc, with untrusted programs confined (CX). It is not fit as configured: see [plan 27](27-staff-desktop.md).
 - **Wayland with labwc (recommended).** For: clients cannot read each other's input or screens, which an agent's window must not be able to do (plans 19 and 26). It is a stacking desktop staff can use without training. Against: Wayland on OpenBSD is young. VT switching is reported missing from seatd (not verified here), and decision Q's reserved approval screen needs it. Test it on the business's laptops first.
 - **X11 with Xfce.** For: the most mature desktop on OpenBSD, and VT switching works. Against: any X client can read every other client's keystrokes and screen, so an agent with a window could watch the person.
 - **GNOME 49 or KDE Plasma 6.7.** Both are packaged. Against: they are large, and their D-Bus and polkit services overlap the broker.

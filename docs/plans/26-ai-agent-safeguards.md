@@ -149,4 +149,10 @@ New code this needs: the export tool, the bundle checker and the diff viewer, al
 - **Entering a cell is refused to a process that holds a group ID below 1000 (CI).**
 - **Packaged agents only (CE):** Codex and Crush; no Linux guest.
 - **The model's findings (CR).** The TLA+ model of the cell rules found these in the kernel patch, and each is fixed before the patch is promoted: a tracer attached before entry keeps its powers inside the cell; a cell cannot be killed when the table of dying cells is full; the process cap is passed by concurrent forks, by an exec into a full cell and by lowering the cap; kernel memory access can be carried into a cell; threads are not counted; `getppid` shows the parent on the host.
-- **Open:** what a cell may read of the host. In the trial a cell read files that everyone may read, the verification list and the system log among them.
+
+**What a cell may read of the host (decision CY, 2026-12-08: option 1).** In the trial a cell read host files that everyone may read, the verification list and the system log among them. Options considered.
+1. **A cell reads only what its policy names. The default policy names the read-only runtime its programs need and the cell's own workspace; everything else on the host is out of its view, files that everyone may read included.** For: it fails closed, as decision R requires; the verification list and the logs tell an agent what is installed and what was refused, and a wrong file mode on the host no longer reaches every agent. Against: each tool's paths have to be found and listed, and a tool not prepared for fails. **Chosen.**
+2. **Leave it to file modes.** For: nothing to build. Against: every file on the host that everyone may read is readable by every agent.
+3. **A list of forbidden paths.** For: tools keep working. Against: it fails open; the next sensitive file is readable until someone lists it.
+
+How the view is enforced is not decided: the second audit's findings 17 and 25 hold the options.

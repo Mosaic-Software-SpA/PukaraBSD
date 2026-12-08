@@ -6,4 +6,8 @@
 **Tests of the tests:** mutation checks that old known bugs (see research docs) are caught.
 
 **The boot test (decision BY, 2026-12-08):** repaired before anything else. A skipped step fails the run, except in a run declared partial; a test disk that cannot be built is a failure; the verification probe requires the kernel's EPERM and a rising refusal count; "confined" is required on OpenBSD; every negative check has a positive control. The mutation runs of the trial are kept as the test of the test.
-**Promotion gate (decision CG, 2026-12-08):** the sanitizer kernel, syzkaller and the driver harnesses come before any prototype is promoted, not before it is written. What "promoted" means is in plan 01, "Cuts"; how long a prototype runs under syzkaller is open.
+**Promotion gate (decision CG, 2026-12-08):** the sanitizer kernel, syzkaller and the driver harnesses come before any prototype is promoted, not before it is written. What "promoted" means is in plan 01, "Cuts".
+**Time under syzkaller before promotion (decision DA, 2026-12-08: option 1).** Options considered.
+1. **Seven days of the test host on the code as it is promoted. A change to the prototype's code starts the count again, and the run ends with no crash in its code open.** For: the run vouches for the code that ships. Against: a late fix costs a week; the test host does not exist yet (CG, cut 4); seven days is a chosen number, not a measured one. **Chosen.**
+2. **Seven days in all, fixes included.** For: a fixed cost. Against: the last fix has run for less than the rest.
+3. **Until coverage stops growing.** For: measured, not chosen. Against: no fixed end, and a judgement each time.

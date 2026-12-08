@@ -74,4 +74,18 @@ Under every option the pool remains for machines without a TPM.
 **Decisions of 2026-12-08** (third audit R11 and R9; evidence in the [option trials](../research/option-trials.md)).
 - **The loader verifies the kernel (CQ).** The loader carries a public key and a lowest sequence number, and starts only kernels named in a list signed with the kernel-list key. In the trial it refused a changed kernel and a changed, re-signed, old or missing list. Still to run before promotion: `/bsd.upgrade` and `boot.conf`, Secure Boot refusing a changed loader, and a build that repeats byte for byte. An old signed loader has to go into `dbx`. The kernel-list key is one more key to guard, as the release key is. Rejected: hashes compiled into the loader.
 - **The kernel files and `boot.conf` are on the list and immutable (CP).** A new `/bsd` cannot be written at securelevel 2 either.
-- **Relinking is deferred (CG):** U, BA, BW and the pool wait until a TPM driver exists. Everything above in this plan about the relink stage and the machine key waits with them. Open: how relinking, when it returns, writes a kernel that CP makes immutable.
+- **Relinking is deferred (CG):** U, BA, BW and the pool wait until a TPM driver exists. Everything above in this plan about the relink stage and the machine key waits with them.
+
+**How relinking returns beside immutable kernel files (decision CZ, 2026-12-08: option 1).** OpenBSD relinks the kernel in the background at the end of `/etc/rc`, after the securelevel has risen, and installs it over `/bsd`; with CP that install is refused. Options considered.
+1. **CP stands in every case. Relinking returns only in a form that never needs a kernel file writable at securelevel 2: the new kernel is written in the early-boot stage before the securelevel rises, the stage updates use (CB), or is linked at release time.** For: the planted-kernel hole stays closed; one stage writes protected files, not two. Against: a relink in early boot lengthens the boot; OpenBSD's own arrangement cannot be kept. **Chosen.**
+2. **An exception in the kernel that lets the relinker alone write the kernel file.** For: OpenBSD's timing is kept. Against: a new way round the immutable flag, in the kernel, to be defended for ever.
+3. **Drop the immutable flag from the kernel files when relinking returns.** Against: root at securelevel 2 can again plant a kernel.
+
+The rest of the design waits with U (CG).
+
+**Signing keys by purpose and release (decision CW, 2026-12-08: option 1; third audit R11).** Today one release key signs both the sets' manifest and the verification list. Options considered.
+1. **A signing key for each purpose and each release, as OpenBSD itself has (`openbsd-80-base.pub`, `-pkg`, `-fw`, `-syspatch`), and in every signed object a signed first line that names its purpose, class and release, checked by every verifier.** For: an object signed for one purpose or release fails the signature check everywhere else, whether or not a verifier reads a field; the line also tells an internal release from a production one (CH). In the trial the one key accepted the sets' manifest as a verification list, and separate keys refused that swap, the reverse swap and a list signed with the next release's key. Against: two more keys to make and guard for each release, in software for now (AY); it ran on the build host only, with no image built or booted. **Chosen.**
+2. **One release key, with the signed line alone.** For: no new key. Against: it holds only if every verifier checks the line, and the three swaps have not been run against it.
+3. **As now.** Against: the swap works.
+
+To do first: an image built with the keys, booted to enforcement, and a full installer run. The kernel-list key (CQ) is already a key of one purpose; it carries a sequence number in place of a release, because the loader that holds its public half is signed with the offline key (AK).
