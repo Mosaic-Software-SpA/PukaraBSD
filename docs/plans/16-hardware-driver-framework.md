@@ -9,3 +9,5 @@
 
 **Upstream report:** [umb device-supplied offset overflow](../research/openbsd-mailing-list-lessons.md) motivates checked length arithmetic and fuzzing device-controlled offsets and sizes. Upstream widened the arithmetic in 2025; see the research note for the commits and the remaining caveat.
 **IOMMU on amd64 (decision AC, 2026-11-30):** OpenBSD's `acpidmar` driver was added in 2020 "(disabled)" and is still `disable` in `GENERIC`; the arm64 `smmu` driver is enabled. Enabling and validating `acpidmar` on the supported-hardware list is a tier-1 gate. First step: find out from the upstream history and lists why it stays off. Until it is validated on a machine, the existing rule applies there: DMA-capable devices are tier 2 with a warning.
+
+**Decision EL (2026-12-09):** without a working IOMMU, externally reachable DMA is off in tier 1 with no opt-in; internal devices are a recorded exception to D3 until decision AC is done (second audit, finding 38, option 1).
