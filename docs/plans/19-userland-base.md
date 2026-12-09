@@ -15,3 +15,18 @@
 **If first-boot setup with the set check fails its run (decision DB, 2026-12-08: option 1).** Options considered.
 1. **The check of the sets before the disk is written is kept in every case. If the combination of decision CS fails and cannot be repaired, the hook in the installer replaces it whole.** For: a changed set never reaches the target disk; the hook has run and installs. Against: the hook costs a 12-hunk patch to OpenBSD's installer and six replaced functions, fitted again at each release. **Chosen.**
 2. **First-boot setup without the check, as it ran in the trial.** For: nothing of OpenBSD's installer changes. Against: the installer writes the target disk before it refuses a changed set.
+
+**Open: three points of the third audit's section 7.5 that no decision covers (options written on 2026-12-09).** The rest of that list is settled: decision AP by CS and DB; first boot by CS and CB; the approval paths by DW; attestation by EQ; enrolment and the key hierarchy by DH; upgrades, `fw_update` and the install kernel by CB, DL and EK; `pf.conf` is the open choice in plan 10.
+
+*Choices made before any approval key exists (BN, BU).* Options, recommended first.
+1. **Setup asks nothing that departs from a default. The approval of departures (BN) can be switched off only after first boot, by an approved operation (BU).** For: every machine starts with the check on, and every departure carries a signature. Against: it revises the words "at setup" in BN; an operator who wants the approval off enrols a key first.
+2. **Setup may switch the approval of departures off, and nothing else; the choice is the first entry of the audit log and is shown with the system's state; BU applies from first boot** (the third audit's proposal). For: whoever installs is the operator, and an approval they would give themselves adds little. Against: one departure is made with no signature.
+
+*The layout of the disk (AB, CN).* Options, recommended first.
+1. **Our layout in both of the installer's modes, automatic and by hand: the workspace mounted `nodev,nosuid` with `userquota`, `noexec` written by the installer's own step, and nothing mounted `wxallowed`.** For: the installer cannot produce a layout that breaks AB or CN. Against: a person cannot choose their own partitions.
+2. **Our layout in the automatic mode; a layout made by hand is checked and refused if it breaks the rules.** For: freedom of layout. Against: a checker to write inside the installer, against AP, and more layouts to test.
+3. **Upstream's layout, corrected after the install.** For: no change to the installer. Against: this is what the alpha did, and the third audit's section 7.4 asks to end it.
+
+*When agents are installed (BM).* Options, recommended first.
+1. **After first boot, by an approved request, taken in at the next boot (CD).** For: nothing runs that nobody asked for; one path for every package. Against: a second reboot before the first agent runs.
+2. **The install medium carries the agents' signed packages, and first boot takes them in.** For: usable after one boot. Against: a package enters with no person's approval, which CD refused for the curated set.

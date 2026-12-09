@@ -69,3 +69,10 @@ When they end (decision CU, 2026-12-08: option 1). Options considered.
 1. **Each exception ends 90 days after its first use on a staff machine, or when tokens are bought if that is sooner. Going on needs a new dated entry in the decision list that says why; each approver's software key is then replaced, not extended.** For: a copied key is good for 90 days at most; the question comes back four times a year; the trial's verifier already refuses a software key whose validity runs past the record's end. Against: with no purchase in sight the entry is renewed again and again; each renewal is a release and a reboot, since the approvers' file is immutable and listed; 90 days is a chosen number, not a measured one. **Chosen.**
 2. **A fixed date, 2027-06-30, as in the trial.** For: one date, fewer renewals. Against: a copied key is good for up to seven months, and the time runs before the first use.
 3. **Until tokens can be bought.** Against: no end date, which decision BN and the rule do not allow.
+
+**Open: the budget's numbers (decision CT; options written on 2026-12-09).** Options, recommended first.
+1. **Measured first.** The numbers are set after the first three errata have been carried to a signed fix on the builder (decision X), from the times recorded then. Until that day CT stands, and no option is unfit by cost. For: the numbers come from a recorded test, as the rule asks; nothing is made less strict on a guess. Against: no brake on cost until then; an option that one person cannot keep up is found by doing it.
+2. **Provisional numbers now, set by the maintainer:** hours a week for this system, and the most architectures, manual steps and carried lines. They are revised when measurements exist. For: the rule can reject an option for its cost at once. Against: they are guesses, and a number is what makes a choice less strict (CT).
+3. **No numbers.** For: nothing to set. Against: the fitness test of BZ never has a cost side.
+
+The daily-work list is the maintainer's to correct and has no options: the question is whether its seven tasks are the business's real work.

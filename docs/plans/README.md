@@ -242,19 +242,22 @@ None of these tools ships in the system, so the licence rule for base (D2) does 
 Decision E now reads: new mechanisms start in userland, except the cell label and its accounting (S, T) and load-time verification (K), which are kernel work by decision.
 
 ## Open choices (2026-12-09)
-Every choice that had written options is decided. What is left has no options yet, or waits for a number, a fact or advice that a decision cannot supply.
+Every choice that had written options on 2026-12-08 is decided. For most of what was left, options were written on 2026-12-09, recommended first, in the plan named in each row; none of them is decided. The rest waits for a fact, for advice, or for work.
 
 | Choice | What it waits for | Where |
 |---|---|---|
-| How Perl is covered; the strict mode for interpreters (BR) | Options, to be written when the code has been read | [plan 21](21-logging-audit-integrity.md) |
-| What the second approval mechanism is and what it may approve (BH) | Options | [plan 26](26-ai-agent-safeguards.md) |
+| How Perl is covered; the strict mode for interpreters (BR) | A choice: options written, four and three | [plan 21](21-logging-audit-integrity.md) |
+| What the second approval mechanism is and what it may approve (BH) | A choice: options written, three and three | [plan 26](26-ai-agent-safeguards.md) |
 | Whether Crush may be shipped (BM, CE) | Legal advice (ET), which cannot be bought yet (AY) | [licensing](licensing.md) |
-| The numbers of the maintenance budget; the daily-work list as the business does it (CT) | The maintainer | [plan 01](01-threat-model.md) |
-| Target times for fixes (EG) | The maintainer's numbers | [plan 24](24-vulnerability-response.md) |
-| Which hardening items without a decision are kept (EM) | The cost of each | [second audit](second-audit.md), finding 39 |
-| The licences of `libreadline`, `libiberty` and `texinfo` (EN) | Reading them | [licensing](licensing.md) |
-| Where CI runs | Options | [second audit](second-audit.md), finding 41 |
+| What is done with Crush until then | A choice: options written, four | [licensing](licensing.md) |
+| The numbers of the maintenance budget (CT) | A choice of how they are set: options written, three | [plan 01](01-threat-model.md) |
+| The daily-work list as the business does it (CT) | The maintainer | [plan 01](01-threat-model.md) |
+| Target times for fixes (EG) | A choice: three sets of numbers written, none from a test | [plan 24](24-vulnerability-response.md) |
+| Which hardening items without a decision are kept (EM): kernel heap quarantine, zero-initialised stack variables, the mitigations of Rust components, WPA3 and Bluetooth | A choice for each: options written | plans [02](02-kernel-core.md), [06](06-compiler-toolchain.md) and [11](11-wireless-bluetooth.md) |
+| `libreadline`, `libiberty` and `texinfo`, which are under the GNU licences | A choice: options written, three | [licensing](licensing.md) |
+| A licence class for packages outside base (C) | A choice: options written, three | [licensing](licensing.md) |
+| Where CI runs | A choice: options written, four | [plan 23](23-build-release.md) |
 | The table of files in `/etc` and the class of each (CV) | Writing it | [plan 21](21-logging-audit-integrity.md) |
 | The second list of operations, for operators (DT); the Secure Boot keys by name (DH); the form in which the root signs a release key (DG) | Writing them | plans [26](26-ai-agent-safeguards.md) and [14](14-boot-chain.md) |
 | The cell-boundary inventory of the third audit's R11 | The work; no trial covered it | [third audit](third-audit.md) |
-| The third audit's lists of decisions to revise (6.7 and 7.5) | Options; each is a single proposal with no alternative written | [third audit](third-audit.md) |
+| What is left of the third audit's lists of decisions to revise (6.7 and 7.5): outbound traffic of people's sessions (D8); choices at setup before a key exists (BN, BU); the disk layout (AB); when agents are installed (BM); the desktop's packages (AH) and graphics drivers | A choice for each: options written. The other items of both lists are settled by later decisions, named in plans 19 and 27 | plans [10](10-packet-filter.md), [19](19-userland-base.md) and [27](27-staff-desktop.md) |

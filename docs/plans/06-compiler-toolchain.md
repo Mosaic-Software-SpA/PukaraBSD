@@ -16,3 +16,13 @@ What decision BP brings with it. The builder of decision X is an amd64 guest, so
 **Decision CG (2026-12-08):** tier 1 is amd64 only, so decision BP now applies to one architecture. What brings arm64 and riscv64 back is in plan 01, "Cuts".
 
 **Decisions of 2026-12-09:** decision BP applies to protections that ship, and debug and test tooling may land on amd64 first (EJ). The install and recovery kernel is built with the full hardening flags (EK). Hardening items with no decision behind them get a row or are struck; which are kept is open (EM).
+
+**Open: zero-initialised stack variables (decision EM; options written on 2026-12-09).** No `-ftrivial-auto-var-init` is set in `share/mk` or in the kernel's makefiles; the compiler in the tree has the option (`gnu/llvm/clang/include/clang/Options/Options.td`). Options, recommended first.
+1. **Kept, for the kernel and for base:** `-ftrivial-auto-var-init=zero` in the build's defaults, asserted by this plan's scripted check, the install kernel included (EK). For: a compiler option and no code of ours; it closes leaks and uses of uninitialised stack memory in the kernel and in every base program. Against: a difference in the build's defaults to carry; the cost in speed, and in the size of the install kernel, has not been measured; the sanitizer kernel must be built without it, or it hides the reads that kernel exists to find.
+2. **The kernel only.** For: the smallest change for the largest gain. Against: base programs stay as upstream builds them.
+3. **Struck.** For: BO as written. Against: gives up the cheapest of the four items.
+
+**Open: the mitigations that Rust components carry (decisions EM and W; options written on 2026-12-09).** The compiler from ports has not been checked. Options, recommended first.
+1. **Measured first, then a row.** This plan's scripted check is run on a Rust program built by the pinned compiler from ports. The row then requires what the check shows, and lists as a recorded gap whatever C code in base has that Rust lacks. No Rust component is promoted before that. For: the claim is a test result, and the gap can be seen. Against: Rust code may ship with less than the C beside it.
+2. **Parity: a Rust component carries every mitigation that C in base carries, or it is written in C.** For: no component is weaker than its neighbours. Against: it may need patches to the compiler, or rule Rust out and so reverse W; which, is unknown until the measurement of option 1 is made.
+3. **Struck: nothing is stated.** For: nothing to check. Against: nobody knows what a Rust component carries.
