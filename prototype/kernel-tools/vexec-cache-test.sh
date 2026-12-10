@@ -70,11 +70,12 @@ refused() {
 # copy says "PWNED" where it said "usage": the same size, not listed.
 FIND='usage: %s string'
 REPL='PWNED: %s string'
-# runs_listed WHAT PATH: the unchanged program must run and say "usage".
+# runs_listed WHAT PATH: the unchanged program must run and say "usage"
+# with its own name.
 runs_listed() {
 	got=$("$2" 2>&1)
 	case $got in
-	*"usage: prog string"*) ok "$1" ;;
+	*"usage: ${2##*/} string"*) ok "$1" ;;
 	*) bad "$1: '$got'" ;;
 	esac
 }
