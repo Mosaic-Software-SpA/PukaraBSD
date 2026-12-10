@@ -205,8 +205,12 @@ case $got in
 esac
 kt=/tmp/pukara-cells-test.kt
 rm -rf $kt && mkdir -m 1777 $kt
-refused "from cell $B, ktrace of a host process is refused" "Operation not permitted" \
+# "No such process", the answer for an ID that is not in use: "Operation
+# not permitted" would say that the process exists (decision CR).
+refused "from cell $B, a host process does not exist for ktrace" "No such process" \
     $K cell-exec $B $U $U /usr/bin/ktrace -f $kt/cell -p $ph
+refused "the same answer as for a process that does not exist" "No such process" \
+    $K cell-exec $B $U $U /usr/bin/ktrace -f $kt/cell -p $np
 yes "outside a cell, the same user may ktrace it" \
     $K as-user $U $U /usr/bin/ktrace -f $kt/host -p $ph
 $K as-user $U $U /usr/bin/ktrace -c -p $ph >/dev/null 2>&1
