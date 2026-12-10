@@ -109,14 +109,14 @@ usage(void)
 	    "usage: pukara-kctl cell-exec [-d dir] [-p promises] cell uid gid command [arg ...]\n"
 	    "       pukara-kctl cell-exec-unchecked cell uid gid[,group ...] command [arg ...]\n"
 	    "           (for tests only: the kernel must refuse what this lets through)\n"
-	    "       pukara-kctl as-user uid gid command [arg ...]\n"
+	    "       pukara-kctl as-user uid gid[,group ...] command [arg ...]\n"
 	    "       pukara-kctl cell-self | cell-of pid | cell-count cell\n"
 	    "       pukara-kctl cell-kill cell | cell-maxproc [n]\n"
 	    "       pukara-kctl vexec-add manifest | vexec-mode report|enforce\n"
 	    "       pukara-kctl vexec-status | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
 	    "           try-mmap-exec file\n"
-	    "       pukara-kctl cell-exec-holding child|tracee cell uid gid command [arg ...]\n"
+	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid cell uid gid command [arg ...]\n"
 	    "           (for tests only: enter a cell while holding a host process)\n"
 	    "       pukara-kctl try-answers pid | try-threads n\n"
 	    "       pukara-kctl try-swap file find replace |\n"
@@ -310,14 +310,38 @@ cell_exec_unchecked(int argc, char **argv)
 static __dead void
 as_user(int argc, char **argv)
 {
+	gid_t gid, groups[NGROUPS_MAX];
+	char *list, *word;
+	int ngroups = 0;
 	uid_t uid;
-	gid_t gid;
 
 	if (argc < 4)
 		usage();
 	uid = number(argv[1], 1, UID_MAX - 1, "uid");
-	gid = number(argv[2], 1, GID_MAX - 1, "gid");
-	drop_to(uid, gid);
+	if (strchr(argv[2], ',') == NULL) {
+		gid = number(argv[2], 1, GID_MAX - 1, "gid");
+		drop_to(uid, gid);
+		run(argv + 3, NULL);
+	}
+	/*
+	 * For tests: the group, then supplementary groups, as
+	 * cell-exec-unchecked takes them, for a control outside every cell.
+	 */
+	if ((list = strdup(argv[2])) == NULL)
+		err(1, NULL);
+	gid = number(strsep(&list, ","), 1, GID_MAX - 1, "gid");
+	while ((word = strsep(&list, ",")) != NULL) {
+		if (ngroups == NGROUPS_MAX)
+			errx(2, "more than %d supplementary groups",
+			    NGROUPS_MAX);
+		groups[ngroups++] = number(word, 1, GID_MAX - 1, "group");
+	}
+	if (setgroups(ngroups, groups) == -1)
+		err(1, "setgroups");
+	if (setresgid(gid, gid, gid) == -1)
+		err(1, "setresgid");
+	if (setresuid(uid, uid, uid) == -1)
+		err(1, "setresuid");
 	run(argv + 3, NULL);
 }
 
@@ -456,26 +480,34 @@ vexec_status(void)
 /*
  * For tests only: the kernel must refuse what this does. Like cell-exec,
  * but the process that enters the cell first makes a child that stays
- * outside (how "child"), or makes one and traces it (how "tracee"). The
- * exec that enters the cell must fail with EPERM; run() then exits 126,
- * and the child, which only sleeps, ends with its parent or after a
- * minute.
+ * outside (how "child"), or makes one and traces it (how "tracee"), or
+ * traces a host process that is not its child (how "attach=pid": the
+ * caller's own process, which is killed afterwards). The exec that enters
+ * the cell must fail with EPERM; this then exits 126, and the child, which
+ * only sleeps, ends with its parent or after a minute. How "none" holds
+ * nothing and is the control: by the same steps the command runs in the
+ * cell.
  */
 static __dead void
 cell_exec_holding(int argc, char **argv)
 {
-	int cell, own, status, tracee;
+	int cell, child, own, status, tracee;
 	uid_t uid;
 	gid_t gid;
-	pid_t pid;
+	pid_t pid = -1;
 
 	if (argc < 6)
 		usage();
-	if (strcmp(argv[1], "child") == 0)
-		tracee = 0;
+	if (strcmp(argv[1], "none") == 0)
+		child = 0, tracee = 0;
+	else if (strcmp(argv[1], "child") == 0)
+		child = 1, tracee = 0;
 	else if (strcmp(argv[1], "tracee") == 0)
-		tracee = 1;
-	else
+		child = 1, tracee = 1;
+	else if (strncmp(argv[1], "attach=", 7) == 0) {
+		child = 0, tracee = 1;
+		pid = number(argv[1] + 7, 2, INT_MAX, "pid");
+	} else
 		usage();
 	cell = number(argv[2], 1, INT_MAX, "cell");
 	uid = number(argv[3], 1, UID_MAX - 1, "uid");
@@ -488,21 +520,24 @@ cell_exec_holding(int argc, char **argv)
 	if (own != 0)
 		errx(1, "already in cell %d", own);
 	new_session();
-	switch (pid = fork()) {
-	case -1:
-		err(1, "fork");
-	case 0:
-		/*
-		 * The host process that is held. It keeps none of the
-		 * launcher's descriptors, so nobody waits for it.
-		 */
-		(void)closefrom(0);
-		sleep(20);
-		_exit(0);
+	if (child) {
+		switch (pid = fork()) {
+		case -1:
+			err(1, "fork");
+		case 0:
+			/*
+			 * The host process that is held. It keeps none of
+			 * the launcher's descriptors, so nobody waits for
+			 * it.
+			 */
+			(void)closefrom(0);
+			sleep(20);
+			_exit(0);
+		}
 	}
 	if (tracee) {
 		if (ptrace(PT_ATTACH, pid, NULL, 0) == -1)
-			err(1, "attach to the child");
+			err(1, "attach to process %d", (int)pid);
 		if (waitpid(pid, &status, 0) == -1)
 			err(1, "waitpid");
 	}
@@ -511,10 +546,11 @@ cell_exec_holding(int argc, char **argv)
 	drop_to(uid, gid);
 	if (closefrom(3) == -1 && errno != EBADF)
 		warn("closefrom");
-	execl(argv[5], argv[5], (char *)NULL);
+	execv(argv[5], argv + 5);
 	status = errno;
-	/* Refused, as it must be: let the child go before saying so. */
-	kill(pid, SIGKILL);
+	/* Refused, as it must be: let the held process go before saying so. */
+	if (pid != -1)
+		kill(pid, SIGKILL);
 	errno = status;
 	err(126, "exec %s", argv[5]);
 }

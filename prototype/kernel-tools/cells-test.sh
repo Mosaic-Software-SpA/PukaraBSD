@@ -276,17 +276,25 @@ kernel_refuses() {
 }
 # The kernel logs each refusal, at most ten lines a second: a quiet second
 # before each refusal whose line is checked keeps it from being dropped.
+# quiet: that second, and a note of where the log ends. logged WHAT LINE:
+# the line must be among those the kernel wrote since. Several refusals of
+# this test give the same line, so one from before must not count.
+quiet() {
+	sleep 1
+	lmark=$(dmesg | wc -l)
+}
 logged() {
-	if dmesg | tail -60 | grep -q "$2"; then ok "$1"; else bad "$1: no line '$2'"; fi
+	if dmesg | sed -n "$((lmark + 1)),\$p" | grep -q "$2"; then ok "$1"
+	else bad "$1: no new line '$2'"; fi
 }
 said="by pukara-kctl\[[0-9]*\]"
-sleep 1
+quiet
 kernel_refuses "the kernel refuses user ID 0 in a cell" 0 $U
 logged "the kernel logs it" "cell: refused exec into cell $A $said uid 0: user ID 0\$"
-sleep 1
+quiet
 kernel_refuses "the kernel refuses group ID 0 in a cell" $U 0
 logged "the kernel logs it" "cell: refused exec into cell $A $said uid $U: group 0 is below 1000"
-sleep 1
+quiet
 kernel_refuses "the kernel refuses supplementary group 0 in a cell" $U $U,0
 logged "the kernel logs it" \
     "cell: refused exec into cell $A $said uid $U: supplementary group 0 is below 1000"
@@ -345,11 +353,11 @@ done
 [ $n -gt 0 ] && [ -z "$primary" ] &&
     ok "the $n groups of /etc/group from 1000 up enter, as the group and as a supplementary group" ||
     bad "groups from 1000 up that do not enter:${primary:- none listed}"
-sleep 1
+quiet
 outcome 5 >/dev/null
 logged "the kernel logs the refusal of group 5 (operator)" \
     "cell: refused exec into cell $A $said uid $U: group 5 is below 1000"
-sleep 1
+quiet
 outcome $U,$U,2 >/dev/null
 logged "the kernel logs the refusal of supplementary group 2 (kmem)" \
     "cell: refused exec into cell $A $said uid $U: supplementary group 2 is below 1000"
@@ -362,10 +370,11 @@ case $st:$got in
 *) bad "the ordinary launcher with group 5: not the exec's refusal (exit $st): '$got'" ;;
 esac
 
-# What five of those groups can do from inside a cell where the kernel lets
-# them in. Each command prints POWER if it succeeds. Without the group it must
-# fail (the control, which shows that the group is what grants it); with the
-# group the kernel must refuse the entry.
+# What four of those groups can do from inside a cell where the kernel lets
+# them in. Each command prints POWER if it succeeds. Two controls show that
+# the group is what grants it: outside every cell the same user with the
+# group succeeds, and in a cell without the group it fails. With the group
+# the kernel must refuse the entry.
 root_dev=$(mount | awk '$3 == "/" { print $1 }')
 raw=/dev/r${root_dev#/dev/}
 raw=${raw%[a-p]}c
@@ -375,6 +384,11 @@ echo "info: root volume $raw: $(ls -l $raw 2>&1)"
 echo "info: root's terminal: $(ls -l $term 2>&1)"
 power() {
 	what=$1 g=$2 cmd=$3
+	got=$($K as-user $U $U,$U,$g /bin/sh -c "$cmd" 2>&1)
+	case $got in
+	*POWER*) ok "control: with group $g, outside a cell, a process can $what" ;;
+	*) bad "control: with group $g, outside a cell, a process cannot $what, so the next two lines show nothing: '$got'" ;;
+	esac
 	got=$($K cell-exec-unchecked $A $U $U /bin/sh -c "$cmd" 2>&1)
 	case $got in
 	*POWER*) bad "without group $g, a process in a cell can $what: '$got'" ;;
@@ -394,7 +408,9 @@ power "read the running kernel's symbols, /dev/ksyms" 2 \
     "dd if=/dev/ksyms of=/dev/null bs=1k count=4 2>/dev/null && echo POWER"
 power "read the password hashes, /etc/spwd.db" 65 \
     "dd if=/etc/spwd.db of=/dev/null bs=1k count=1 2>/dev/null && echo POWER"
-power "write to root's terminal $term" 4 "test -w $term && echo POWER"
+# Group 4 (tty) is not among them: a terminal is its group's to write only
+# while its user allows messages, and the terminal of this test does not
+# ("info" above), so a check of it would show nothing.
 power "rewrite the login records, /var/run/utmp" 45 "test -w /var/run/utmp && echo POWER"
 
 # The log's rate limit: 40 refusals started at once into a cell number of
@@ -425,21 +441,34 @@ secs=$((t1 - t0 + 1))
 
 # ---- nothing of the host goes in --------------------------------------------
 # A process that has a child, or traces a process, is refused at the exec
-# that enters a cell: inside, it would keep a hold on a host process. The
-# control is the unchecked launcher's first check above: the same entry
-# without the child runs.
+# that enters a cell: inside, it would keep a hold on a host process. Three
+# ways to hold one: a child; a child that is traced; and a process that is
+# not a child and is traced (root may attach to it), which is the case the
+# rule is for. The control: the same launcher by the same steps, holding
+# nothing, runs the command in the cell.
+got=$($K cell-exec-holding none $A $U $U $K cell-self 2>&1)
+st=$?
+[ "$st:$got" = "0:$A" ] &&
+    ok "control: the launcher of the next checks, holding nothing, runs a command in cell $A" ||
+    bad "control: the launcher that holds nothing: exit $st: '$got': the refusals below show nothing"
+$K as-user $U $U /bin/sleep 600 &
+held=$!
 sleep 1
-for how in child tracee; do
-	got=$($K cell-exec-holding $how $A $U $U /usr/bin/true 2>&1)
+alive $held || bad "the host process to be traced did not start"
+for how in child tracee attach=$held; do
+	quiet
+	got=$($K cell-exec-holding $how $A $U $U $K cell-self 2>&1)
 	st=$?
 	case $st:$got in
-	"126:pukara-kctl: exec /usr/bin/true: Operation not permitted")
-		ok "a process that holds a host process ($how) does not enter a cell" ;;
-	*) bad "entering a cell while holding a host process ($how): exit $st: '$got'" ;;
+	"126:pukara-kctl: exec $K: Operation not permitted")
+		ok "a process that holds a host process (${how%%=*}) does not enter a cell" ;;
+	*) bad "entering a cell while holding a host process (${how%%=*}): exit $st: '$got'" ;;
 	esac
+	logged "the kernel logs why" \
+	    "cell: refused exec into cell $A $said uid $U: it has child processes, or traces a process\$"
 done
-logged "the kernel logs why" \
-    "cell: refused exec into cell $A $said uid $U: it has child processes, or traces a process\$"
+kill -9 $held 2>/dev/null
+wait $held 2>/dev/null
 
 # ---- the table of dying cells ------------------------------------------------
 # More cells are killed than the table once held (64): every kill succeeds,
@@ -561,9 +590,9 @@ while [ $i -lt 20 ]; do
 	i=$((i + 1))
 done
 before=$($K cell-count $A)
-[ "$most" = "$cap" ] && ok "four fork loops fill cell $A to the cap of $cap and never pass it (20 counts)" ||
+[ "$most" = "$cap" ] && ok "four fork loops fill cell $A to the cap of $cap, and none of 20 counts a second apart is above it" ||
     bad "four fork loops in cell $A: the most processes counted was $most, the cap is $cap"
-sleep 1
+quiet
 got=$($K cell-exec $A $U $U /usr/bin/true 2>&1)
 case $got in
 *"Resource temporarily unavailable"*) ok "a full cell takes no process from outside" ;;

@@ -36,7 +36,10 @@ failed=0
 ok()  { echo "ok: $*"; }
 bad() { echo "FAIL: $*"; failed=1; }
 count() { $K vexec-status | sed -n 's/.*refused=\([0-9][0-9]*\).*/\1/p'; }
-log_has() { dmesg | tail -n 40 | grep -q -- "$1"; }
+# log_has LINE: among the lines the kernel wrote since the mark that
+# refused() sets: two refusals here have the same line.
+lmark=0
+log_has() { dmesg | sed -n "$((lmark + 1)),\$p" | grep -q -- "$1"; }
 finish() {
 	[ $failed = 0 ] && echo "vexec-cache: all checks passed" ||
 	    echo "vexec-cache: SOME CHECKS FAILED"
@@ -49,6 +52,7 @@ refused() {
 	what=$1 logged=$2
 	shift 2
 	n0=$(count)
+	lmark=$(dmesg | wc -l)
 	out=$("$@" 2>&1)
 	st=$?
 	n1=$(count)

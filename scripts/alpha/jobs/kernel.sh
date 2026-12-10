@@ -96,6 +96,13 @@ flags_changed() {
 	esac
 }
 
+# kernel_cflags: the CFLAGS the kernel's makefile compiles a C file with.
+# Called in the object directory's parent.
+kernel_cflags() {
+	printf 'pukara-show-cflags:\n\t@echo ${CFLAGS}\n' >$STORE/show-cflags.mk
+	(cd obj && make -f Makefile -f $STORE/show-cflags.mk pukara-show-cflags)
+}
+
 # autoinit TAG: decision FI. The kernel's own CFLAGS zero a local variable
 # that the code does not set. A probe function with such an array is
 # compiled three times: with the flags as they are, with
@@ -103,6 +110,10 @@ flags_changed() {
 # first two must give the same code, and the third another (the control:
 # the probe can tell). Called in the object directory's parent, after a
 # build. The result goes to $OUT/TAG/autoinit.txt.
+# The compile lines of this build's log must all have the option. An object
+# this build did not compile was compiled by an earlier one with the same
+# CFLAGS and checked then: build() removes every object unless the note
+# obj/.pukara-cflags, written here at the end, holds exactly these flags.
 autoinit() {
 	probe=$STORE/autoinit-probe
 	rm -rf $probe
@@ -119,8 +130,7 @@ pukara_probe(void)
 	pukara_sink(buf);
 }
 EOP
-	printf 'pukara-show-cflags:\n\t@echo ${CFLAGS}\n' >$probe/show.mk
-	flags=$( (cd obj && make -f Makefile -f $probe/show.mk pukara-show-cflags) ) || {
+	flags=$(kernel_cflags) || {
 		echo "autoinit: cannot ask the kernel's makefile for CFLAGS"; return 1; }
 	for kind in asis zero uninitialized; do
 		case $kind in
@@ -151,6 +161,16 @@ EOP
 		echo "autoinit: a C file was compiled without the option; see make-$1.log"
 		return 1
 	fi
+	if [ "$every_object" = 1 ] && ! grep -q -E '^cc .* -c [^ ]*\.c( |$)' $OUT/make-$1.log; then
+		echo "autoinit: every object was built anew, and the log has no compile line this check knows: it shows nothing"
+		return 1
+	fi
+	if [ "$every_object" = 1 ]; then
+		echo "objects from earlier builds: none, every object was built in this run" >>$OUT/$1/autoinit.txt
+	else
+		echo "objects from earlier builds: compiled with these same CFLAGS (the note in the object directory), in builds checked as this one" >>$OUT/$1/autoinit.txt
+	fi
+	echo "$flags" >obj/.pukara-cflags || return 1
 	log "build $1: local variables start as zeros ($(sed -n 2p $OUT/$1/autoinit.txt))"
 }
 
@@ -214,7 +234,19 @@ build() {
 	make config || { echo "build $tag: make config failed"; return 1; }
 	if [ -f $root/.rebuild-all ]; then
 		log "build $tag: the kernel's makefile changed: every object is built anew"
-		rm -f obj/*.o && rm -f $root/.rebuild-all
+		rm -f obj/*.o obj/.pukara-cflags && rm -f $root/.rebuild-all
+	fi
+	# Decision FI: an object stays only if the build that compiled it had
+	# the flags of this one and passed autoinit(), which then wrote the
+	# note. No note, or other flags: every object goes.
+	every_object=0
+	noted=$(cat obj/.pukara-cflags 2>/dev/null)
+	if [ -z "$noted" ] || [ "$noted" != "$(kernel_cflags 2>/dev/null)" ]; then
+		if ls obj/*.o >/dev/null 2>&1; then
+			log "build $tag: objects of other flags, or of flags nobody noted: every object is built anew"
+		fi
+		rm -f obj/*.o obj/.pukara-cflags
+		every_object=1
 	fi
 	if [ -n "$OBJECTS" ]; then
 		# Objects only: a quick compile check, with no link and no bsd.
