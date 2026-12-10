@@ -23,6 +23,7 @@
 #include <sys/types.h>
 #include <sys/mman.h>
 #include <sys/ptrace.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/wait.h>
 
@@ -112,7 +113,10 @@ usage(void)
 	    "       pukara-kctl vexec-add manifest | vexec-mode report|enforce\n"
 	    "       pukara-kctl vexec-status | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
-	    "           try-mmap-exec file\n");
+	    "           try-mmap-exec file\n"
+	    "       pukara-kctl try-swap file find replace |\n"
+	    "           try-mapwrite file find replace\n"
+	    "           (for tests only: two ways to change a file's bytes)\n");
 	exit(2);
 }
 
@@ -501,6 +505,107 @@ try_mmap_exec(const char *path)
 	return (0);
 }
 
+/*
+ * For tests only: overwrite the first FIND in FILE with REPLACE, which has
+ * the same length, in place, and print the offset. It is how a test
+ * rewrites the store under a file system (an image file) without changing
+ * any inode in it.
+ */
+static int
+try_swap(const char *path, const char *find, const char *replace)
+{
+	struct stat st;
+	char *p, *q;
+	size_t n = strlen(find);
+	int fd;
+
+	if (n == 0 || strlen(replace) != n)
+		errx(2, "find and replace must have the same length");
+	if ((fd = open(path, O_RDWR)) == -1)
+		err(1, "%s", path);
+	if (fstat(fd, &st) == -1)
+		err(1, "fstat");
+	p = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+	if (p == MAP_FAILED)
+		err(1, "mmap");
+	if ((q = memmem(p, st.st_size, find, n)) == NULL)
+		errx(1, "%s: no \"%s\"", path, find);
+	if (pwrite(fd, replace, n, q - p) != (ssize_t)n)
+		err(1, "pwrite");
+	if (fsync(fd) == -1)
+		err(1, "fsync");
+	printf("%lld\n", (long long)(q - p));
+	return (0);
+}
+
+static volatile sig_atomic_t mapwrite_go, mapwrite_stop;
+
+static void
+mapwrite_usr1(int sig)
+{
+	(void)sig;
+	mapwrite_go = 1;
+}
+
+static void
+mapwrite_term(int sig)
+{
+	(void)sig;
+	mapwrite_stop = 1;
+}
+
+/*
+ * For tests only: map FILE shared and writable, close the descriptor, and
+ * keep the mapping. On SIGUSR1, replace the first FIND in the mapping with
+ * REPLACE, which has the same length. SIGTERM ends it. Prints "mapped",
+ * then "written at OFFSET" or "not found". It is run in a cell, where
+ * load-time verification checks nothing: it is the writer whose changes
+ * the kernel does not see as writes.
+ */
+static int
+try_mapwrite(const char *path, const char *find, const char *replace)
+{
+	struct stat st;
+	sigset_t mask, old;
+	char *p, *q;
+	size_t n = strlen(find);
+	int fd;
+
+	if (n == 0 || strlen(replace) != n)
+		errx(2, "find and replace must have the same length");
+	if ((fd = open(path, O_RDWR)) == -1)
+		err(1, "%s", path);
+	if (fstat(fd, &st) == -1)
+		err(1, "fstat");
+	p = mmap(NULL, st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (p == MAP_FAILED)
+		err(1, "mmap");
+	close(fd);
+	signal(SIGUSR1, mapwrite_usr1);
+	signal(SIGTERM, mapwrite_term);
+	sigemptyset(&mask);
+	sigaddset(&mask, SIGUSR1);
+	sigaddset(&mask, SIGTERM);
+	sigprocmask(SIG_BLOCK, &mask, &old);
+	printf("mapped\n");
+	fflush(stdout);
+	while (!mapwrite_stop) {
+		while (!mapwrite_go && !mapwrite_stop)
+			sigsuspend(&old);
+		if (!mapwrite_go)
+			break;
+		mapwrite_go = 0;
+		if ((q = memmem(p, st.st_size, find, n)) == NULL)
+			printf("not found\n");
+		else {
+			memcpy(q, replace, n);
+			printf("written at %lld\n", (long long)(q - p));
+		}
+		fflush(stdout);
+	}
+	return (0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -570,5 +675,9 @@ main(int argc, char **argv)
 		return (try_mprotect_exec(argv[2]));
 	if (strcmp(cmd, "try-mmap-exec") == 0 && argc == 3)
 		return (try_mmap_exec(argv[2]));
+	if (strcmp(cmd, "try-swap") == 0 && argc == 5)
+		return (try_swap(argv[2], argv[3], argv[4]));
+	if (strcmp(cmd, "try-mapwrite") == 0 && argc == 5)
+		return (try_mapwrite(argv[2], argv[3], argv[4]));
 	usage();
 }

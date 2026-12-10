@@ -15,10 +15,12 @@ Cells (decision S), the smallest form:
 - Root outside every cell names, through sysctl kern.pukara, the cell that
   its process enters at the next exec. A process that is in a cell can
   never change or drop it.
-- exec into or in a cell refuses user ID 0 and group ID 0 (real, effective,
-  saved or supplementary), tested once the process has one thread, and
-  ignores set-user-ID and set-group-ID bits; suser() fails inside a cell.
-  So there is no root in a cell.
+- exec into or in a cell refuses user ID 0 (real, effective or saved) and
+  every group ID below 1000, where OpenBSD's privileged groups are (real,
+  effective, saved or supplementary), tested once the process has one
+  thread; it logs each refusal and ignores set-user-ID and set-group-ID
+  bits; suser() fails inside a cell. So there is no root and no
+  privileged group in a cell.
 - A process outside the caller's cell does not exist for it: kill(2) and
   cansignal(), getpgid, getsid, getpriority and setpriority, the two
   ptrace permission checks, ktrace, EVFILT_PROC, F_SETOWN (SIGIO), the
@@ -39,7 +41,10 @@ Load-time verification (decision K), the smallest form:
   through #! included), when it is loaded as an ELF interpreter, and when it
   is mapped with PROT_EXEC. A file passes only if its hash is listed, it
   cannot change (system immutable flag, or a read-only file system) and
-  nobody has it open for writing. A device cannot be mapped as code. In
+  nobody has it open, or mapped shared, for writing. A device cannot be
+  mapped as code. A result is cached only for an immutable file on FFS on
+  the root disk at securelevel 2 or more, keyed by the vnode and its
+  identity number; anything else is hashed at every check. In
   enforce mode a file or device mapped without PROT_EXEC cannot get it
   later through mprotect.
 - Code inside a cell, and the exec that enters a cell, are not checked: the
@@ -62,9 +67,15 @@ Known limits, left as they are in this prototype:
 - The cap is tested before fork sleeps, so concurrent forks can pass it;
   threads are not counted.
 - Files are hashed when opened or mapped, not at page-in: whoever can
-  write the raw disk or remount a file system read-write changes them
-  unseen, and a shared writable mapping made before a file became
-  immutable is not seen.
+  write the raw disk, remount a file system read-write, or rewrite the
+  store under a read-only file system (a vnd(4) image's file) changes
+  them unseen; such files are not cached, but are hashed through the
+  buffer cache while exec maps their pages, which can then differ.
+- Each 64 KiB piece is hashed with the kernel lock released (as mi_switch
+  releases it when a read sleeps) and the CPU yielded if the scheduler
+  asked, so hashing a large file does not keep other processes waiting
+  for the kernel lock or, on one CPU, for the CPU. The vnode stays locked
+  across the file, so its content cannot change between pieces.
 - mprotect of programs marked wxneeded on other architectures is not
   covered (the amd64 base system has none).
 - An ld.so that is not listed is refused after exec's point of no return:
@@ -348,10 +359,10 @@ index 39298a6..2baba01 100644
  	return (EPERM);
 diff --git a/sys/kern/kern_pukara.c b/sys/kern/kern_pukara.c
 new file mode 100644
-index 0000000..3630be9
+index 0000000..6269d2b
 --- /dev/null
 +++ b/sys/kern/kern_pukara.c
-@@ -0,0 +1,701 @@
+@@ -0,0 +1,870 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for, and
@@ -374,6 +385,7 @@ index 0000000..3630be9
 +
 +#include <sys/param.h>
 +#include <sys/systm.h>
++#include <sys/disklabel.h>
 +#include <sys/limits.h>
 +#include <sys/mutex.h>
 +#include <sys/mount.h>
@@ -386,11 +398,16 @@ index 0000000..3630be9
 +#include <sys/signalvar.h>
 +#include <sys/sysctl.h>
 +#include <sys/syslog.h>
++#include <sys/sched.h>
++#include <sys/mplock.h>
 +#include <sys/vnode.h>
 +#include <sys/ucred.h>
 +#include <sys/pukara.h>
 +
 +#include <crypto/sha2.h>
++
++#include <uvm/uvm_extern.h>
++#include <uvm/uvm_vnode.h>
 +
 +/*
 + * Cells.
@@ -484,10 +501,65 @@ index 0000000..3630be9
 +}
 +
 +/*
-+ * There is no root inside a cell: exec refuses to run anything there
-+ * while any of the three user IDs or the three group IDs is 0, or group 0
-+ * is one of the supplementary groups. exec calls this once the process
-+ * has one thread, so that no other thread can name a cell after the test.
++ * Refusals of an exec in or into a cell are logged, at most CELL_LOGPPS
++ * lines a second.
++ */
++#define	CELL_LOGPPS	10
++struct mutex	cell_log_mtx = MUTEX_INITIALIZER(IPL_NONE);
++struct timeval	cell_log_last;				/* [cell_log_mtx] */
++int		cell_log_pps;				/* [cell_log_mtx] */
++u_int		cell_log_dropped;			/* [cell_log_mtx] */
++
++static void	vexec_clean(char *, size_t, const char *);
++
++/*
++ * Log why the exec of `p' in or into a cell is refused, and return EPERM.
++ * `what' names the ID that is refused, `id' its value; `group' says that
++ * it is a group ID below PUKARA_CELL_MINGID.
++ */
++static int
++cell_refuse(struct proc *p, const char *what, u_int id, int group)
++{
++	struct process *pr = p->p_p;
++	char comm[sizeof(pr->ps_comm)];
++	u_int dropped = 0;
++	int print;
++
++	mtx_enter(&cell_log_mtx);
++	print = ppsratecheck(&cell_log_last, &cell_log_pps, CELL_LOGPPS);
++	if (print) {
++		dropped = cell_log_dropped;
++		cell_log_dropped = 0;
++	} else if (cell_log_dropped != UINT_MAX)
++		cell_log_dropped++;
++	mtx_leave(&cell_log_mtx);
++	if (!print)
++		return (EPERM);
++
++	if (dropped != 0)
++		log(LOG_WARNING, "cell: %u lines not logged\n", dropped);
++	vexec_clean(comm, sizeof(comm), pr->ps_comm);
++	if (group)
++		log(LOG_WARNING, "cell: refused exec %s cell %u by %s[%d] "
++		    "uid %u: %s %u is below %d\n",
++		    pr->ps_cell != 0 ? "in" : "into", cell_after_exec(pr),
++		    comm, pr->ps_pid, p->p_ucred->cr_uid, what, id,
++		    PUKARA_CELL_MINGID);
++	else
++		log(LOG_WARNING, "cell: refused exec %s cell %u by %s[%d] "
++		    "uid %u: %s %u\n",
++		    pr->ps_cell != 0 ? "in" : "into", cell_after_exec(pr),
++		    comm, pr->ps_pid, p->p_ucred->cr_uid, what, id);
++	return (EPERM);
++}
++
++/*
++ * There is no root inside a cell, and no privileged group: exec refuses to
++ * run anything there while any of the three user IDs is 0, or any of the
++ * three group IDs or a supplementary group is below PUKARA_CELL_MINGID
++ * (sys/pukara.h says why). exec calls this once the process has one
++ * thread, so that no other thread can name a cell after the test. Every
++ * refusal is logged.
 + */
 +int
 +cell_exec_allowed(struct proc *p)
@@ -497,13 +569,22 @@ index 0000000..3630be9
 +
 +	if (cell_after_exec(p->p_p) == 0)
 +		return (0);
-+	if (cred->cr_uid == 0 || cred->cr_ruid == 0 || cred->cr_svuid == 0)
-+		return (EPERM);
-+	if (cred->cr_gid == 0 || cred->cr_rgid == 0 || cred->cr_svgid == 0)
-+		return (EPERM);
++	if (cred->cr_uid == 0)
++		return (cell_refuse(p, "user ID", cred->cr_uid, 0));
++	if (cred->cr_ruid == 0)
++		return (cell_refuse(p, "real user ID", cred->cr_ruid, 0));
++	if (cred->cr_svuid == 0)
++		return (cell_refuse(p, "saved user ID", cred->cr_svuid, 0));
++	if (cred->cr_gid < PUKARA_CELL_MINGID)
++		return (cell_refuse(p, "group", cred->cr_gid, 1));
++	if (cred->cr_rgid < PUKARA_CELL_MINGID)
++		return (cell_refuse(p, "real group", cred->cr_rgid, 1));
++	if (cred->cr_svgid < PUKARA_CELL_MINGID)
++		return (cell_refuse(p, "saved group", cred->cr_svgid, 1));
 +	for (i = 0; i < cred->cr_ngroups; i++)
-+		if (cred->cr_groups[i] == 0)
-+			return (EPERM);
++		if (cred->cr_groups[i] < PUKARA_CELL_MINGID)
++			return (cell_refuse(p, "supplementary group",
++			    cred->cr_groups[i], 1));
 +	return (0);
 +}
 +
@@ -557,7 +638,9 @@ index 0000000..3630be9
 + *
 + * The list is an open-addressing table of SHA-256 values, filled while the
 + * mode is "off" and never changed afterwards. A small cache remembers
-+ * files that verified, keyed by what changes when a file's content does.
++ * files that verified, but only files the kernel itself keeps unchanged
++ * (vexec_cacheable()), and keyed by the vnode and its identity number,
++ * not by anything a file system reports (vexec_seen_match()).
 + *
 + * The file is hashed when it is opened for execution or mapped, not when
 + * its pages are read. So only files that cannot change pass: the system
@@ -567,10 +650,14 @@ index 0000000..3630be9
 + *
 + * Known limits, kept here so that nobody reads more into this than it
 + * does: whoever can write the raw disk, or remount a file system
-+ * read-write, changes files without the kernel seeing it; a shared
-+ * writable mapping made before the file became immutable is not seen;
-+ * memory that was never a file is not covered; interpreters are verified,
-+ * what they then read is not (decision BR).
++ * read-write, or rewrite the store under a read-only file system (the
++ * file under a vnd(4) image, a server), changes files without the kernel
++ * seeing it; such files are never cached, but are hashed through the
++ * buffer cache while exec maps their pages, so where the store can change
++ * under a mounted file system the two can differ; memory that was never
++ * a file is not covered; interpreters are verified, what they then read
++ * is not (decision BR). A vnode with a shared writable mapping is
++ * refused, until a sync(2) after the last such mapping is gone.
 + */
 +
 +#define	VEXEC_SLOTS	(PUKARA_VEXEC_MAXHASHES * 2)	/* power of two */
@@ -578,6 +665,8 @@ index 0000000..3630be9
 +#define	VEXEC_BUF	(64 * 1024)
 +
 +struct vexec_seen {
++	struct vnode	*vs_vp;		/* compared, never dereferenced */
++	u_int		vs_vid;		/* vs_vp's v_id when it verified */
 +	long		vs_fsid;
 +	u_quad_t	vs_fileid;
 +	u_quad_t	vs_size;
@@ -591,6 +680,7 @@ index 0000000..3630be9
 +u_int8_t	(*vexec_table)[SHA256_DIGEST_LENGTH];	/* [vexec_lock] */
 +struct vexec_seen *vexec_cache;				/* [vexec_lock] */
 +int		vexec_count;				/* [vexec_lock] */
++int		vexec_cached;				/* [vexec_lock] */
 +int		vexec_mode = PUKARA_VEXEC_OFF;		/* [vexec_lock] */
 +u_int		vexec_denied;				/* [vexec_lock] */
 +
@@ -650,10 +740,19 @@ index 0000000..3630be9
 +	return (0);
 +}
 +
++/*
++ * A hit needs the same vnode with the same identity number: the kernel
++ * changes v_id whenever the vnode is reclaimed or reused (cache_purge()),
++ * so an entry ends with the file it was made for. The attributes are
++ * compared too; they can only turn a hit into a miss.
++ */
 +static int
-+vexec_seen_match(const struct vexec_seen *vs, const struct vattr *va)
++vexec_seen_match(const struct vexec_seen *vs, struct vnode *vp,
++    const struct vattr *va)
 +{
 +	return (vs->vs_valid &&
++	    vs->vs_vp == vp &&
++	    vs->vs_vid == vp->v_id &&
 +	    vs->vs_fsid == va->va_fsid &&
 +	    vs->vs_fileid == va->va_fileid &&
 +	    vs->vs_size == va->va_size &&
@@ -662,6 +761,28 @@ index 0000000..3630be9
 +	    vs->vs_mtime.tv_nsec == va->va_mtime.tv_nsec &&
 +	    vs->vs_ctime.tv_sec == va->va_ctime.tv_sec &&
 +	    vs->vs_ctime.tv_nsec == va->va_ctime.tv_nsec);
++}
++
++/*
++ * May the result for `vp' be cached? Only if the kernel itself keeps its
++ * content unchanged: the system immutable flag at securelevel 2 or more,
++ * on FFS on the disk the root file system is on. There no write, flag
++ * change or raw disk write is allowed. A read-only file system alone, a
++ * vnd(4) image (its store is a file root can rewrite), another disk, MFS,
++ * NFS or FUSE (whose server reports what it likes) are hashed every time.
++ */
++static int
++vexec_cacheable(struct vnode *vp, const struct vattr *va)
++{
++	dev_t dev = (dev_t)va->va_fsid;
++
++	return (securelevel >= 2 &&
++	    (va->va_flags & SF_IMMUTABLE) != 0 &&
++	    vp->v_mount != NULL && vp->v_mount->mnt_vfc != NULL &&
++	    strcmp(vp->v_mount->mnt_vfc->vfc_name, MOUNT_FFS) == 0 &&
++	    rootdev != NODEV &&
++	    major(dev) == major(rootdev) &&
++	    DISKUNIT(dev) == DISKUNIT(rootdev));
 +}
 +
 +/*
@@ -761,11 +882,40 @@ index 0000000..3630be9
 +}
 +
 +/*
++ * Hash one piece of a file with the kernel lock released, and give the
++ * CPU away if the scheduler has asked for it. The vnode stays locked
++ * across the whole file, so its content cannot change between pieces;
++ * releasing the kernel lock around the hashing (the CPU-bound part; the
++ * reads sleep for the disk and release it anyway) opens no window that
++ * a sleeping read does not already open, and mi_switch() releases it the
++ * same way. On a single CPU the release is a no-op and only the yield
++ * keeps a long hash from holding the CPU, since the kernel does not
++ * preempt itself.
++ */
++static void
++vexec_hash_chunk(SHA2_CTX *ctx, const void *buf, size_t len)
++{
++#ifdef MULTIPROCESSOR
++	int hold_count = 0;
++
++	if (_kernel_lock_held())
++		hold_count = __mp_release_all(&kernel_lock);
++#endif
++	SHA256Update(ctx, buf, len);
++#ifdef MULTIPROCESSOR
++	if (hold_count)
++		__mp_acquire_count(&kernel_lock, hold_count);
++#endif
++	sched_pause(yield);
++}
++
++/*
 + * Verify the vnode `vp' before the host context runs it or maps it as
 + * code. A regular file passes only if its hash is listed, it cannot change
 + * (system immutable flag, or a read-only file system) and nobody has it
-+ * open for writing. Anything else is refused. `what' and `name' are for
-+ * the log only. Returns 0 or EPERM (always 0 in report mode).
++ * open, or mapped shared, for writing. Anything else is refused. `what'
++ * and `name' are for the log only. Returns 0 or EPERM (always 0 in report
++ * mode).
 + * The caller may hold the vnode's lock or not; vnode locks recurse.
 + */
 +int
@@ -780,7 +930,7 @@ index 0000000..3630be9
 +	char *buf;
 +	off_t off;
 +	size_t resid, want;
-+	int error, i, listed, mode;
++	int cacheable, error, i, listed, mode;
 +
 +	mode = vexec_mode;
 +	if (!vexec_applies(p))
@@ -810,14 +960,36 @@ index 0000000..3630be9
 +		reason = "open for writing";
 +		goto refuse;
 +	}
++	/*
++	 * A shared writable mapping writes to the pages exec maps, and is
++	 * not counted in v_writecount once its descriptor is closed.
++	 */
++	if (vp->v_uvm != NULL &&
++	    (vp->v_uvm->u_flags & UVM_VNODE_WRITEABLE) != 0) {
++		reason = "mapped for writing";
++		goto refuse;
++	}
 +
-+	rw_enter_read(&vexec_lock);
-+	vs = &vexec_cache[va.va_fileid & (VEXEC_CACHE - 1)];
-+	i = vexec_seen_match(vs, &va);
-+	rw_exit_read(&vexec_lock);
-+	if (i) {
-+		VOP_UNLOCK(vp);
-+		return (0);
++	/*
++	 * Only init can lower the securelevel; below 2 the disk can be
++	 * written, so whatever was cached before ends here.
++	 */
++	if (securelevel < 2 && vexec_cached != 0) {
++		rw_enter_write(&vexec_lock);
++		memset(vexec_cache, 0, VEXEC_CACHE * sizeof(*vexec_cache));
++		vexec_cached = 0;
++		rw_exit_write(&vexec_lock);
++	}
++	cacheable = vexec_cacheable(vp, &va);
++	if (cacheable) {
++		rw_enter_read(&vexec_lock);
++		vs = &vexec_cache[va.va_fileid & (VEXEC_CACHE - 1)];
++		i = vexec_seen_match(vs, vp, &va);
++		rw_exit_read(&vexec_lock);
++		if (i) {
++			VOP_UNLOCK(vp);
++			return (0);
++		}
 +	}
 +
 +	if (va.va_size > PUKARA_VEXEC_MAXFILE) {
@@ -836,7 +1008,7 @@ index 0000000..3630be9
 +			error = EIO;	/* the file shrank under us */
 +		if (error)
 +			break;
-+		SHA256Update(&ctx, buf, want);
++		vexec_hash_chunk(&ctx, buf, want);
 +	}
 +	free(buf, M_TEMP, VEXEC_BUF);
 +	if (error) {
@@ -845,10 +1017,17 @@ index 0000000..3630be9
 +	}
 +	SHA256Final(digest, &ctx);
 +
-+	/* Only a file that passed all three tests goes into the cache. */
++	/*
++	 * Only a file that passed every test, and that the kernel keeps
++	 * unchanged, goes into the cache. The vnode is still locked, so
++	 * nothing about it changed while it was hashed.
++	 */
 +	rw_enter_write(&vexec_lock);
 +	listed = vexec_listed(digest);
-+	if (listed) {
++	if (listed && cacheable && securelevel >= 2) {
++		vs = &vexec_cache[va.va_fileid & (VEXEC_CACHE - 1)];
++		vs->vs_vp = vp;
++		vs->vs_vid = vp->v_id;
 +		vs->vs_fsid = va.va_fsid;
 +		vs->vs_fileid = va.va_fileid;
 +		vs->vs_size = va.va_size;
@@ -856,6 +1035,7 @@ index 0000000..3630be9
 +		vs->vs_mtime = va.va_mtime;
 +		vs->vs_ctime = va.va_ctime;
 +		vs->vs_valid = 1;
++		vexec_cached = 1;
 +	}
 +	rw_exit_write(&vexec_lock);
 +	VOP_UNLOCK(vp);
@@ -1352,10 +1532,10 @@ index 34f4bcd..5729d65 100644
  /* an address that can't be in userspace or kernelspace */
 diff --git a/sys/sys/pukara.h b/sys/sys/pukara.h
 new file mode 100644
-index 0000000..80efdb4
+index 0000000..e870665
 --- /dev/null
 +++ b/sys/sys/pukara.h
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,106 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for.
@@ -1386,8 +1566,8 @@ index 0000000..80efdb4
 + * exec, and can never be changed or dropped by a process that has one.
 + * Signals, tracing, ktrace, priorities, process events, SIGIO owners and
 + * the per-process sysctls stop at the cell. No process in a cell is root
-+ * or in group 0: exec refuses either there and ignores set-user-ID and
-+ * set-group-ID bits.
++ * or in a group below PUKARA_CELL_MINGID: exec refuses either there, logs
++ * the refusal, and ignores set-user-ID and set-group-ID bits.
 + *
 + * Load-time verification (decision K). Once switched on, the host context
 + * (cell 0) executes and maps as code only files whose SHA-256 is in a list
@@ -1423,6 +1603,21 @@ index 0000000..80efdb4
 +#define	PUKARA_VEXEC_MAXHASHES	65536
 +#define	PUKARA_VEXEC_MAXFILE	(1024LL * 1024 * 1024)	/* bytes hashed */
 +#define	PUKARA_CELL_MAXDYING	64
++
++/*
++ * The smallest group ID a process in a cell may hold, as its real,
++ * effective or saved group ID or as a supplementary group. OpenBSD's own
++ * groups lie below it, and they carry authority that set-group-ID bits
++ * being ignored in a cell does not take away: operator reads every disk,
++ * kmem the kernel's symbols and memory devices, tty writes to every
++ * terminal, _shadow reads the password hashes, utmp rewrites the login
++ * records, dialer opens the serial lines, _sndiop the audio devices, and
++ * auth, crontab, daemon, _unbound, _smtpq, _nsd and authpf write state of
++ * their own; the daemons' groups own their run-time files. A rule by
++ * number also covers groups added later. adduser(8) starts ordinary users
++ * at 1000.
++ */
++#define	PUKARA_CELL_MINGID	1000
 +
 +#ifdef _KERNEL
 +struct proc;

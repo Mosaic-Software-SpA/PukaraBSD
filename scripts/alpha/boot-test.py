@@ -981,14 +981,17 @@ def step_vexec(run, shell):
 
     probe(shell, checks)
 
-    test = f"{TESTS}/vexec-test.sh"
-    status, _ = shell.out(f"test -f {test}")
-    if status != 0:
-        checks.bad(f"{test} is not in this image")
-    else:
+    # vexec-cache-test.sh: what the kernel remembers of a file that passed
+    # (CJ), and the hash of a file of many pieces (CK).
+    for name in ("vexec-test.sh", "vexec-cache-test.sh"):
+        test = f"{TESTS}/{name}"
+        status, _ = shell.out(f"test -f {test}")
+        if status != 0:
+            checks.bad(f"{test} is not in this image")
+            continue
         status, output = shell.out(f"sh {test} </dev/null 2>&1", timeout=1800)
         result, note = delegated(status, output)
-        checks.add(result, f"vexec-test.sh {note}")
+        checks.add(result, f"{name} {note}")
     return checks.outcome()
 
 

@@ -609,7 +609,7 @@ def main():
 
     # The prototypes' own tests, to run on the booted image.
     tests = "/usr/pukara/share/tests"
-    for script in ("cells-test.sh", "vexec-test.sh"):
+    for script in ("cells-test.sh", "vexec-test.sh", "vexec-cache-test.sh"):
         with open(os.path.join(PROTO, "kernel-tools", script), "rb") as handle:
             site.add(f"{tests}/{script}", handle.read(), 0o555)
     for crate in sorted(os.listdir(PROTO)):

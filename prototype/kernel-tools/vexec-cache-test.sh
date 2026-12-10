@@ -1,0 +1,221 @@
+#!/bin/sh
+# PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is.
+#
+# Tests of what load-time verification (kernel patch 0101) remembers, and
+# of how it hashes a large file. Run as root outside every cell on a booted
+# image at securelevel 2 with the mode "enforce". Decisions CJ and CK.
+#
+# The cache (CJ): a file that passed once must not pass again after its
+# bytes changed. Three writers that the kernel does not see as writes to the
+# file: the store of a read-only file system rewritten while it is unmounted;
+# the same while it is mounted, then a reload; and a shared writable mapping
+# made before the file became immutable. Each is checked by its outcome:
+# EPERM, the kernel's count up by exactly one, and its log line with the
+# reason. Each has its control beside it: the listed copy runs from the same
+# place before the change, or an exact copy without the writer runs.
+#
+# Hashing (CK): a file of many pieces is hashed with the kernel lock
+# released between pieces. The check here is that the hash is still right:
+# the refusal of an unlisted file of zeros names its SHA-256, alone and with
+# two attempts at once, while listed programs run beside them. How long
+# other processes wait is a measurement, not a gate (the trial's results).
+#
+# It uses base tools only (makefs, vnconfig, mount) and pukara-kctl's
+# try-swap and try-mapwrite. It leaves immutable files under /tmp and
+# /usr/pukara/test-work, cleared only at securelevel 0.
+#
+#   sh vexec-cache-test.sh [path of pukara-kctl]
+#
+# Copyright (c) 2026 Mosaic Software SpA
+# SPDX-License-Identifier: ISC
+
+K=${1:-/usr/pukara/bin/pukara-kctl}
+U=20007
+MB=32
+failed=0
+ok()  { echo "ok: $*"; }
+bad() { echo "FAIL: $*"; failed=1; }
+count() { $K vexec-status | sed -n 's/.*refused=\([0-9][0-9]*\).*/\1/p'; }
+log_has() { dmesg | tail -n 40 | grep -q -- "$1"; }
+finish() {
+	[ $failed = 0 ] && echo "vexec-cache: all checks passed" ||
+	    echo "vexec-cache: SOME CHECKS FAILED"
+	exit $failed
+}
+
+# refused WHAT LOGGED COMMAND...: COMMAND must fail with EPERM, the kernel's
+# count must rise by exactly one, and its log must have LOGGED.
+refused() {
+	what=$1 logged=$2
+	shift 2
+	n0=$(count)
+	out=$("$@" 2>&1)
+	st=$?
+	n1=$(count)
+	if [ $st = 0 ]; then
+		bad "$what: it ran: $out"
+	elif case $out in *"Operation not permitted"*) false ;; *) true ;; esac; then
+		bad "$what: not the kernel's refusal (EPERM): exit $st: $out"
+	elif [ "$n1" != $((n0 + 1)) ]; then
+		bad "$what: the kernel's count went from $n0 to $n1, not up by one"
+	elif ! log_has "vexec: refused $logged"; then
+		bad "$what: the kernel's log has no line 'vexec: refused $logged'"
+	else
+		ok "$what (EPERM; count $n0 to $n1; logged)"
+	fi
+}
+
+# The program: a copy of /usr/bin/basename, listed by its content. With no
+# argument it prints "usage: prog string [suffix]" and exits 1. The changed
+# copy says "PWNED" where it said "usage": the same size, not listed.
+FIND='usage: %s string'
+REPL='PWNED: %s string'
+# runs_listed WHAT PATH: the unchanged program must run and say "usage".
+runs_listed() {
+	got=$("$2" 2>&1)
+	case $got in
+	*"usage: prog string"*) ok "$1" ;;
+	*) bad "$1: '$got'" ;;
+	esac
+}
+
+[ "$(id -u)" = 0 ] || { echo "run as root"; exit 2; }
+case $($K vexec-status) in
+mode=enforce*) ok "the mode is enforce" ;;
+*) bad "the mode is not enforce"; finish ;;
+esac
+[ "$(sysctl -n kern.securelevel)" = 2 ] && ok "the securelevel is 2" ||
+    bad "the securelevel is $(sysctl -n kern.securelevel), not 2"
+
+# ---- read-only images on vnd(4) ---------------------------------------------
+# An image is a regular file: root can rewrite it at securelevel 2, where no
+# disk device can be opened for writing. Mounted read-only, its files pass
+# the "cannot change" test, and its inodes carry the system immutable flag
+# too (makefs copies the flags of the files it packs).
+w=/tmp/vexec-cache.$$
+m=/mnt/vexec-cache.$$
+mkdir -p $w/a $w/b $w/c $m || { bad "cannot make $w and $m"; finish; }
+for x in a b c; do cp /usr/bin/basename $w/$x/prog || { bad "cp"; finish; }; done
+$K try-swap $w/b/prog "$FIND" "$REPL" >/dev/null || { bad "cannot make the changed copy"; finish; }
+chflags schg $w/a/prog $w/b/prog $w/c/prog
+for x in a b c; do
+	makefs -t ffs -s 8m $w/$x.img $w/$x >/dev/null || { bad "makefs $x"; finish; }
+done
+va=$(vnconfig $w/a.img) && vb=$(vnconfig $w/b.img) && vc=$(vnconfig $w/c.img) ||
+    { bad "vnconfig failed"; finish; }
+mnt() { mount -r /dev/${1}a $m 2>/dev/null || mount -r /dev/${1}c $m; }
+
+# The changed copy on an image nothing has seen: its hash is checked.
+mnt $vb || { bad "cannot mount $vb"; finish; }
+refused "a changed copy on a new read-only image is refused" \
+    "exec of $m/prog by .*: not listed" $m/prog
+umount $m
+
+# Unmount, rewrite the file's bytes in the image (no inode changes), mount.
+mnt $va || { bad "cannot mount $va"; finish; }
+runs_listed "control: the listed copy runs from a read-only image" $m/prog
+umount $m
+$K try-swap $w/a.img "$FIND" "$REPL" >/dev/null || bad "cannot rewrite image a"
+mnt $va || { bad "cannot mount $va again"; finish; }
+refused "after the image was rewritten while unmounted, the copy is refused" \
+    "exec of $m/prog by .*: not listed" $m/prog
+umount $m
+
+# The same without unmounting: rewrite under the mount, then a reload.
+mnt $vc || { bad "cannot mount $vc"; finish; }
+runs_listed "control: the listed copy runs from a second read-only image" $m/prog
+$K try-swap $w/c.img "$FIND" "$REPL" >/dev/null || bad "cannot rewrite image c"
+if out=$(mount -u -o reload $m 2>&1) || out=$(mount -u -r -o reload $m 2>&1); then
+	refused "after the image was rewritten while mounted and reloaded, the copy is refused" \
+	    "exec of $m/prog by .*: not listed" $m/prog
+else
+	bad "mount -u -o reload was refused, so the reload case did not run: $out"
+fi
+umount $m
+for v in $va $vb $vc; do vnconfig -u $v; done
+
+# ---- a writable shared mapping ----------------------------------------------
+# A process in a cell maps a file of its own shared and writable and closes
+# the descriptor. Root then makes the file immutable: nobody has it open for
+# writing, yet the mapping still writes to the pages the next exec maps. The
+# kernel refuses the file while such a mapping exists. The control is an
+# exact copy beside it, immutable too, that nobody mapped: it runs.
+d=/usr/pukara/test-work/vexec-cache.$$
+install -d -o root -g wheel -m 755 ${d%/*}
+mkdir -m 755 $d || { bad "cannot make $d"; finish; }
+cp /usr/bin/basename $d/prog && chown $U:$U $d/prog && chmod 755 $d/prog
+cp /usr/bin/basename $d/control && chmod 755 $d/control && chflags schg $d/control
+c=$((400000 + $$ % 100000))
+$K cell-exec $c $U $U $K try-mapwrite $d/prog "$FIND" "$REPL" >$w/mw.out 2>&1 &
+mw=$!
+i=0
+while ! grep -q mapped $w/mw.out 2>/dev/null && [ $i -lt 120 ]; do
+	sleep 1
+	i=$((i + 1))
+done
+if grep -q mapped $w/mw.out; then
+	chflags schg $d/prog
+	runs_listed "control: an immutable exact copy that nobody mapped runs" $d/control
+	refused "an immutable listed file that is mapped shared and writable is refused" \
+	    "exec of $d/prog by .*: mapped for writing" $d/prog
+	kill -USR1 $mw
+	i=0
+	while ! grep -q written $w/mw.out && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+	if grep -q "written at" $w/mw.out; then
+		refused "after a write through the mapping it is still refused" \
+		    "exec of $d/prog by .*: mapped for writing" $d/prog
+	else
+		bad "the helper did not write through its mapping: $(tr '\n' ' ' <$w/mw.out)"
+	fi
+else
+	bad "the helper did not map the file: $(tr '\n' ' ' <$w/mw.out)"
+fi
+kill -TERM $mw 2>/dev/null
+$K cell-kill $c >/dev/null 2>&1
+wait $mw 2>/dev/null
+# With the writer gone the file holds the changed bytes. Whatever the reason
+# the kernel gives (still marked as mapped for writing, or not listed), the
+# changed program must not run.
+if grep -q "written at" $w/mw.out; then
+	refused "with the writer gone, the changed file is still refused" \
+	    "exec of $d/prog by " $d/prog
+fi
+
+# ---- what still passes --------------------------------------------------------
+# Listed programs on the root disk run, again and again, and none is counted.
+n0=$(count)
+sh -c 'i=0; while [ $i -lt 50 ]; do /usr/bin/true || exit 1; i=$((i + 1)); done' &&
+    [ "$(count)" = "$n0" ] && ok "control: 50 runs of /usr/bin/true pass, none counted" ||
+    bad "/usr/bin/true is refused or counted (count $n0 to $(count))"
+
+# ---- a file of many pieces ------------------------------------------------------
+# $MB MiB of zeros, immutable and not listed: hashed in full, in 64 KiB
+# pieces, before it is refused. The log must name the right hash.
+big=$d/big
+if dd if=/dev/zero of=$big bs=1m count=$MB 2>/dev/null && chmod 755 $big && chflags schg $big; then
+	want=$(dd if=/dev/zero bs=1m count=$MB 2>/dev/null | sha256)
+	refused "an unlisted file of $MB MiB is refused, and the log names its hash" \
+	    "exec of $big by .*: not listed, sha256 $want" $big
+	# Two attempts at once, and listed programs beside them.
+	n0=$(count)
+	$big >$w/a1.out 2>&1 &
+	a1=$!
+	$big >$w/a2.out 2>&1 &
+	a2=$!
+	sh -c 'i=0; while [ $i -lt 50 ]; do /usr/bin/true || exit 1; i=$((i + 1)); done' &&
+	    ok "50 runs of /usr/bin/true pass beside two hashes" ||
+	    bad "/usr/bin/true is refused beside two hashes"
+	wait $a1 $a2
+	n1=$(count)
+	lines=$(dmesg | tail -n 40 | grep -c "exec of $big by .*: not listed, sha256 $want")
+	if grep -q "not permitted" $w/a1.out && grep -q "not permitted" $w/a2.out &&
+	    [ "$n1" = $((n0 + 2)) ] && [ "$lines" -ge 3 ]; then
+		ok "two attempts at once are both refused, counted and logged with the right hash"
+	else
+		bad "two attempts at once: '$(cat $w/a1.out)' '$(cat $w/a2.out)'; count $n0 to $n1; $lines log lines with the right hash, 3 expected"
+	fi
+else
+	bad "cannot make the file of $MB MiB: $(df -k $d | tail -1)"
+fi
+
+finish

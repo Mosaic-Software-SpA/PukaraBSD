@@ -5,7 +5,9 @@
 # cell, on a booted image. Prints one line per check and exits 0 only if
 # every check passed. Load-time verification may be off or on. It leaves an
 # immutable set-user-ID copy of id under /usr/pukara/test-immutable (see
-# below).
+# below). It reads the kernel's log with dmesg, and starts a command in a
+# cell some 200 times for the groups below 1000 (a minute or two under
+# emulation).
 #
 # A check that something is refused looks at the refusal itself (the error
 # the kernel gives, or the tool's own message where the tool refuses), so
@@ -165,8 +167,9 @@ rm -rf $kt
 
 # ---- no root in a cell -----------------------------------------------------
 # The kernel's own rule, apart from the tool's: the exec that enters a cell
-# fails with EPERM while a user or group ID is 0 (real, effective or saved)
-# or group 0 is a supplementary group. cell-exec refuses ID 0 before the
+# fails with EPERM, and the kernel logs why, while a user ID is 0 or a group
+# ID is below 1000 (real, effective or saved), or a supplementary group is
+# below 1000. cell-exec refuses ID 0 before the
 # kernel is asked, so these checks use cell-exec-unchecked (for tests only),
 # which sets exactly the IDs given. The command prints a marker, its cell
 # and its IDs. The control runs it as user and group $U with no
@@ -181,19 +184,165 @@ st=$?
 [ $st = 0 ] && [ "$got" = "$mark cell=$A uid=$U gid=$U groups=$U" ] &&
     ok "the unchecked launcher starts a command in cell $A as user and group $U" ||
     bad "the unchecked launcher, user and group $U: exit $st, '$got'"
+refusal="126:pukara-kctl: exec /bin/sh: Operation not permitted"
 kernel_refuses() {
 	what=$1; shift
 	got=$($K cell-exec-unchecked $A "$@" /bin/sh -c "$probe" 2>&1)
 	st=$?
 	case $st:$got in
 	*$mark*) bad "$what: the command ran (exit $st): '$got'" ;;
-	"126:pukara-kctl: exec /bin/sh: Operation not permitted") ok "$what" ;;
+	"$refusal") ok "$what" ;;
 	*) bad "$what: not the exec's refusal (exit $st): '$got'" ;;
 	esac
 }
+# The kernel logs each refusal, at most ten lines a second: a quiet second
+# before each refusal whose line is checked keeps it from being dropped.
+logged() {
+	if dmesg | tail -60 | grep -q "$2"; then ok "$1"; else bad "$1: no line '$2'"; fi
+}
+said="by pukara-kctl\[[0-9]*\]"
+sleep 1
 kernel_refuses "the kernel refuses user ID 0 in a cell" 0 $U
+logged "the kernel logs it" "cell: refused exec into cell $A $said uid 0: user ID 0\$"
+sleep 1
 kernel_refuses "the kernel refuses group ID 0 in a cell" $U 0
+logged "the kernel logs it" "cell: refused exec into cell $A $said uid $U: group 0 is below 1000"
+sleep 1
 kernel_refuses "the kernel refuses supplementary group 0 in a cell" $U $U,0
+logged "the kernel logs it" \
+    "cell: refused exec into cell $A $said uid $U: supplementary group 0 is below 1000"
+
+# ---- no privileged group in a cell -----------------------------------------
+# Every group ID below 1000 is refused too, as the group (real, effective and
+# saved alike) and as a supplementary group. OpenBSD's own groups are there,
+# and many keep their authority in a cell although set-ID bits are ignored
+# there: operator reads every disk, kmem the kernel's symbols, tty writes to
+# terminals, _shadow reads the password hashes, utmp rewrites the login
+# records. The rule is by number, so groups added later are covered.
+# outcome GIDS: start the probe in cell $A as user $U with the groups GIDS
+# (cell-exec-unchecked's form: the group, then supplementary groups) and say
+# what happened: "refused" (the exec's EPERM), "ran", or "other STATUS".
+outcome() {
+	got=$($K cell-exec-unchecked $A $U "$1" /bin/sh -c "$probe" 2>&1)
+	st=$?
+	case $st:$got in
+	*$mark*) echo ran ;;
+	"$refusal") echo refused ;;
+	*) echo "other $st" ;;
+	esac
+}
+n=0 primary='' supplementary=''
+for e in $(awk -F: '$3 > 0 && $3 < 1000 { print $3 ":" $1 }' /etc/group); do
+	g=${e%%:*} n=$((n + 1))
+	o=$(outcome $g)
+	[ "$o" = refused ] || primary="$primary ${e#*:}($g):$o"
+	o=$(outcome $U,$U,$g)
+	[ "$o" = refused ] || supplementary="$supplementary ${e#*:}($g):$o"
+done
+[ $n -gt 0 ] || bad "/etc/group names no group from 1 to 999"
+[ -z "$primary" ] &&
+    ok "the kernel refuses each of the $n groups of /etc/group from 1 to 999 as the group" ||
+    bad "not refused as the group:$primary"
+[ -z "$supplementary" ] &&
+    ok "the kernel refuses each of them as a supplementary group" ||
+    bad "not refused as a supplementary group:$supplementary"
+o1=$(outcome 999) o2=$(outcome $U,$U,999)
+[ "$o1:$o2" = refused:refused ] &&
+    ok "group 999, which /etc/group does not name, is refused, as the group and as a supplementary group" ||
+    bad "group 999: as the group $o1, as a supplementary group $o2"
+# The controls: the first group allowed, and the groups of /etc/group from
+# 1000 up (nogroup and nobody on OpenBSD), enter.
+got=$($K cell-exec-unchecked $A $U 1000,1000,$U /bin/sh -c "$probe" 2>&1)
+st=$?
+[ $st = 0 ] && [ "$got" = "$mark cell=$A uid=$U gid=1000 groups=1000,$U" ] &&
+    ok "group 1000, with supplementary groups 1000 and $U, enters cell $A" ||
+    bad "group 1000: exit $st, '$got'"
+n=0 primary=''
+for e in $(awk -F: '$3 >= 1000 { print $3 ":" $1 }' /etc/group); do
+	g=${e%%:*} n=$((n + 1))
+	o1=$(outcome $g) o2=$(outcome $U,$U,$g)
+	[ "$o1:$o2" = ran:ran ] || primary="$primary ${e#*:}($g):$o1,$o2"
+done
+[ $n -gt 0 ] && [ -z "$primary" ] &&
+    ok "the $n groups of /etc/group from 1000 up enter, as the group and as a supplementary group" ||
+    bad "groups from 1000 up that do not enter:${primary:- none listed}"
+sleep 1
+outcome 5 >/dev/null
+logged "the kernel logs the refusal of group 5 (operator)" \
+    "cell: refused exec into cell $A $said uid $U: group 5 is below 1000"
+sleep 1
+outcome $U,$U,2 >/dev/null
+logged "the kernel logs the refusal of supplementary group 2 (kmem)" \
+    "cell: refused exec into cell $A $said uid $U: supplementary group 2 is below 1000"
+# The ordinary launcher refuses only ID 0 itself; the kernel refuses the rest.
+got=$($K cell-exec $A $U 5 /bin/sh -c "$probe" 2>&1)
+st=$?
+case $st:$got in
+*$mark*) bad "the ordinary launcher started a command in cell $A as group 5: '$got'" ;;
+"$refusal") ok "the kernel refuses group 5 to the ordinary launcher too" ;;
+*) bad "the ordinary launcher with group 5: not the exec's refusal (exit $st): '$got'" ;;
+esac
+
+# What five of those groups can do from inside a cell where the kernel lets
+# them in. Each command prints POWER if it succeeds. Without the group it must
+# fail (the control, which shows that the group is what grants it); with the
+# group the kernel must refuse the entry.
+root_dev=$(mount | awk '$3 == "/" { print $1 }')
+raw=/dev/r${root_dev#/dev/}
+raw=${raw%[a-p]}c
+term=$(tty 2>/dev/null)
+case $term in /dev/*) ;; *) term=/dev/tty00 ;; esac
+echo "info: root volume $raw: $(ls -l $raw 2>&1)"
+echo "info: root's terminal: $(ls -l $term 2>&1)"
+power() {
+	what=$1 g=$2 cmd=$3
+	got=$($K cell-exec-unchecked $A $U $U /bin/sh -c "$cmd" 2>&1)
+	case $got in
+	*POWER*) bad "without group $g, a process in a cell can $what: '$got'" ;;
+	*) ok "without group $g, a process in a cell cannot $what" ;;
+	esac
+	got=$($K cell-exec-unchecked $A $U $U,$U,$g /bin/sh -c "$cmd" 2>&1)
+	st=$?
+	case $st:$got in
+	*POWER*) bad "with group $g, a process in a cell can $what: '$got'" ;;
+	"$refusal") ok "with group $g, nothing enters a cell to $what" ;;
+	*) bad "with group $g: not the exec's refusal (exit $st): '$got'" ;;
+	esac
+}
+power "read 1 MiB of the root volume's raw device" 5 \
+    "dd if=$raw of=/dev/null bs=64k count=16 2>&1 | tail -1; dd if=$raw of=/dev/null bs=64k count=16 2>/dev/null && echo POWER"
+power "read the running kernel's symbols, /dev/ksyms" 2 \
+    "dd if=/dev/ksyms of=/dev/null bs=1k count=4 2>/dev/null && echo POWER"
+power "read the password hashes, /etc/spwd.db" 65 \
+    "dd if=/etc/spwd.db of=/dev/null bs=1k count=1 2>/dev/null && echo POWER"
+power "write to root's terminal $term" 4 "test -w $term && echo POWER"
+power "rewrite the login records, /var/run/utmp" 45 "test -w /var/run/utmp && echo POWER"
+
+# The log's rate limit: 40 refusals started at once into a cell number of
+# their own, then one more after a quiet second, which brings the count of
+# the lines left out. Each refusal is either logged or counted, and no more
+# than ten lines a second are logged.
+D=$((A + 2))
+sleep 1
+outcome 5 >/dev/null	# prints any count still pending from earlier
+sleep 1
+before=$(dmesg | wc -l)
+t0=$(date +%s) pids='' i=0
+while [ $i -lt 40 ]; do
+	$K cell-exec-unchecked $D $U 5 /usr/bin/true >/dev/null 2>&1 &
+	pids="$pids $!" i=$((i + 1))
+done
+wait $pids
+t1=$(date +%s)
+sleep 1
+$K cell-exec-unchecked $D $U 5 /usr/bin/true >/dev/null 2>&1
+new=$(dmesg | sed -n "$((before + 1)),\$p")
+lines=$(echo "$new" | grep -c "cell: refused exec into cell $D ")
+left=$(echo "$new" | sed -n 's/^cell: \([0-9]*\) lines not logged$/\1/p' | awk '{ s += $1 } END { print s + 0 }')
+secs=$((t1 - t0 + 1))
+[ $((lines + left)) = 41 ] && [ $lines -le $((10 * secs + 1)) ] &&
+    ok "41 refusals in $secs s: $lines lines logged, $left counted as not logged" ||
+    bad "41 refusals in $secs s: $lines lines logged, $left counted as not logged"
 
 # The set-user-ID copy of id also runs outside a cell, where load-time
 # verification in enforce mode (as on the image) runs only a listed file that
