@@ -612,7 +612,11 @@ def read_etc_classes(path):
 def etc_class(rows, path):
     """The class the hand-made table gives `path`, or None."""
     for kind, pattern in rows:
-        if path == pattern or (pattern.endswith("*") and path.startswith(pattern[:-1])):
+        if path == pattern:
+            return kind
+        # A pattern's star stands for the rest of one name, as in rc.etc.
+        if (pattern.endswith("*") and path.startswith(pattern[:-1])
+                and "/" not in path[len(pattern) - 1:]):
             return kind
     return None
 

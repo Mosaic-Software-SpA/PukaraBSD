@@ -48,16 +48,32 @@ die() {
 # facts ROOT: what is under ROOT/etc, one line a fact, paths as /etc/...
 #   SHA256 (PATH) = HEX    a regular file
 #   LINK (PATH) = TARGET   a symbolic link
+#   ODDLINK PATH           a symbolic link to a name the table cannot hold
+#   FILE PATH              a regular file (each must have a SHA256 line too)
 #   ODD PATH               anything else that is not a directory
 #   FIXED PATH             a file or link with the system immutable flag
 #   OWNER PATH             a file or link that is not root's
+#   OPEN PATH              a file its group or everybody may write
+# The names were looked at before this runs. Where a link points is text of
+# the same kind: a target with a newline in it would write facts of its own
+# (a hash for a file that was changed, say), so it is never printed.
 facts() {
 	(
 		cd "${1:-/}" || exit 1
+		# What find cannot walk is not among the facts: say so.
+		find ./etc >/dev/null || exit 1
+		find ./etc -type f | sed 's/^\./FILE /'
 		find ./etc -type f -print0 | xargs -0 sha256 | sed 's/^SHA256 (\./SHA256 (/'
 		find ./etc -type l | while IFS= read -r link; do
-			echo "LINK (${link#.}) = $(readlink "$link")"
+			# With the dot, a newline at the target's end is kept.
+			target=$(readlink -n "$link"; echo .)
+			target=${target%.}
+			case $target in
+			'' | *[!A-Za-z0-9._+@,/-]*) echo "ODDLINK ${link#.}" ;;
+			*) echo "LINK (${link#.}) = $target" ;;
+			esac
 		done
+		find ./etc -type f \( -perm -020 -o -perm -002 \) | sed 's/^\./OPEN /'
 		find ./etc ! -type d ! -type f ! -type l | sed 's/^\./ODD /'
 		find ./etc ! -type d -flags -schg | sed 's/^\./FIXED /'
 		find ./etc ! -type d ! -user root | sed 's/^\./OWNER /'
@@ -82,7 +98,12 @@ check)
 	awk -v loose="$loose" '
 	function class(path,    i) {
 		for (i = 1; i <= nclass; i++)
-			if (path == pattern[i] || (star[i] && index(path, pattern[i]) == 1))
+			if (path == pattern[i])
+				return kind[i]
+			# The star of a pattern stands for the rest of one name: it
+			# does not reach into a directory.
+			if (star[i] && index(path, pattern[i]) == 1 &&
+			    index(substr(path, length(pattern[i]) + 1), "/") == 0)
 				return kind[i]
 		return ""
 	}
@@ -102,10 +123,28 @@ check)
 	$1 == "FIXED" { fixed[$2] = 1; next }
 	$1 == "OWNER" { notroot[$2] = 1; next }
 	$1 == "ODD" { bad($2 " is neither a file, a link nor a directory"); next }
-	$1 == "SHA256" { path = substr($2, 2, length($2) - 2); file[path] = $4; next }
-	$1 == "LINK" { path = substr($2, 2, length($2) - 2); link[path] = $4; next }
+	$1 == "FILE" { isfile[$2] = 1; next }
+	$1 == "OPEN" { writable[$2] = 1; next }
+	$1 == "ODDLINK" { bad($2 " is a link to a name the table cannot hold"); next }
+	$1 == "SHA256" && NF == 4 {
+		path = substr($2, 2, length($2) - 2)
+		if (path in file)
+			bad(path " is among the facts twice")
+		file[path] = $4
+		next
+	}
+	$1 == "LINK" && NF == 4 {
+		path = substr($2, 2, length($2) - 2)
+		if (path in link)
+			bad(path " is among the facts twice")
+		link[path] = $4
+		next
+	}
 	{ bad("a fact that cannot be read: " $0) }
 	END {
+		for (path in isfile)
+			if (!(path in file))
+				bad(path " could not be read")
 		for (path in file) {
 			c = class(path)
 			if (path in want) {
@@ -123,6 +162,8 @@ check)
 				bad(path " is not owned by root")
 			if (!loose && c != "runtime" && !(path in fixed))
 				bad(path " is not immutable")
+			if (c == "runtime" && (path in writable))
+				bad(path " can be written by others than root")
 			seen++
 		}
 		for (path in link) {

@@ -93,6 +93,29 @@ must_see "holds a name the table cannot hold" "a name with a space"
 fresh; mkdir -p "$scratch/etc/x
 FIXED /etc"
 must_see "holds a name the table cannot hold" "a directory name with a newline"
+# Where a link points is text too. A target with a newline could write
+# facts of its own: here, the release's hash for a file that was changed.
+# The link is one whose target is this machine's and is not compared.
+fresh; echo '# one line more' >>"$scratch/etc/pf.conf"
+hash=$(sed -n 's/^SHA256 (\/etc\/pf\.conf) = //p' /etc/pukara/etc.manifest)
+rm "$scratch/etc/localtime"
+ln -s "x
+SHA256 (/etc/pf.conf) = $hash" "$scratch/etc/localtime"
+[ ${#hash} = 64 ] || wrong "the table has no hash for /etc/pf.conf: the next two checks show nothing"
+must_see "/etc/pf.conf is not the file of the release" "a changed file, and a link whose target writes the release's hash for it"
+must_see "/etc/localtime is a link to a name the table cannot hold" "a link whose target has a newline"
+fresh; rm "$scratch/etc/termcap"; ln -s "$(readlink /etc/termcap) x" "$scratch/etc/termcap"
+must_see "/etc/termcap is a link to a name the table cannot hold" "a link of the release with a space and a word after its target"
+fresh; mkdir "$scratch/etc/hostname.x"; echo x >"$scratch/etc/hostname.x/y"
+must_see "/etc/hostname.x/y is in no class of the table" "a file in a directory whose name a pattern of the table fits"
+fresh; chmod 666 "$scratch/etc/random.seed"
+must_see "/etc/random.seed can be written by others than root" "a file the system writes, made writable for everybody"
+fresh; echo 'no logins' >"$scratch/etc/nologin"
+if out=$($check "$scratch" loose 2>&1); then
+	ok "a left-over /etc/nologin passes (shutdown leaves it; rc removes it later in the boot)"
+else
+	wrong "a left-over /etc/nologin stops the boot: $(echo "$out" | sed 3q | tr '\n' ' ')"
+fi
 fresh
 # This machine's own content is NOT checked: say so with a test, so that
 # nobody reads this gate as more than it is.
