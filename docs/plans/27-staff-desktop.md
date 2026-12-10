@@ -16,13 +16,15 @@ To show before a staff machine: a client started through the security-context so
 - **GNOME** installed but its session never started; it brings Python, LLVM and several root D-Bus services onto the host, and from a cell one of them changed `/etc/passwd`. KDE Plasma could not be installed in the guest's memory.
 - Real graphics, a console switch and suspend need Intel or AMD hardware; the trials ran without a graphics device.
 
-**Open: two points of the third audit's section 6.7, for when this plan starts (options written on 2026-12-09).** The rest of that list is settled: G and AS by CA, BS by CD, R by CN, BM by CE, the approval screen by DW and CX; the licence class for packages is an open choice in [licensing](licensing.md). The kernel's list holds at most 65,536 lines, and whether a desktop set fits is a fact to measure then.
+**Two points of the third audit's section 6.7, for when this plan starts (decisions FN and FO, 2026-12-10).** The rest of that list is settled: G and AS by CA, BS by CD, R by CN, BM by CE, the approval screen by DW and CX; the licence class for packages is decision FG ([licensing](licensing.md)). The kernel's list holds at most 65,536 lines, and whether a desktop set fits is a fact to measure then.
 
-*Where the desktop's packages come from (AH).* Options, recommended first.
-1. **AH stands: we build and sign them.** It is looked at again when the build time of a browser has been measured on the builder (decision X). For: one root of trust; what runs was built from source we pinned. Against: a browser is a long build for every fix, and one person may not keep it current; the time has not been measured.
+*Where the desktop's packages come from (decision FN: option 1; AH).* Options considered, recommended first.
+1. **AH stands: we build and sign them.** It is looked at again when the build time of a browser has been measured on the builder (decision X). For: one root of trust; what runs was built from source we pinned. Against: a browser is a long build for every fix, and one person may not keep it current; the time has not been measured. **Chosen.**
 2. **OpenBSD's own binary packages, checked on the builder against OpenBSD's key, their hashes listed and signed by ours.** For: one person can keep a browser current. Against: OpenBSD's package builders become a trusted party for the desktop; we cannot reproduce what we sign.
 3. **OpenBSD's packages directly, with OpenBSD's key on the machine.** For: no work. Against: the third audit's section 7.4 removes OpenBSD as a trust anchor.
 
-*Graphics drivers.* Options, recommended first.
-1. **A kernel configuration of its own for the desktop role; the kernel of tier 1 has no graphics driver.** For: the agent host does not carry the largest driver code in the tree. Against: two kernels to build, sign and test.
+*Graphics drivers (decision FO: option 1).* Options considered, recommended first.
+1. **A kernel configuration of its own for the desktop role; the kernel of tier 1 has no graphics driver.** For: the agent host does not carry the largest driver code in the tree. Against: two kernels to build, sign and test. **Chosen.**
 2. **One kernel with the graphics drivers.** For: one kernel. Against: that code is on every agent host.
+
+Wireless is this plan's question too: tier 1 has no wireless driver (decision FK, plan 11), and the desktop uses what OpenBSD ships.

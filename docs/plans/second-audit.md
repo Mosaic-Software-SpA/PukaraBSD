@@ -254,7 +254,7 @@ Decision BB produces a signature, "the evidence is in the repository and does no
 3. **No agent touches a suspected upstream bug at all.** For: simplest rule. Against: agents will meet such bugs in the course of other work; the rule needs a way to stop and hand over.
 
 ### 33. How long an upstream fix takes to reach a machine is unbounded (medium)
-**Decided on 2026-12-09: option 1 (decision EG).** The numbers are not set.
+**Decided on 2026-12-09: option 1 (decision EG).** The numbers are decision FM (2026-12-10).
 Every upstream fix is public before we can ship it. Upstream's binary patches cannot be reused (decision N), so each erratum is a rebuild on three architectures, two of them emulated ("slow and has not been tried", plan 06), then an offline signing step, then a reboot (finding 5) that stops every cell and, with passphrase disk encryption on a headless machine, needs a person at the console. No plan gives a target time, or says what happens if a release merge is not finished before upstream stops fixing the release we are on.
 1. **Plan 24 gets target times by severity, measured from upstream's publication to our signed erratum, and a rule for a late merge (stay on the old base with our own backports, for a stated maximum time); the cost in time of decisions BP, BS and AF is written beside them (recommended).** For: a number that can be missed is a number that can be managed. Against: with one maintainer the targets will be loose, and saying so is the point.
 2. **No targets; best effort.** For: no promise to break. Against: users cannot judge their exposure.
@@ -296,7 +296,7 @@ Plan 16: "no IOMMU -> DMA devices T2 with warning". Every disk controller and ne
 2. **No amd64 machine is tier 1 until AC is done.** For: D3 holds as written. Against: nothing can be tier 1 for an unknown time; AC's first step is still research.
 
 ### 39. Plans 02, 05, 06 and 11 list as decisions things that OpenBSD lacks and no table row covers (low)
-**Decided on 2026-12-09: option 1 (decision EM).** Which items are kept is still open.
+**Decided on 2026-12-09: option 1 (decision EM).** Which items are kept was decided on 2026-12-10: FH, FI, FJ and FK.
 - Kernel heap quarantine and zero-initialised stack variables (plans 02, 06) are kernel changes outside decision E's exceptions and against BO's "ship what OpenBSD ships". No `-ftrivial-auto-var-init` is set in `share/mk` or the kernel makefiles.
 - "No LD_PRELOAD for ... pledged ... processes" (plan 05) cannot be decided by `ld.so`, which runs before a program calls `pledge` (`libexec/ld.so/loader.c:276-284` clears it for set-user-ID programs only).
 - Plan 11 requires WPA3/SAE, which OpenBSD does not negotiate (`ifconfig(8)` lists `psk`, `sha256-psk` and `802.1x`), and mentions Bluetooth, for which the tree has no stack.
@@ -316,7 +316,7 @@ BN asks for an entry naming the rule, the reason, the exposure and a review date
 2. **Tier 1 admits such machines, with an exception entry for each missing protection.** For: reach. Against: "tier 1" then means two different levels of protection.
 
 ### 41. Table drift and choices missing from "Open choices" (low, corrected)
-Of the choices listed as undecided here, finding 6's and finding 40's were decided on 2026-12-09 (DG, EN); the licences of the three GNU components, the target times and where CI runs are still open.
+Of the choices listed as undecided here, finding 6's and finding 40's were decided on 2026-12-09 (DG, EN); the three GNU components, the target times and where CI runs were decided on 2026-12-10 (FF, FM, EX).
 Corrected in the table: row A named rump and veriexec as pieces to port, while I says "rump is not ported" and plan 21 writes its own check with veriexec as reference; row E was not marked as amended; S was called the "first planned kernel change" though step 1 patches the kernel build and step 3 ports KASAN first; AO said "every interface" while six are listed (and the machine record, the TPM policy, the proxy and the interpreter query are not among them); a stray sentence under the open choice in plan 14 referred to "options 1, 3 and 4" of decision U's list. Undecided and now listed as open: whether the release root shares the firmware-link token (finding 6); the licences of the three GNU components (finding 40); whether tier 1 requires a TPM (finding 40); the SLA values (finding 33); where CI runs.
 
 ## 5. Scripts

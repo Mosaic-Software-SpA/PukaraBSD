@@ -436,6 +436,7 @@ Decided on 2026-12-08 with R7: packaged agents only (CE). In the trial Codex ran
 Offer llama.cpp and whisper.cpp as an optional set valid in cells, and amend AS to "remote models by default". For: confidential code need not leave the machine, and people get dictation. Against: inference on a laptop's processor is slow, and model weights are untrusted downloads.
 
 ### 6.7 Decisions to revise
+Status on 2026-12-10: every item below is settled by a later decision; [plan 27](27-staff-desktop.md) says which.
 - **G:** a start condition for the desktop, and graphics drivers in the default kernel for the supported machines.
 - **BS:** a host class of packages.
 - **AH:** allow re-listing OpenBSD's own binary packages for the desktop class, since one person cannot rebuild browsers.
@@ -512,6 +513,7 @@ The recommended mechanism:
 - **Write `noexec` in the installer's own fstab step**, instead of patching it afterwards.
 
 ### 7.5 Decisions to revise
+Status on 2026-12-10: every item below is settled by a later decision; [plan 19](19-userland-base.md) says which.
 - **AP and plan 19:** allow one sourced file and about ten one-line changes, branding included.
 - **Plan 19's first boot:**
   - public keys at install, proved at first boot;

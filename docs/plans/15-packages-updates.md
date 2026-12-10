@@ -16,3 +16,5 @@ What decision BM brings with it. Two language toolchains to build and pin: Rust,
 - **Updates (CB):** staged while the system runs, applied in early boot by the verified chain before the securelevel rises. A reboot for each update. Still to show before a staff machine: what happens when an applied release does not boot, and the write-cache case. Rejected: two system partitions; flags on a subset.
 - **Agents (CE):** packaged agents only; decision BM stands, and no agent runs in a Linux guest. Agents not packaged for OpenBSD are not supported.
 - **Packages for cells (CD):** decision BS stands; see plan 21.
+
+**Decision FE (2026-12-10):** another agent takes Crush's place as the second agent of decision BM, under a licence without a restriction on use ([licensing](licensing.md)). Which agent is open. None besides Codex and Crush is in OpenBSD's ports at the commit read above, so it is a port of our own to write and keep; until it exists Codex is the only agent, and whether the Go toolchain is still built depends on the choice. Agents are installed after first boot, by an approved request (FB). Packages outside base have a licence list of their own (FG).
