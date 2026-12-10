@@ -11,8 +11,13 @@ chflags noschg $b/pukara-broker
 mv $b/pukara-broker $b/pukara-broker.real
 install -o root -g bin -m 555 "$PKR_IN/pukara-broker.wrapper" $b/pukara-broker
 chflags schg $b/pukara-broker $b/pukara-broker.real
+# Since stage 1 the list, its signature and their directory are immutable
+# (decisions CM and CV); this shell is at securelevel 0. They get the flag
+# back, so that the image differs from a healthy one in the broker only.
+chflags noschg /etc/pukara /etc/pukara/vexec.manifest /etc/pukara/vexec.manifest.sig
 install -o root -g wheel -m 644 "$PKR_IN/vexec.manifest" /etc/pukara/vexec.manifest
 install -o root -g wheel -m 644 "$PKR_IN/vexec.manifest.sig" /etc/pukara/vexec.manifest.sig
+chflags schg /etc/pukara/vexec.manifest /etc/pukara/vexec.manifest.sig /etc/pukara
 signify -V -q -p /etc/signify/pukara-test-release.pub -x /etc/pukara/vexec.manifest.sig \
 	-m /etc/pukara/vexec.manifest
 echo "M5: the new list verifies with the image's key"

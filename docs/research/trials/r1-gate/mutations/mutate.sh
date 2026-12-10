@@ -8,7 +8,10 @@
 #                                gate on the trial's own build, unchanged
 #
 # Both start QEMU through vmslot themselves; start them in the background.
-# TRIAL is r1-leave or r1-repair.
+# TRIAL is r1-leave or r1-repair, or stage1 for the main build of stage 1
+# (decision BY: the repaired gate is shown to catch the same regressions
+# there): its build is build/stage1/build, and build/stage1/src is a link to
+# the worktree whose scripts made that image.
 #
 # Each mutation breaks one property the gate claims to check (see the test
 # plans in ../opt1-repair and ../opt2-leave):
@@ -34,15 +37,18 @@
 # exit status, details log, output file.
 set -euo pipefail
 
-REPO=.
 HERE=$(cd "$(dirname "$0")" && pwd)
+# The repository's root, absolute: qemu-img reads a layer's backing file
+# relative to the layer, not to the current directory.
+REPO=$(cd "$HERE/../../../../.." && pwd)
 BIN=$REPO/build/trials/bin
-usage() { echo "usage: mutate.sh setup|run r1-leave|r1-repair M1|M2a|M2b|M3|M4|M4c|M5|M6|M7|none" >&2; exit 64; }
+usage() { echo "usage: mutate.sh setup|run r1-leave|r1-repair|stage1 M1|M2a|M2b|M3|M4|M4c|M5|M6|M7|none" >&2; exit 64; }
 [ $# -eq 3 ] || usage
 cmd=$1 trial=$2 mut=$3
-case $trial in r1-leave|r1-repair) ;; *) usage ;; esac
+case $trial in r1-leave|r1-repair|stage1) ;; *) usage ;; esac
 case $mut in M1|M2a|M2b|M3|M4|M4c|M5|M6|M7|none) ;; *) usage ;; esac
 T=$REPO/build/trials/$trial
+[ "$trial" != stage1 ] || T=$REPO/build/stage1
 SRC=$T/src
 M=$T/mut/$mut
 B=$M/build
