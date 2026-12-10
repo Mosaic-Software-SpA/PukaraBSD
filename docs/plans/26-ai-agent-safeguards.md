@@ -169,6 +169,13 @@ New code this needs: the export tool, the bundle checker and the diff viewer, al
 
 How the view is enforced (decisions DQ and DY, 2026-12-09): stock `unveil`, set by the launcher over the real paths, with protected files kept outside the workspace; no chroot.
 
+**What goes into a cell with the process that enters it (decision FS, 2026-12-10: option 1).** The review of stage 1 found that the kernel stops a tracer at the door (CR) but not other holds on host processes: a `kqueue` filter on a host process in a descriptor kept open, a `SIGIO` owner, a `ktrace` under way; and that a cell started without a session of its own is told host session and process group IDs. `pukara-kctl` prevents all of it; nothing makes another launcher do so. Options considered:
+1. **The kernel, at the exec that enters a cell: a new session, every descriptor but 0 to 2 closed, `SIGIO` owners and `ktrace` cleared (chosen).** For: no launcher can get it wrong; it is what this plan and decision R ask for. Against: more code in the prototype patch, each part with a test; a launcher that passes a descriptor in does so after entry.
+2. **The kernel refuses the entry** of a process that is not a session leader or holds a descriptor above 2. For: less code; a faulty launcher shows at once. Against: descriptors 0 to 2 are still trusted.
+3. **The launcher, as built.** For: nothing to build. Against: the broker and every later launcher must repeat it, unchecked.
+
+Not built yet. Descriptors 0 to 2 stay the launcher's, so what they may be (a terminal of the host, a `kqueue`) is still open; question 6 of the [cell interface](../specs/cell-interface.md) is answered for the way in, not for descriptors passed over a socket.
+
 **Decisions of 2026-12-09.** Each is the recommended option of a finding of the [second audit](second-audit.md), where the options are; the rows are in the [decision list](README.md).
 - The egress proxy is specified before code, with its rules (DO).
 - A VM cell: its process in a host cell of its own, and a second interface to the broker (DP).

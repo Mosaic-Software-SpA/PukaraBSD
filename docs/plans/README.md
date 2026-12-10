@@ -192,6 +192,10 @@ The rule until 2026-12-08, under which A to BX were made: "when two or more opti
 | FN | **For the staff desktop AH stands: we build and sign its packages. It is looked at again when a browser's build time has been measured on the builder.** (Plan 27, option 1.) | One root of trust. One person may not keep a browser current; the time is not measured. Rejected: signing OpenBSD's binary packages again; OpenBSD's packages directly. |
 | FO | **The staff desktop has a kernel configuration of its own; the kernel of tier 1 has no graphics driver.** (Plan 27, option 1.) | Agent hosts carry no graphics code. Two kernels to build, sign and test once plan 27 starts. Rejected: one kernel. |
 | FP | **Swival takes Crush's place as the second supported agent (FE, BM).** (Plan 15, option 1.) | Chosen by the maintainer on 2026-12-10 from options the agent found that day. Its package gives the licence as MIT; it is Python, works with any model provider, and is in OpenBSD's ports as `devel/swival`, so there is no port of our own to write. Go leaves the toolchains we build. Checked in the package registries and in search results only: the repository host and the ports site could not be reached, so its source, its licence file and the port's `Makefile` are read before anything is built. A young project that releases very often, with a large tree of Python packages to pin and sign. Rejected: Pi; Goose; Codex alone. |
+| FQ | **At securelevel 2 the kernel refuses every mount, new or by remount, that adds `wxallowed`, and every remount that takes off `noexec`, `nosuid`, `nodev` or `rdonly`.** (Plan 07, option 1.) | Chosen by the maintainer on 2026-12-10, after stage 1 and its review showed that CN's rule can be walked around with a new `tmpfs` or `mfs` mount. One rule, easy to test. A patch more to keep; whatever remounts later, an updater for one, works from securelevel 0 or through the boot. Rejected: only `wxallowed`, on new mounts too; CN as built. |
+| FR | **`rc.conf.local` is a file of the release, and `hostname.*` may hold only lines of a fixed set; the check of `/etc` at boot compares the first and reads the second.** (Plan 21, option 1.) | Chosen by the maintainer on 2026-12-10. Closes the two machine-local files that run commands as root at boot, without waiting for the machine record (BW). A host's network setup is no longer free text; a fixed address needs another mechanism later. Rejected: waiting for the machine record; refusing only lines that start with `!`. |
+| FS | **The exec that enters a cell is where the kernel starts a new session, closes every descriptor but 0 to 2, and clears `SIGIO` owners and `ktrace`.** (Plan 26, option 1.) | Chosen by the maintainer on 2026-12-10, after the review of stage 1 found that holds on host processes other than a trace, and host session IDs, go into a cell unless the launcher prevents it. No launcher can get it wrong; as plan 26 and decision R have it. More code in the prototype patch, each part with a test; a launcher that passes a descriptor in does so after entry. Rejected: the kernel refusing entry instead; leaving it to the launcher. |
+| FT | **The branch `alpha` moves forward to the stage 1 work; nothing is pushed.** | Chosen by the maintainer on 2026-12-10. Stage 2 builds on the state the gate passed. The kernel patches under `patches/prototype/` stay prototypes that no person has reviewed (Z, AZ). Rejected: keeping the branch apart; pushing both. |
 
 ### Founding decisions (D1 to D10)
 Made before the project-level decisions above and moved here from `DECISIONS.md` (decision AU). All are active; the last column says where each is now worked out.
@@ -254,7 +258,7 @@ Where they fall in the work, as the agent places them: FF, FI and FK are small c
 
 ## What is built next (2026-12-08)
 Decisions BY to CS are built in four stages, in the main build and under the repaired boot test. The trial branches are prototypes and are not merged as they are. Each row of the table says what still has to be shown before its decision reaches a staff machine. This does not replace the order of work above: these are repairs and additions to prototypes that the alpha pass built. DC to EU are designs for the steps of that order, not part of these stages.
-1. **Close the holes in the alpha.** BY first; then CI, CJ, CK, CL, CM, CN and CO, the table of files and its check at boot (CV), and the faults the model found in the cell patch (CR).
+1. **Close the holes in the alpha.** BY first; then CI, CJ, CK, CL, CM, CN and CO, the table of files and its check at boot (CV), and the faults the model found in the cell patch (CR). Built and tested on 2026-12-10, below. Then FQ, FR and FS, which the maintainer decided that day from what the stage and its review found; that they belong here is the agent's placement.
 2. **A boot chain and an update path.** CQ and CP, CW, CB, CH with CU, CS with DB.
 3. **Daily work.** CC with CY, CD, CE, CF.
 4. **Policy, with nothing to build now.** BZ, CA, CG, CT, CZ and DA, in force from 2026-12-08. CX is built when plan 27 starts.
@@ -324,7 +328,7 @@ Every choice that had written options is decided, the last twenty on 2026-12-10 
 | The cell model run again against the rules as stage 1 left them (CR) | The work | [cell interface](../specs/cell-interface.md) |
 | Why an unused process ID once answered as a live process in the cell test | A second sighting, which the test now reports | stage 1 above |
 
-**Raised by stage 1 (2026-12-10).** What the builder did is first in each row; the alternatives are named. None is a decision.
+**Raised by stage 1 (2026-12-10).** What the builder did is first in each row; the alternatives are named. None is a decision. Four that were here are decided since (FQ, FR, FS, FT) and are not built yet.
 
 | Choice | What the builder did | Alternatives | Where |
 |---|---|---|---|
@@ -332,12 +336,8 @@ Every choice that had written options is decided, the last twenty on 2026-12-10 
 | When a process may enter a cell | Only with no child and no process it once was the parent of, which is wider than "not a tracer" | Refuse only a process that traces another | rule 16 |
 | What a process in a cell is told about a parent outside | 0, and `init`'s ID as it is | The ID of the cell's first process; 1 for every parent outside | rule 17 |
 | The table of killed cells | Grows without limit, four bytes a cell, never emptied | A limit with a refusal; the kernel allocating cell numbers (question 2 of the specification) | rule 13 |
-| Remounts at securelevel 2 | Only adding `wxallowed` is refused (CN) | Also refuse taking off `noexec`, `nosuid`, `nodev` or `rdonly`, and a new mount with `wxallowed` | [plan 07](07-filesystems.md) |
 | The users' files (`master.passwd`, `group`) | Immutable: no password or user changes on a running host | In the run-time class; a broker operation that changes them | [plan 21](21-logging-audit-integrity.md) |
 | `doas.conf`, `rc.local`, `rc.shutdown` | Must be absent: no `doas`, no local start-up script | Listed in the release; machine-local | plan 21 |
 | `random.seed` and `resolv.conf` | Left unchecked, as the system writes them | `resolv.conf` listed, with `resolvd` off | plan 21 |
 | Root's crontab and `authorized_keys`, which finding 10 names and which are not in `/etc` | Not covered | A second table for paths outside `/etc` | plan 21 |
-| Holds a process takes into a cell: a `kqueue` filter on a host process, a `SIGIO` owner, a `ktrace` (review) | Left to the launcher, as descriptors are | The kernel drops them at entry; entry refused while any is held | [cell interface](../specs/cell-interface.md), known limits |
-| Session and process group IDs of the host, seen by a cell started without a session of its own (review) | Left to the launcher, which starts a session | The kernel starts a session at entry; the IDs hidden as the parent's is | cell interface, known limits |
-| `rc.conf.local` and `hostname.*`, which run commands as root at boot and whose content is not checked | Machine-local, as the installer writes them | Listed in the release, with the installer's answers kept elsewhere | [plan 21](21-logging-audit-integrity.md) |
 | `umb(4)`, mobile broadband | Left in the kernel: FK names wireless as `net80211` | Out with the wireless drivers | [plan 11](11-wireless-bluetooth.md) |

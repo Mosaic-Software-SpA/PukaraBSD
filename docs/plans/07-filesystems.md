@@ -8,6 +8,13 @@
 **Tests:** FS image fuzzing of each FUSE server (AFL/libFuzzer); fuzzing of the fuse(4) kernel interface against a hostile server; fsck robustness.
 **Workspace filesystem (decision AB, 2026-11-30):** plan 02 keeps securelevel 2, at which "raw disk devices are always read-only whether mounted or not" (`securelevel(7)`), so no filesystem can be created after boot. One workspace filesystem is made at install; cells are separated by directory ownership, permissions and UFS per-user quotas (`option QUOTA` is in the default kernel). Cells share that filesystem, so quota exhaustion and permission tests are part of the cell test suite.
 
+**What the kernel refuses of mounts at securelevel 2 (decision FQ, 2026-12-10: option 1).** Stage 1 built CN's rule as written: a remount that adds `wxallowed` is refused. A new mount with the option is not (`mount -t tmpfs -o wxallowed tmpfs /mnt`), and a remount may take `noexec`, `nosuid` or `nodev` off any file system; a reviewer who was not told of it found the first on its own. Options considered:
+1. **Refuse every mount, new or by remount, that adds `wxallowed`, and every remount that takes off `noexec`, `nosuid`, `nodev` or `rdonly` (chosen).** For: closes the way around CN; one rule; each part has an obvious test. Against: a patch more to keep; whatever remounts later (an updater) must do it at securelevel 0 or through the boot.
+2. **Only `wxallowed`, on new mounts too.** For: the smallest change that finishes CN. Against: root can still make `/tmp` or `/home` able to run programs or honour set-ID bits; load-time verification is then the only stop.
+3. **As built.** For: nothing to build. Against: CN is walked around with one command.
+
+Not built yet. Whether a new mount without `noexec`, `nosuid` or `nodev` is refused too is not part of the decision: removable disks are mounted by decision H's rules.
+
 **Decisions of 2026-12-08.** No file system the host runs from is mounted `wxallowed`, and the kernel is to refuse adding the option by remount at securelevel 2 (decision CN). The second half is not written: in the trial root added it again with `mount -u`. Removable disks stay as decision H has them (decision CF); the alpha mounts a FAT disk that is not the EFI partition read-write at securelevel 2, and that is repaired.
 
 **Decision EA (2026-12-09):** snapshot chunks are shared within one cell only, each cell's store counts against its own quota, and pruning happens in early boot (second audit, finding 27, option 1). This revises the sharing "across all workspaces" above.

@@ -87,6 +87,12 @@ What follows from it, and what it does not do:
   7. `group`: a user added to `wheel`.
   8. The host keys of `ssh`, `iked` and `isakmpd`: the host can be impersonated.
   9. `hosts`, `resolv.conf`, `resolv.conf.tail`, `mygate`, `installurl`: names and routes point elsewhere.
+- **Decision FR (2026-12-10: option 1)** takes the first two out of the gap. Options considered:
+  1. **`rc.conf.local` is a file of the release, and `hostname.*` may hold only lines of a fixed set (`inet autoconf`, `inet6 autoconf` and the like); the check compares the first and reads the second (chosen).** For: the two files that run commands as root are closed now. Against: network setup is no longer free text; a fixed address needs another mechanism later, and the installer's answers that went into `rc.conf.local` need another place.
+  2. **Wait for the machine record (BW).** For: no rule to undo later. Against: open for as long as BW is deferred.
+  3. **Refuse only lines that start with `!`, and anything in `rc.conf.local` but `NAME=value`.** For: small. Against: a parser of shell-like text in the boot path; the values stay unchecked.
+
+  Not built yet. Which lines the fixed set holds is not decided.
 - The check itself was reviewed by an agent that took no part in it, and one way past it was found and closed: the target of a link could write lines among the facts the check compares (commit `bd7ac54`). The names in `/etc`, and now the targets of its links, are refused if they hold a character outside letters, digits and `. _ + @ , - /`.
 - Owner is checked; group and mode are not, except that a run-time file must not be writable by its group or by everybody. An immutable file cannot be written whatever its mode.
 - `rc.securelevel` makes immutable what the boot made. If that fails for a file, a line is printed and the boot goes on; the next boot stops for the file.
