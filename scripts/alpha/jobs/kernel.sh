@@ -87,6 +87,73 @@ touched_now=$(for p in $series; do
 	sed -n 's/^+++ b\/\([^	 ]*\).*/\1/p; s/^--- a\/\([^	 ]*\).*/\1/p' \
 	    $STORE/patches/$p; done | sort -u)
 
+# flags_changed ROOT FILE: make does not build an object anew because a
+# flag changed. If FILE is the makefile that holds the kernel's flags, mark
+# the tree: build() then removes every object first.
+flags_changed() {
+	case $2 in
+	sys/arch/*/conf/Makefile.*) : >$1/.rebuild-all ;;
+	esac
+}
+
+# autoinit TAG: decision FI. The kernel's own CFLAGS zero a local variable
+# that the code does not set. A probe function with such an array is
+# compiled three times: with the flags as they are, with
+# -ftrivial-auto-var-init=zero added, and with =uninitialized added. The
+# first two must give the same code, and the third another (the control:
+# the probe can tell). Called in the object directory's parent, after a
+# build. The result goes to $OUT/TAG/autoinit.txt.
+autoinit() {
+	probe=$STORE/autoinit-probe
+	rm -rf $probe
+	mkdir -p $probe || return 1
+	cat >$probe/probe.c <<'EOP'
+void pukara_sink(char *);
+void pukara_probe(void);
+
+void
+pukara_probe(void)
+{
+	char buf[64];
+
+	pukara_sink(buf);
+}
+EOP
+	printf 'pukara-show-cflags:\n\t@echo ${CFLAGS}\n' >$probe/show.mk
+	flags=$( (cd obj && make -f Makefile -f $probe/show.mk pukara-show-cflags) ) || {
+		echo "autoinit: cannot ask the kernel's makefile for CFLAGS"; return 1; }
+	for kind in asis zero uninitialized; do
+		case $kind in
+		asis) extra= ;;
+		*) extra=-ftrivial-auto-var-init=$kind ;;
+		esac
+		cc $flags $extra -g0 -S -o $probe/$kind.s $probe/probe.c || {
+			echo "autoinit: the probe does not compile ($kind)"; return 1; }
+	done
+	{
+		echo "CFLAGS: $flags"
+		echo "C files compiled in this run: $(grep -c -E '^cc .* -c [^ ]*\.c( |$)' $OUT/make-$1.log)"
+		echo "of them without -ftrivial-auto-var-init=zero: $(grep -E '^cc .* -c [^ ]*\.c( |$)' $OUT/make-$1.log |
+		    grep -c -v -e '-ftrivial-auto-var-init=zero ')"
+	} >$OUT/$1/autoinit.txt
+	if cmp -s $probe/asis.s $probe/uninitialized.s; then
+		echo "probe: NOT ZEROED: the flags as they are give the code of =uninitialized" >>$OUT/$1/autoinit.txt
+		echo "autoinit: the kernel's CFLAGS do not zero local variables (decision FI)"
+		return 1
+	fi
+	if ! cmp -s $probe/asis.s $probe/zero.s; then
+		echo "probe: UNCLEAR: the flags as they are give neither the code of =zero nor of =uninitialized" >>$OUT/$1/autoinit.txt
+		echo "autoinit: the probe's result is unclear; see autoinit.txt"
+		return 1
+	fi
+	echo "probe: zeroed: the flags as they are give the code of =zero, and =uninitialized gives other code (control)" >>$OUT/$1/autoinit.txt
+	if grep -E '^cc .* -c [^ ]*\.c( |$)' $OUT/make-$1.log | grep -q -v -e '-ftrivial-auto-var-init=zero '; then
+		echo "autoinit: a C file was compiled without the option; see make-$1.log"
+		return 1
+	fi
+	log "build $1: local variables start as zeros ($(sed -n 2p $OUT/$1/autoinit.txt))"
+}
+
 # sync_tree ROOT: bring ROOT/sys to "pristine plus patches", writing only the
 # files whose content changes, so that make rebuilds only what it must.
 sync_tree() {
@@ -118,10 +185,12 @@ sync_tree() {
 				mkdir -p $root/${f%/*}
 				cp $stage/$f $root/$f
 				echo "   changed: $f"
+				flags_changed $root $f
 			fi
 		elif [ -f $root/$f ]; then
 			rm -f $root/$f
 			echo "   removed: $f"
+			flags_changed $root $f
 		fi
 	done
 	echo "$touched_now" >$root/.touched
@@ -143,6 +212,10 @@ build() {
 	chown build:wobj $BSDOBJDIR && chmod 770 $BSDOBJDIR || return 1
 	make obj >/dev/null || { echo "build $tag: make obj failed"; return 1; }
 	make config || { echo "build $tag: make config failed"; return 1; }
+	if [ -f $root/.rebuild-all ]; then
+		log "build $tag: the kernel's makefile changed: every object is built anew"
+		rm -f obj/*.o && rm -f $root/.rebuild-all
+	fi
 	if [ -n "$OBJECTS" ]; then
 		# Objects only: a quick compile check, with no link and no bsd.
 		log "build $tag: make -j$JOBS $OBJECTS in $dir"
@@ -174,6 +247,20 @@ build() {
 	fi
 	log "build $tag: done in $(( $(date +%s) - start )) s"
 	mkdir -p $OUT/$tag
+	autoinit $tag || return 1
+	# Decision FK: no wireless stack in the kernel. The control: nm reads
+	# this kernel's symbols (it finds ether_input).
+	wlan=$(nm obj/bsd | grep -c ' ieee80211_')
+	if ! nm obj/bsd | grep -q ' ether_input$'; then
+		echo "build $tag: nm does not find ether_input in the kernel: the wireless check shows nothing"
+		return 1
+	fi
+	echo "symbols that start with ieee80211_: $wlan" >$OUT/$tag/wireless.txt
+	if [ "$wlan" != 0 ]; then
+		echo "build $tag: the kernel holds $wlan symbols of net80211 (decision FK)"
+		return 1
+	fi
+	log "build $tag: no symbol of net80211 in the kernel"
 	# The stripped kernel comes back; the debug kernel stays in the guest.
 	cp obj/bsd $OUT/$tag/bsd || return 1
 	(cd obj && sha256 bsd *.o | sort) >$OUT/$tag/objects.sha256

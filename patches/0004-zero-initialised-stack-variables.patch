@@ -1,0 +1,43 @@
+PukaraBSD patch 0004: local variables of the kernel start as zeros
+
+Status: hardening, meant for main after review (decision FI, plan 06).
+Applies to: OpenBSD 8.0 with the kernel errata and patches 0001-0003, sys/ (patch -p1 in /usr/src).
+
+The kernel's C files are compiled with -ftrivial-auto-var-init=zero: a
+local variable that the code does not set holds zeros, not what the stack
+held before. A read of such a variable then cannot give out an older
+value from the kernel's stack, and a pointer in it is a null pointer.
+
+It is a compiler option and no code of ours. OpenBSD 8.0 sets no such
+option in the kernel's makefiles; its compiler has it.
+
+What this patch does not do:
+- Only amd64 (the one architecture of the alpha).
+- The install kernel (bsd.rd) is still OpenBSD's own binary with another
+  ramdisk, not compiled here: it is without the option until it is built
+  from source.
+- Base programs (share/mk) are not built by this project yet.
+- The cost in speed and in size is not measured.
+
+The check (scripts/alpha/jobs/kernel.sh): a probe function with an unset
+local array is compiled with the kernel's own CFLAGS; the result must be
+the same as with the option given again, and must differ from the result
+with -ftrivial-auto-var-init=uninitialized (the control). The job also
+builds every object anew when this makefile changes, because make does
+not rebuild an object for a changed flag.
+
+diff --git a/sys/arch/amd64/conf/Makefile.amd64 b/sys/arch/amd64/conf/Makefile.amd64
+index 9785e0b..a342684 100644
+--- a/sys/arch/amd64/conf/Makefile.amd64
++++ b/sys/arch/amd64/conf/Makefile.amd64
+@@ -116,6 +116,10 @@ CWARNFLAGS+=	-Wno-address-of-packed-member -Wno-constant-conversion \
+ DEBUG?=		-g
+ COPTIMIZE?=	-O2
+ CFLAGS=		${DEBUG} ${CWARNFLAGS} ${CMACHFLAGS} ${COPTIMIZE} ${COPTS} ${PIPE}
++# PukaraBSD (decision FI): a local variable that the code does not set
++# starts as zeros, not as whatever the stack held. C files only; the
++# assembler has no use for the flag.
++CFLAGS+=	-ftrivial-auto-var-init=zero
+ AFLAGS=		-D_LOCORE -x assembler-with-cpp ${CWARNFLAGS} ${CMACHFLAGS}
+ # PukaraBSD: a repeatable build (SOURCE_DATE_EPOCH set, as for newvers.sh)
+ # must not depend on the directory of the tree. Two things carry it:
