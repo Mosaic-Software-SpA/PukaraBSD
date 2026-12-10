@@ -97,7 +97,7 @@ check)
 	facts "$root" >$tmp || { rm -f $tmp; die "cannot read ${root}/etc"; }
 	awk -v loose="$loose" '
 	function class(path,    i) {
-		for (i = 1; i <= nclass; i++)
+		for (i = 1; i <= nclass; i++) {
 			if (path == pattern[i])
 				return kind[i]
 			# The star of a pattern stands for the rest of one name: it
@@ -105,6 +105,7 @@ check)
 			if (star[i] && index(path, pattern[i]) == 1 &&
 			    index(substr(path, length(pattern[i]) + 1), "/") == 0)
 				return kind[i]
+		}
 		return ""
 	}
 	function bad(text) { print "pukara: /etc: " text; failed++ }
