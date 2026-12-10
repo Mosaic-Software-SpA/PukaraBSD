@@ -103,6 +103,7 @@ Written informally for the TLA+ model to start from. State: a set of processes, 
 The model was written (`docs/research/trials/r12-process/tla-cell-model/`) and found six faults in the prototype as it then was: kernel memory access carried into a cell, a tracer that kept its hold, the kill switch running out, the cap passed by concurrent forks and by an exec into a cell, threads not counted, and the parent's ID. Decision CR had them fixed before the patch is promoted; rules 4, 9, 13, 15, 16 and 17 are the fixes, and the invariants above are written for them. The model has not been run again against the rules as they are now.
 
 ## Known limits
+Decisions of 2026-12-10 that touch this list: the cap counts threads and boots at 256 until measured (FY); entry needs a process without children (FZ); a parent outside is told as 0 (GA): each as built. The kernel is to allocate cell numbers and keep no table of killed ones (GB), and to start a session, close descriptors and clear `SIGIO` owners and `ktrace` at entry (FS): neither is built, so the limits they end are still listed.
 - **The dying table only grows.** Four bytes for each cell ever killed, kept until reboot. Any positive number can be killed, used or not, so a host root process can make the table as large as it likes (question 4).
 - **Joining is the same as creating.** Cell numbers are chosen by the caller, so host root can put a process into an existing cell by naming its number (question 2).
 - **The cap is one number for every cell, and it counts threads.** Its boot value, 256, comes from no test; a program with many threads meets it sooner than one with many processes did. Lowering it removes nothing from a cell (rule 14).
@@ -124,6 +125,7 @@ Options are listed recommended first.
 3. **A control device with ioctls.** For: no libc change; access by file mode and `unveil`. Against: a new device and its permissions to get right; plan 26 avoids new device models elsewhere.
 
 **2. How cell numbers are allocated and reused.** The prototype lets the caller name the number, and never reuses a killed one.
+Decided on 2026-12-10 (decision GB): option 1 here and option 1 of question 4. Not built yet; the rules above describe the prototype, where the caller names the number.
 1. **The kernel allocates each number from a 64-bit counter and never reuses one before reboot (recommended).** For: no joining by naming; logs, the broker and pf rules never confuse two cells; retirement costs nothing. Against: creation must return the number to the launcher.
 2. **The caller names the number (the prototype).** For: simple. Against: joining is creating; two launchers can collide.
 3. **Reuse a number once its cell is empty.** For: small numbers. Against: stale references in the broker, the log and pf point at a new cell.
