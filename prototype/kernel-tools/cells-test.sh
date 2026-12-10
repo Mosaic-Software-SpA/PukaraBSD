@@ -130,10 +130,21 @@ refused "from cell $B, the cell of a process of cell $A cannot be asked" "No suc
 gp=$(sysctl -n kern.global_ptrace)
 sysctl kern.global_ptrace=1 >/dev/null 2>&1 ||
     bad "kern.global_ptrace cannot be set to 1: the next two checks mean nothing"
+# The process attached to is one made for this: sleep(1) ends when a
+# tracer has stopped it and let it go ("nanosleep: Interrupted system
+# call"), and the later checks need the process of cell $A alive.
+$K cell-exec $A $U $U /bin/sleep 600 &
+pt=$!
+sleep 1
+alive $pt || bad "the process to trace in cell $A did not start"
 refused "from cell $B, a process of cell $A cannot be traced" "attach refused: No such process" \
-    $K cell-exec $B $U $U $K try-attach $pa
+    $K cell-exec $B $U $U $K try-attach $pt
 yes "outside a cell, the same user may trace it" \
-    $K as-user $U $U $K try-attach $pa
+    $K as-user $U $U $K try-attach $pt
+kill -9 $pt 2>/dev/null
+wait $pt 2>/dev/null
+alive $pa && ok "the process of cell $A is alive after the trace checks" ||
+    bad "the process of cell $A did not outlive the trace checks: the checks below would mean nothing"
 sysctl kern.global_ptrace=$gp >/dev/null 2>&1 ||
     bad "kern.global_ptrace could not be set back to '$gp'"
 
@@ -148,10 +159,26 @@ sleep 1
 # gets, or the answer itself shows that the process exists. The control: the
 # same user outside a cell gets other answers for the process than for the
 # unused ID, so the requests can tell the two apart.
-free=99990
-while kill -0 $free 2>/dev/null || [ -n "$(ps -o pid= -p $free 2>/dev/null)" ]; do free=$((free - 1)); done
+# The unused ID. Once (2026-12-10, in a run of the gate on another image)
+# the answers about it were those about a live process, and nothing showed
+# why; 400 repetitions of this control alone did not do it again. So, if it
+# happens: say what is at that ID, and take another one. A second time
+# fails the control.
+free=99990 tries=0
+while :; do
+	while kill -0 $free 2>/dev/null || [ -n "$(ps -o pid= -p $free 2>/dev/null)" ]; do free=$((free - 1)); done
+	none=$($K as-user $U $U $K try-answers $free 2>&1)
+	[ "$(echo "$none" | grep -vc ': No such process$')" = 0 ] && break
+	tries=$((tries + 1))
+	echo "info: the answers about the unused ID $free were not all 'No such process' (try $tries):" \
+	    "$(echo "$none" | tr '\n' ';')"
+	echo "info: at that ID now: ps '$(ps -o pid,ppid,user,stat,command -p $free 2>&1 | tail -n +2)';" \
+	    "kill -0 exit $(kill -0 $free 2>/dev/null; echo $?); the host process is $ph, this shell $$"
+	[ $tries -ge 2 ] && break
+	free=$((free - 7))
+done
+[ $tries = 0 ] || bad "control: an ID that kill and ps call unused answered as a live process $tries time(s): see the info lines"
 there=$($K as-user $U $U $K try-answers $ph 2>&1)
-none=$($K as-user $U $U $K try-answers $free 2>&1)
 if [ -n "$there" ] && [ "$there" != "$none" ] &&
     [ "$(echo "$none" | grep -vc ': No such process$')" = 0 ]; then
 	ok "control: outside a cell, the answers about a process differ from those about an unused ID"
@@ -166,7 +193,7 @@ else
 	bad "from cell $B, the answers about a host process differ from those about an unused ID: '$in_there' / '$in_none'"
 fi
 in_other=$($K cell-exec $B $U $U $K try-answers $pa 2>&1)
-[ "$in_other" = "$in_none" ] &&
+alive $pa && [ "$in_other" = "$in_none" ] &&
     ok "from cell $B, the same holds for a process of cell $A" ||
     bad "from cell $B, the answers about a process of cell $A differ from those about an unused ID: '$in_other'"
 
