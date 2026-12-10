@@ -259,6 +259,39 @@ Decisions BY to CS are built in four stages, in the main build and under the rep
 3. **Daily work.** CC with CY, CD, CE, CF.
 4. **Policy, with nothing to build now.** BZ, CA, CG, CT, CZ and DA, in force from 2026-12-08. CX is built when plan 27 starts.
 
+### Stage 1: what was built and tested (2026-12-10)
+Built on the branch `stage1`, on top of `alpha`; `alpha` itself has not moved. Every result below is a run of the boot test from a clean checkout of the commit named, on an image installed from that commit's release; the logs are in the build directory, which is not in the repository, and are named here so that a later reader can ask for them. Nothing is promoted by this: the patches under `patches/prototype/` stay prototypes until a person has reviewed them (decisions Z and AZ).
+
+| Decision | What was built | How it is tested | Not done |
+|---|---|---|---|
+| BY | The repaired boot test, already on `alpha`, run on the stage 1 build. It was then run against nine regressions injected into the stage 1 image (`docs/research/trials/r1-gate/mutations/`) | Unchanged image: all 17 steps passed (`boot-test-20261210T010734Z.txt`). Each of the nine mutations made it fail, for the reason the mutation was made for: a gate removed (exit 3, the step named as not run), host tools missing, a test disk that cannot be made, a probe refused by `noexec` instead of the kernel (both forms), report mode, a broker that says it is not confined, a check that cannot run for want of `mkfifo`, cell checks run outside every cell. M6 had never been run before | The first run of the first mutation failed for another reason as well (below), and was run again |
+| CI | Patch 0101: an exec in or into a cell is refused, and logged, for a group below 1000 | `cells-test.sh`: every group of `/etc/group` below 1000 and group 999, as the group and as a supplementary group | |
+| CJ | Patch 0101: a verification result is cached only for an immutable file on FFS on the root disk at securelevel 2; a file mapped shared and writable is refused | `vexec-cache-test.sh`: three ways to change a file's bytes without a write the kernel sees, each refused, each with a control | |
+| CK | Patch 0101: files are hashed with the kernel lock released | `vexec-cache-test.sh`: the hash of a 32 MiB file is right, alone and with two attempts at once | How long others wait is measured, not checked |
+| CL | `ddb.panic=0` and `ddb.console=0` in the release's `sysctl.conf` | Gate `check-sysctl.sh` | |
+| CM | `/etc/rc` loads the list right after the mounts (`/etc/pukara/rc.vexec`); any failure stops the boot in single-user mode; then securelevel 1 | Boot step `base-kernel-fallback`: `/bsd.base`, which has no verification, stops and says why | The other failures of `rc.vexec` have no test, except the one of CV |
+| CN | No `wxallowed` in `/etc/fstab`; patch 0102: at securelevel 2 the kernel refuses to add it by a remount, and logs it | Gate `check-mounts.sh`: `fstab` and the mounted file systems, the remount refused with `EPERM`, its log line, a control | A new mount with `wxallowed`, and the removal of `noexec`, `nosuid` or `nodev` by a remount, are not refused: no decision covers them (open choices) |
+| CO | Every kernel message also goes to `/var/log/kernel`, append-only | Gate `check-refusal-log.sh`: a refusal arrives; truncating, overwriting, renaming, removing and clearing the flag are each refused | Nothing rotates the file |
+| CR | Patch 0101: the six faults the model found (the tracer, the kill switch, the cap against concurrent forks and entry, threads, the parent's ID; the sixth was closed by CI), and two answers that showed that a process exists | `cells-test.sh`: 84 checks pass and 4 are reported as untestable; see the [cell interface](../specs/cell-interface.md) for which rule has which test | The model was not run again against the fixed rules. How each fault is fixed is the builder's choice (open choices) |
+| CV | The signed table of `/etc` and its check at boot ([plan 21](21-logging-audit-integrity.md) has the table) | Gate `check-etc.sh` (18 kinds of change on a copy, each named, among them the review's attack; 8 changes refused on the running system; controls; 33 checks). Boot step `etc-fail-closed`: a file changed from the shell of `/bsd.base` stops the next boot, which names it | The content of machine-local files is not checked (the plan's known gap) |
+| FI | Patch 0004: the kernel's C files are compiled with `-ftrivial-auto-var-init=zero`; `/bsd` and `/bsd.base` | In the kernel job: a probe compiled with the kernel's flags is zeroed, with a control; no compile line of a C file lacks the option (2,358 and 2,357 files). Built a second time with every object removed, `/bsd` came out the same byte for byte | Base programs and the install kernel `bsd.rd` are not built by this project yet, so the decision is met for two kernels only. Speed is not measured |
+| FK | Patch 0005: no wireless driver in the amd64 configuration (48 lines, 32 drivers), so no `net80211` | In the kernel job and in the gate `check-wireless.sh`: no symbol of `net80211` in `/bsd` and `/bsd.base` (on the image before, the gate found 420 in each) | `bsd.rd` keeps OpenBSD's drivers. `umb(4)`, mobile broadband, is left in (open choices) |
+| FF | Nothing | | Blocked: base is not built by this project yet, so nothing can leave it |
+
+The runs that count: commit `699188e`, all 19 steps (`boot-test-20261210T021521Z.txt`); commit `d7f87cb`, with CV, all 21 steps (`boot-test-20261210T023256Z.txt`); commit `b61f722`, with the kernels of FI and FK, all 22 steps (`boot-test-20261210T031523Z.txt`); and, after the review's repairs, commit `b7db393`, all 22 steps (`boot-test-20261210T040556Z.txt`), which is the state of the branch. The mutations were run on the image of `d7f87cb`; the boot test itself is the same file from that commit on, the tests it runs in the guest are not.
+
+What the runs before those showed, each fixed in a commit of its own: two checks of the new tests expected the wrong thing (a control's program name; `ktrace`'s old answer), and two patterns in the image script took ordinary boot output for a kernel panic and for the login prompt. Three faults were in the work itself: setting a flag again on a file that already has it is refused above securelevel 0, which made the append-only log's block print an error at every boot; the attach check of the cell test sometimes ended the process that later checks rely on; a run was started from the working tree while it was being edited, which is why every run since is made from a clean checkout; and the first repair of the `/etc` check after the review had a loop without its braces, which stopped the image's second boot in the gate and passed nothing wrongly.
+
+**The review.** Four agents that took no part in the work each read one part of it, without the builder's conclusions: the count of a cell's threads, what a cell is told about the host, the check of `/etc`, and whether each new test could pass without its property. Every finding was checked against the code before anything was changed.
+- The count and the cap: nothing found.
+- The check of `/etc`: one way past it. The target of a symbolic link could write lines among the facts the check compares, and so vouch for a changed file. Closed, with a test that makes the attack on a copy; smaller gaps beside it closed too ([plan 21](21-logging-audit-integrity.md)).
+- The tests: six checks could pass in part without their property. The worst: "a tracer does not enter a cell" was only tried with a traced child, which the rule about children refuses anyway; it is now tried with a traced process that is not a child, and with a control. Log lines are now looked for only among lines written after a mark. The kernel job now removes objects whose compile flags nobody noted.
+- What a cell is told: three faults, not fixed, in the [cell interface](../specs/cell-interface.md) as known limits and below as open choices: holds other than a trace go into a cell with the process, a cell started without a session of its own sees host IDs, and one `ktrace` answer. The reviewer also found, on its own, that a new mount with `wxallowed` is not refused.
+
+Two things were seen once and are not explained:
+- The line typed at the boot loader's prompt did not reach the loader in one run, so the fallback trial booted the wrong kernel and failed. The test now types until the loader echoes the line.
+- In one run of the cell test (the first mutation run), the control that asks about an unused process ID got the answers of a live process. The same control passed in eight other runs, and 400 repetitions of it alone did not show it. The test now prints what is at that ID when this happens. Until it is explained it may be a fault in the test or in the kernel.
+
 ## Specifications (decision AO, 2026-11-30)
 Six interfaces are specified in writing before any code for them exists: the cell system calls, the accounting interface, the load-time verification list, the broker protocol, the standing-policy language and the signed manifest format. The two that decide security, the cell-label rules and the approval protocol, also get a machine-checked model. Specifications live in `docs/specs/`, created with the first one, and are reviewed by a person under decision Z. Rejected: prose only; prototype first; code and manual pages as the specification.
 
@@ -275,17 +308,36 @@ None of these tools ships in the system, so the licence rule for base (D2) does 
 Decision E now reads: new mechanisms start in userland, except the cell label and its accounting (S, T), load-time verification (K) and the kernel heap quarantine (FH), which are kernel work by decision.
 
 ## Open choices (2026-12-10)
-Every choice that had written options is decided, the last twenty on 2026-12-10 (EV to FO). The one choice then left, which agent takes Crush's place, was decided the same day (FP). What is left is work, checks and measurements that decisions ask for.
+Every choice that had written options is decided, the last twenty on 2026-12-10 (EV to FO). The one choice then left, which agent takes Crush's place, was decided the same day (FP). What is left is work, checks and measurements that decisions ask for, and the choices that building stage 1 raised: those are in the second table, were made by the builder so that the work could go on, and are not decisions until the maintainer has taken them.
 
 | Open | What it waits for | Where |
 |---|---|---|
 | What Swival's source, licence file and port say (FP) | Reading them: the repository host and the ports site could not be reached on 2026-12-10 | [plan 15](15-packages-updates.md) |
 | The daily-work list as the business does it (CT) | The maintainer | [plan 01](01-threat-model.md) |
-| The table of files in `/etc` and the class of each (CV) | Writing it | [plan 21](21-logging-audit-integrity.md) |
 | The programs that may hand a command to a shell (EW) | Reading each caller of `system()` and `popen()` | [plan 21](21-logging-audit-integrity.md) |
 | The second list of operations, for operators (DT); the closed list for the second mechanisms (FD); the Secure Boot keys by name (DH); the form in which the root signs a release key (DG) | Writing them | plans [26](26-ai-agent-safeguards.md) and [14](14-boot-chain.md) |
 | Whether code generators accept a 20-second step, and whether the people who need the code can enter it in that time (FC) | Two checks, before it is built | [plan 26](26-ai-agent-safeguards.md) |
 | The cost of the kernel heap quarantine (FH) and of zero-initialised stack variables (FI); what the Rust compiler from ports gives (FJ); a browser's build time (FN); whether a desktop set fits the kernel's list of 65,536 lines | Measurements | plans [02](02-kernel-core.md), [06](06-compiler-toolchain.md) and [27](27-staff-desktop.md) |
-| That nothing left in base needs `libreadline`, `libiberty` or `texinfo` (FF) | A build and a boot test | [licensing](licensing.md) |
+| That nothing left in base needs `libreadline`, `libiberty` or `texinfo` (FF); zero-initialised stack variables in base programs and in the install kernel (FI); an install kernel without wireless drivers (FK) | Base and `bsd.rd` built by this project | [licensing](licensing.md), plans [06](06-compiler-toolchain.md) and [11](11-wireless-bluetooth.md) |
 | The numbers of the maintenance budget (FL) | The first three errata on the builder | [plan 01](01-threat-model.md) |
 | The cell-boundary inventory of the third audit's R11 | The work; no trial covered it | [third audit](third-audit.md) |
+| The cell model run again against the rules as stage 1 left them (CR) | The work | [cell interface](../specs/cell-interface.md) |
+| Why an unused process ID once answered as a live process in the cell test | A second sighting, which the test now reports | stage 1 above |
+
+**Raised by stage 1 (2026-12-10).** What the builder did is first in each row; the alternatives are named. None is a decision.
+
+| Choice | What the builder did | Alternatives | Where |
+|---|---|---|---|
+| What the cell cap counts | Threads, with the boot value left at 256, a number from no test | Processes and threads under two caps; another boot value | [cell interface](../specs/cell-interface.md), rule 15 |
+| When a process may enter a cell | Only with no child and no process it once was the parent of, which is wider than "not a tracer" | Refuse only a process that traces another | rule 16 |
+| What a process in a cell is told about a parent outside | 0, and `init`'s ID as it is | The ID of the cell's first process; 1 for every parent outside | rule 17 |
+| The table of killed cells | Grows without limit, four bytes a cell, never emptied | A limit with a refusal; the kernel allocating cell numbers (question 2 of the specification) | rule 13 |
+| Remounts at securelevel 2 | Only adding `wxallowed` is refused (CN) | Also refuse taking off `noexec`, `nosuid`, `nodev` or `rdonly`, and a new mount with `wxallowed` | [plan 07](07-filesystems.md) |
+| The users' files (`master.passwd`, `group`) | Immutable: no password or user changes on a running host | In the run-time class; a broker operation that changes them | [plan 21](21-logging-audit-integrity.md) |
+| `doas.conf`, `rc.local`, `rc.shutdown` | Must be absent: no `doas`, no local start-up script | Listed in the release; machine-local | plan 21 |
+| `random.seed` and `resolv.conf` | Left unchecked, as the system writes them | `resolv.conf` listed, with `resolvd` off | plan 21 |
+| Root's crontab and `authorized_keys`, which finding 10 names and which are not in `/etc` | Not covered | A second table for paths outside `/etc` | plan 21 |
+| Holds a process takes into a cell: a `kqueue` filter on a host process, a `SIGIO` owner, a `ktrace` (review) | Left to the launcher, as descriptors are | The kernel drops them at entry; entry refused while any is held | [cell interface](../specs/cell-interface.md), known limits |
+| Session and process group IDs of the host, seen by a cell started without a session of its own (review) | Left to the launcher, which starts a session | The kernel starts a session at entry; the IDs hidden as the parent's is | cell interface, known limits |
+| `rc.conf.local` and `hostname.*`, which run commands as root at boot and whose content is not checked | Machine-local, as the installer writes them | Listed in the release, with the installer's answers kept elsewhere | [plan 21](21-logging-audit-integrity.md) |
+| `umb(4)`, mobile broadband | Left in the kernel: FK names wireless as `net80211` | Out with the wireless drivers | [plan 11](11-wireless-bluetooth.md) |

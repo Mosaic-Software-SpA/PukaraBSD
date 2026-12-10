@@ -61,6 +61,36 @@ Two refinements of option 1, written on 2026-12-01 to help the choice; decision 
 2. **Only the four files the trials showed.** For: small, and each has a run behind it. Against: finding 10 already names seven more (`ttys`, root's crontab, `boot.conf`, `pf.conf`, `rc.sysmerge`, `mk.conf`, `bsd.re-config`).
 3. **Verify only the files that are executed; state the rest as a known gap.** For: less friction. Against: root on a running system keeps a foothold across reboots through data files.
 
-The machine-local class. Its entries are meant to be signed in the machine record (BW), which is deferred with relinking (CG). Until the record exists, a machine-local file is named in the table, is written only by the first-boot setup (CS) or by the early-boot stage (CB), and is immutable afterwards; its content is not verified at later boots. That is a known gap, recorded here. The table itself is not written yet: finding 10's list and `fstab`, `sshd_config`, `authorized_keys`, `master.passwd` and `doas.conf` are where it starts.
+The machine-local class. Its entries are meant to be signed in the machine record (BW), which is deferred with relinking (CG). Until the record exists, a machine-local file is named in the table, is written only by the first-boot setup (CS) or by the early-boot stage (CB), and is immutable afterwards; its content is not verified at later boots. That is a known gap, recorded here. The table is below.
+
+**The table of `/etc` (stage 1).** Its source is `scripts/alpha/etc-classes.conf`; `make-release.py` makes the signed table `/etc/pukara/etc.manifest` from it and from the sets, and `/etc/pukara/rc.etc` checks `/etc` against it at every boot, right after load-time verification is in force and before anything else of `/etc/rc` runs. The check covers every file and symbolic link under `/etc`, which is more than the decision's "read before the securelevel rises, or names a command, a key or a privilege": no list of such files has to be kept complete. A file or link in no class, a listed one that is changed or missing, one that must be absent, one that is not root's or (in all classes but the last) not immutable, and a name the table cannot hold, each stop the boot in single-user mode with a line that names it.
+
+| Class | Files | Checked at boot |
+|---|---|---|
+| Listed in the release | Every file and link the sets put under `/etc`, unless a line below names it: 311 files and 2 links in the build of 2026-12-10, among them `rc`, `rc.conf`, `rc.securelevel`, `rc.d/*`, `sysctl.conf`, `syslog.conf`, `pf.conf`, `login.conf`, `ssh/sshd_config`, `daily`, `weekly`, `monthly`, `netstart`, `mail/smtpd.conf` | Content (SHA-256), or the link's target; present; root's; immutable |
+| Signed | `pukara/vexec.manifest`, `pukara/etc.manifest`, and the signature of each | By signature, with the release key; root's; immutable |
+| Machine-local | Written by the installer: `boot.conf`, `fstab`, `hosts`, `installurl`, `kbdtype`, `localtime` (a link), `myname`, `mygate`, `hostname.*`, `rc.conf.local`, `resolv.conf.tail`, `ttys`. The users: `group`, `master.passwd`, `passwd`, `pwd.db`, `spwd.db`. Keys the first boot makes: `ssh/ssh_host_*`, `iked/local.pub`, `iked/private/local.key`, `isakmpd/local.pub`, `isakmpd/private/local.key`, `soii.key` | A regular file (or a link, for `localtime`); root's; immutable. **Content not checked** until the machine record exists (BW, CG) |
+| Machine-local, written while the system runs | `random.seed`, `resolv.conf`, `nologin` (left by `shutdown(8)`; `/etc/rc` removes it) | A regular file; root's; not writable by its group or by everybody. Neither content nor flag |
+| Absent | `rc.local`, `rc.shutdown`, `rc.firsttime`, `rc.sysmerge`, `mk.conf`, `bsd.re-config`, `doas.conf`, `hosts.equiv`, `shosts.equiv` | Must not exist |
+
+What follows from it, and what it does not do:
+- `install.site` makes the files immutable as its last step; `rc.securelevel` does the same at each boot for what the boot made (the keys) and for every directory below `/etc`, so that none can be moved aside and made again. `/etc/rc` no longer rewrites the first line of `/etc/motd`, and the line for the append-only log is in the release's `syslog.conf`, not added on each machine.
+- On a running host nothing in `/etc` can be changed but the run-time files: not a password, not a user, not `rc.conf.local`. Those changes are made from the single-user shell, where the securelevel is 0. This is the "Against" of the option chosen, now a fact.
+- `/etc` itself is not immutable, because `resolvd(8)` makes `resolv.conf` anew there. Root can therefore add a file to `/etc` on a running host; the next boot stops for it.
+- The machine-local class is checked for kind and owner only. Whoever can write to the disk while the host is off, or gets a shell at securelevel 0, can change one of these files and the boot will not see it. That is the known gap above. What each gives, worst first (from the review of 2026-12-10, read from OpenBSD's scripts, not tried):
+  1. `rc.conf.local`: `/etc/rc` reads it as shell, so a command in it runs as root at boot.
+  2. `hostname.*`: `netstart` runs a line that starts with `!` as root.
+  3. `ttys`: `init` runs the command of a line as root; a line can put a root shell on the console.
+  4. `master.passwd`, `spwd.db`, `pwd.db`: an empty root password, or another user with ID 0.
+  5. `boot.conf`: `boot -s` for a single-user shell, or another kernel.
+  6. `fstab`: another file system over a directory, or `nosuid` and `noexec` taken off; load-time verification limits what then runs.
+  7. `group`: a user added to `wheel`.
+  8. The host keys of `ssh`, `iked` and `isakmpd`: the host can be impersonated.
+  9. `hosts`, `resolv.conf`, `resolv.conf.tail`, `mygate`, `installurl`: names and routes point elsewhere.
+- The check itself was reviewed by an agent that took no part in it, and one way past it was found and closed: the target of a link could write lines among the facts the check compares (commit `bd7ac54`). The names in `/etc`, and now the targets of its links, are refused if they hold a character outside letters, digits and `. _ + @ , - /`.
+- Owner is checked; group and mode are not, except that a run-time file must not be writable by its group or by everybody. An immutable file cannot be written whatever its mode.
+- `rc.securelevel` makes immutable what the boot made. If that fails for a file, a line is printed and the boot goes on; the next boot stops for the file.
+- Not in `/etc` and so not in this table: root's crontab (`/var/cron/tabs/root`, where an `@reboot` line runs a command), `authorized_keys` and the shell start-up files in root's home directory. Finding 10 names the first two.
+- Three placements are the builder's, not decisions: `doas.conf`, `rc.local` and `rc.shutdown` as absent (the host then has no `doas` and no local start-up script), the users' files as immutable, and `random.seed` and `resolv.conf` left unchecked.
 
 **Decisions of 2026-12-09.** Each is the recommended option of a finding of the [second audit](second-audit.md), where the options are; the rows are in the [decision list](README.md). The kernel's check is stated by who is running, not by path (DM). The audit log's chain is anchored to the TPM counter and a remote receipt, has a tool that verifies it, is rotated in early boot, and each cell has an event budget (DN).
