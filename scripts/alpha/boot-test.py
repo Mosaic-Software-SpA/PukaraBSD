@@ -741,6 +741,36 @@ def login(run, vm):
     vm.shell_prompt(run.t(120))
 
 
+def type_at_loader(run, vm, command, seen):
+    """Type `command` at the boot loader's prompt and see the loader echo it
+    before the line is ended. Any key stops the loader's countdown (five
+    seconds), after which it would boot /bsd; once, on a busy host, the
+    whole line never reached the loader (run gate-b3: no echo, and /bsd
+    booted), so the line is typed again until the loader shows it. Control-U
+    first: the loader's own "erase the line", for what an earlier try left."""
+    wanted = re.compile(re.escape(command.encode()))
+    for attempt in range(1, 11):
+        vm.send("\x15" + command)
+        try:
+            # Not scaled: the echo is there at once or the keys were lost,
+            # and the countdown runs on the host's clock.
+            index = vm.expect([wanted, BOOTING], timeout=0.7)
+        except GuestEnded:
+            raise
+        except GuestError:
+            continue
+        if index == 0:
+            if attempt > 1:
+                seen.append(f"the boot loader showed the typed line at try {attempt}")
+            vm.send("\r")
+            return
+        if index == 1:
+            raise GuestError(f"{vm.name}: the boot loader took no key in its countdown and started "
+                             f"{clean(vm.child.match.group(1))} ({attempt} tries to type {command!r}); "
+                             f"see {rel(vm.log_path)}")
+    raise GuestError(f"{vm.name}: the boot loader never showed the typed line {command!r}; see {rel(vm.log_path)}")
+
+
 def unlock_and_boot(run, vm, kernel, started, seen):
     """From power-on to the line where the boot loader starts a kernel. The
     loader asks for the passphrase when it first reads the encrypted volume
@@ -762,8 +792,7 @@ def unlock_and_boot(run, vm, kernel, started, seen):
                 raise GuestError(f"{vm.name}: the boot loader came back to its prompt: no kernel was loaded; "
                                  f"see {rel(vm.log_path)}")
             if kernel:
-                # Any key stops the countdown; the line is the command.
-                vm.sendline("boot " + kernel)
+                type_at_loader(run, vm, "boot " + kernel, seen)
         elif index == 2:
             booted = clean(vm.child.match.group(1))
             if kernel and not booted.endswith(":" + kernel):
