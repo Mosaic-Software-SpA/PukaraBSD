@@ -1,41 +1,37 @@
-# PukaraBSD alpha prototype: hand the list for load-time verification to the
-# kernel. /etc/rc runs this file with sh(1), as a child process (it is not
-# sourced), after the early daemons and before the network daemons, just
-# before it would raise the securelevel to 1. Its exit status is not looked
-# at. At its end this file raises the securelevel to 2 itself.
+# PukaraBSD alpha: /etc/rc runs this file with sh(1), as a child process (it
+# is not sourced), after the early daemons and before the network daemons,
+# just before it would raise the securelevel to 1. Its exit status is not
+# looked at.
 #
-# This is later than it should be: everything that ran before this point ran
-# unverified, and root could have loaded another list first. In the design
-# the boot loader hands the kernel a list that the firmware has measured.
+# The list for load-time verification is no longer loaded here: /etc/rc
+# hands it to the kernel right after the local file systems are mounted
+# (/etc/pukara/rc.vexec), stops the boot if that fails, and then raises the
+# securelevel to 1. This file only raises it to 2.
 #
-# On a kernel without load-time verification (bsd.base, or a stock OpenBSD
-# kernel) it prints one line and does nothing else.
+# Decision CO: a lasting record of refusals. syslogd writes every kernel
+# message, the "vexec:" and "cell:" lines among them, to /var/log/kernel too
+# (install.site adds the line to /etc/syslog.conf). The file carries the
+# system append-only flag (sappnd): from securelevel 1 on it can be appended
+# to, but not truncated, rewritten, renamed or removed, and the flag cannot
+# be cleared. Made here in case it is missing (the securelevel is 1 by now:
+# a flag can still be set, only not cleared); syslogd started before this
+# file ran, so it is told to reopen its files.
+# newsyslog does not name the file, and nothing rotates or deletes it: it
+# grows until an operator prunes it in single-user mode.
 (
-	kctl=/usr/pukara/bin/pukara-kctl
-	list=/etc/pukara/vexec.manifest
-	key=/etc/signify/pukara-test-release.pub
-	mode=$(cat /etc/pukara/vexec.mode 2>/dev/null)
-	if [ ! -x $kctl ]; then
-		echo "pukara: $kctl is missing; load-time verification is not set up"
-	elif ! $kctl vexec-status >/dev/null 2>&1; then
-		echo "pukara: this kernel has no load-time verification (bsd.base?)"
-	elif [ "$mode" != report ] && [ "$mode" != enforce ]; then
-		echo "pukara: load-time verification is off (/etc/pukara/vexec.mode)"
-	elif ! signify -V -q -p $key -x $list.sig -m $list; then
-		# Fail closed would mean stopping the boot here. The prototype
-		# only says so, loudly, and the boot test fails on it.
-		echo "pukara: THE VERIFICATION LIST DOES NOT VERIFY; NOTHING IS ENFORCED"
-	else
-		$kctl vexec-add $list && $kctl vexec-mode $mode
-	fi
-) 2>&1 | sed 's/^/pukara: /;s/^pukara: pukara: /pukara: /'
+	f=/var/log/kernel
+	[ -f $f ] || install -m 640 -o root -g wheel /dev/null $f
+	chflags sappnd $f || echo "could not set sappnd on $f"
+	[ -s /var/run/syslog.pid ] && kill -HUP $(cat /var/run/syslog.pid)
+) 2>&1 | sed 's/^/pukara: /'
 
 # Plan 02 ("securelevel >=2 default after boot") and decision AB keep
-# securelevel 2. The list is loaded and the mode raised above, before this.
-# Over level 1, level 2 makes the raw disk devices read-only even when they
-# are not mounted (so no file system can be made or repaired after boot),
-# stops the clock being set back, and freezes the pf rules until reboot.
-# /etc/rc selects level 1 only if this file left the level at 0, so setting
-# 2 here is the documented way. A failure is printed and does not stop the boot.
+# securelevel 2. Over level 1, level 2 makes the raw disk devices read-only
+# even when they are not mounted (so no file system can be made or repaired
+# after boot), stops the clock being set back, and freezes the pf rules until
+# reboot, which is why it cannot come earlier: /etc/rc loads pf.conf after
+# the network starts. /etc/rc selects level 1 only if this file left the
+# level at 0, so setting 2 here is the documented way. A failure is printed
+# and does not stop the boot (the level is already 1).
 sysctl kern.securelevel=2 >/dev/null 2>&1 ||
 	echo "pukara: could not raise kern.securelevel to 2"

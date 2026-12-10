@@ -127,6 +127,47 @@ for mp in /tmp /home /var; do
 	fi
 done
 
+# No file system of the host is mounted wxallowed (plan 26; third audit,
+# R11). The installer adds the option to whichever file system holds
+# /usr/local, which is / or /usr when /usr/local is not separate; it comes
+# off every line. A program marked WXNEEDED then gets no writable and
+# executable memory anywhere on the host. Only the fourth field changes.
+newtab=$(mktemp /etc/fstab.XXXXXXXXXX) || {
+	echo "install.site: ERROR: cannot make a new fstab; wxallowed is not removed"
+	exit 1
+}
+awk '
+$1 !~ /^#/ && match($0, /^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]+[^ \t]+[ \t]+/) {
+	head = substr($0, 1, RLENGTH)
+	rest = substr($0, RLENGTH + 1)
+	match(rest, /^[^ \t]+/)
+	opts = substr(rest, 1, RLENGTH)
+	tail = substr(rest, RLENGTH + 1)
+	n = split(opts, o, ",")
+	keep = ""
+	for (i = 1; i <= n; i++)
+		if (o[i] != "wxallowed")
+			keep = keep (keep == "" ? "" : ",") o[i]
+	if (keep != opts) {
+		print head keep tail
+		next
+	}
+}
+{ print }
+' $fstab >$newtab &&
+    chmod 644 $newtab && chown root:wheel $newtab &&
+    cat $newtab >$fstab || {
+	echo "install.site: ERROR: cannot rewrite $fstab; wxallowed is not removed"
+	rm -f $newtab
+	exit 1
+}
+rm -f $newtab
+if grep -q wxallowed $fstab; then
+	echo "install.site: ERROR: $fstab still names wxallowed"
+	exit 1
+fi
+echo "install.site: no file system is mounted wxallowed"
+
 # Last of all: every file on the verification list becomes immutable
 # (chflags schg). The kernel runs or maps as code only a listed file that
 # cannot be changed. The flag stays until the system boots at securelevel 0.
@@ -153,5 +194,37 @@ else
 	echo "install.site: $flagged files made immutable, $failed failures"
 fi
 rm -f $paths
+
+# Decision CO: every kernel message also goes to /var/log/kernel,
+# an append-only file (sappnd; rc.securelevel makes sure of the flag at each
+# boot). syslogd opens log files with O_APPEND, which the flag allows.
+grep -q '/var/log/kernel$' /etc/syslog.conf ||
+	printf 'kern.debug\t\t\t\t\t\t/var/log/kernel\n' >>/etc/syslog.conf
+[ -f /var/log/kernel ] || install -m 640 -o root -g wheel /dev/null /var/log/kernel
+chflags sappnd /var/log/kernel
+
+# And the files that decide at boot whether and which list is loaded, and
+# that the securelevel rises (/etc/pukara/boot.files): /etc/rc reads or runs
+# each of them before the table is closed. Immutable, they cannot be changed
+# by root while the system runs above securelevel 0, so no one can switch
+# load-time verification off for the next boot from a running system. This
+# comes last, after this script's own change to /etc/fstab. A failure is
+# printed and counted, not fatal; check-immutable.sh catches it.
+boot=/etc/pukara/boot.files
+if [ ! -s $boot ]; then
+	echo "install.site: ERROR: $boot is missing; THE BOOT FILES ARE NOT IMMUTABLE"
+else
+	flagged=0
+	failed=0
+	for path in $(sed -n 's/^\(\/[^ ]*\)$/\1/p' $boot); do
+		if [ -f "$path" ] && [ ! -h "$path" ] && chflags schg "$path"; then
+			flagged=$((flagged + 1))
+		else
+			echo "install.site: ERROR: cannot make the boot file $path immutable"
+			failed=$((failed + 1))
+		fi
+	done
+	echo "install.site: $flagged boot files made immutable, $failed failures"
+fi
 
 exit 0

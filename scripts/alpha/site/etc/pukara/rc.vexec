@@ -1,0 +1,65 @@
+# PukaraBSD alpha: hand the release's list for load-time verification to the
+# kernel, early, and say why if that cannot be done. /etc/rc (OpenBSD's,
+# changed by make-release.py) runs this file with sh(1) right after the local
+# file systems are mounted, before anything else: no network, no daemon and
+# no other configuration file has been used yet. If this file is missing or
+# exits non-zero, /etc/rc exits 1 and init(8) starts the single-user shell
+# (securelevel 0): the boot never reaches multi-user while the list cannot
+# be enforced, and leaving that shell runs /etc/rc again.
+#
+# Until the table is closed only static programs run: /bin, /sbin and
+# pukara-kctl, which is linked statically for this. A dynamically linked
+# program would take its libraries from /usr/lib and /var/run/ld.so.hints,
+# which root can write at securelevel 2, and nothing would check them yet.
+# So the list goes to the kernel and the mode rises first, and signify, which
+# is dynamically linked, checks the signature a moment later, under
+# enforcement. A list that does not verify stops the boot all the same.
+#
+# Every line it prints starts with "pukara: " or "pukara-kctl: ".
+#
+# Copyright (c) 2026 Mosaic Software SpA
+# SPDX-License-Identifier: ISC
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+kctl=/usr/pukara/bin/pukara-kctl
+list=/etc/pukara/vexec.manifest
+key=/etc/signify/pukara-test-release.pub
+
+die() {
+	echo "pukara: $*"
+	exit 1
+}
+
+[ -x $kctl ] || die "$kctl is missing or cannot be run"
+before=$($kctl vexec-status 2>&1) ||
+	die "this kernel has no load-time verification (bsd.base?): $before"
+# Nothing may have filled the table or raised the mode before this point.
+case $before in
+"mode=off hashes=0 "*) ;;
+*)	die "the table was filled or closed before the list was loaded: $before" ;;
+esac
+mode=
+[ -f /etc/pukara/vexec.mode ] && read -r mode </etc/pukara/vexec.mode
+case $mode in
+enforce|report) ;;
+*)	die "/etc/pukara/vexec.mode says '$mode', not enforce or report" ;;
+esac
+$kctl vexec-add $list || die "the kernel did not take the whole list"
+$kctl vexec-mode $mode >/dev/null || die "the kernel did not take the mode $mode"
+
+# The table is closed: from here a program runs only if it is listed and
+# immutable. The library hints of the last boot are not used (/etc/rc would
+# remove them a little later anyway).
+rm -f /var/run/ld.so.hints
+signify -V -q -p $key -x $list.sig -m $list ||
+	die "THE VERIFICATION LIST DOES NOT VERIFY"
+want=$(sed 's/.* //' $list | sort -u | wc -l) || die "cannot count the hashes of $list"
+want=$((want))
+after=$($kctl vexec-status 2>&1)
+case $after in
+"mode=$mode hashes=$want "*) ;;
+*)	die "the kernel does not hold exactly the $want different hashes of the list: $after" ;;
+esac
+echo "pukara: load-time verification: $after"
+exit 0

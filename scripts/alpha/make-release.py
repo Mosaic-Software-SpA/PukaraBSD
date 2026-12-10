@@ -43,6 +43,7 @@
 # SPDX-License-Identifier: ISC
 
 import argparse
+import difflib
 import hashlib
 import io
 import os
@@ -89,9 +90,55 @@ REPORT = os.path.join(OUT, "report")
 REPLACES = (
     "/etc/mail/smtpd.conf",
     "/etc/motd",
+    "/etc/rc",
     "/usr/mdec/BOOTX64.EFI",
     "/usr/share/relink/kernel.tgz",
 )
+
+# OpenBSD's /etc/rc, changed in two places (each anchor must appear exactly
+# once, or the script stops): right after the local file systems are mounted
+# read-write, the list for load-time verification goes to the kernel
+# (/etc/pukara/rc.vexec) and the boot stops in single-user mode if it cannot;
+# then savecore and acpidump, which read kernel memory and so need
+# securelevel 0, run there instead of later, and the securelevel rises to 1.
+RC_MOUNTED = "\nmount -uw /\n"
+RC_EARLY = """\
+# PukaraBSD: load-time verification starts here, before anything else runs,
+# and the boot goes no further if it cannot (see /etc/pukara/rc.vexec).
+if ! sh /etc/pukara/rc.vexec; then
+	echo 'pukara: LOAD-TIME VERIFICATION IS NOT IN FORCE. The boot stops here,'
+	echo 'pukara: in single-user mode: no network, no daemons. Repair, then reboot.'
+	exit 1
+fi
+# PukaraBSD: savecore(8) and acpidump(8) read kernel memory, which only
+# securelevel 0 allows: they run here, under verification. Then the
+# securelevel rises to 1, so that nothing the configuration files below can
+# start is able to clear an immutable flag. rc.securelevel raises it to 2.
+if [[ -d /var/crash ]]; then
+	savecore $savecore_flags /var/crash
+fi
+if [[ -x /usr/sbin/acpidump ]]; then
+	acpidump -q -o /var/db/acpi/
+fi
+sysctl kern.securelevel=1 >/dev/null
+if (($(sysctl -n kern.securelevel) < 1)); then
+	echo 'pukara: the securelevel did not rise to 1. The boot stops here.'
+	exit 1
+fi
+"""
+RC_LATE = """\
+# /var/crash should be a directory or a symbolic link to the crash directory
+# if core dumps are to be saved.
+if [[ -d /var/crash ]]; then
+	savecore $savecore_flags /var/crash
+fi
+
+# Store ACPI tables in /var/db/acpi to be used by sendbug(1).
+if [[ -x /usr/sbin/acpidump ]]; then
+	acpidump -q -o /var/db/acpi/
+fi
+"""
+RC_LATE_NOW = "# PukaraBSD: savecore and acpidump ran earlier, before the securelevel rose.\n"
 # Where the site set may put anything else (it must not exist in base).
 SITE_ROOTS = ("/etc/", "/usr/pukara/")
 SITE_FILES = ("/install.site",)
@@ -498,6 +545,32 @@ def noop_relink_kit():
     return gzip_bytes(tar_bytes(members))
 
 
+def patch_rc(text):
+    """OpenBSD's /etc/rc with the early load (RC_EARLY) after the mounts and
+    the two steps it moves taken out of their old place."""
+    for anchor in (RC_MOUNTED, RC_LATE):
+        if text.count(anchor) != 1:
+            die(f"/etc/rc of the release does not hold this exactly once: {anchor.strip()[:60]!r}")
+    text = text.replace(RC_LATE, RC_LATE_NOW)
+    return text.replace(RC_MOUNTED, RC_MOUNTED + RC_EARLY)
+
+
+PT_INTERP = 3
+
+
+def has_interpreter(data):
+    """Whether a 64-bit little-endian ELF file asks for a program
+    interpreter (ld.so), i.e. is linked dynamically."""
+    if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        die("not a 64-bit little-endian ELF file")
+    e_phoff = struct.unpack_from("<Q", data, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+    for index in range(e_phnum):
+        if struct.unpack_from("<I", data, e_phoff + index * e_phentsize)[0] == PT_INTERP:
+            return True
+    return False
+
+
 # ---- the boot loader ----------------------------------------------------------
 
 # sbsign puts the time of signing into the signature (the PKCS#7 signingTime
@@ -566,7 +639,7 @@ def main():
         if sha256_file(source) != locked(name):
             die(f"{source} is not the file upstream/SHA256.lock names")
         note(f"reading {name}")
-        base.merge(scan_set(source, {"/usr/mdec/BOOTX64.EFI", "/etc/mail/smtpd.conf"}))
+        base.merge(scan_set(source, {"/usr/mdec/BOOTX64.EFI", "/etc/mail/smtpd.conf", "/etc/rc"}))
         shutil.copyfile(source, os.path.join(SETS, name))
 
     # ---- the boot loader, signed for Secure Boot ----------------------------
@@ -596,10 +669,26 @@ def main():
         "# alpha's \"nothing listens\"); local mail goes through the socket above.")
     site.add("/etc/mail/smtpd.conf", "\n".join(lines))
 
+    # /etc/rc loads the list for load-time verification early and fails
+    # closed (RC_EARLY); the change is kept in the report for review.
+    rc = base.wanted.get("/etc/rc")
+    if rc is None:
+        die("no /etc/rc in the base set")
+    rc_text = rc.decode("utf-8")
+    rc_new = patch_rc(rc_text)
+    site.add("/etc/rc", rc_new)
+    write_text(os.path.join(REPORT, "rc.diff"), "".join(difflib.unified_diff(
+        rc_text.splitlines(True), rc_new.splitlines(True), "etc/rc (OpenBSD 8.0)", "etc/rc (PukaraBSD)")))
+
     bin_dir = os.path.join(args.userland, "bin")
     programs = sorted(os.listdir(bin_dir)) if os.path.isdir(bin_dir) else []
     if "pukara-kctl" not in programs:
         die(f"{bin_dir}/pukara-kctl is missing: run build-userland.sh")
+    # rc.vexec runs it before the table is closed, when a dynamically linked
+    # program would load libraries that nothing checks yet.
+    with open(os.path.join(bin_dir, "pukara-kctl"), "rb") as handle:
+        if has_interpreter(handle.read(HEAD)):
+            die(f"{bin_dir}/pukara-kctl is linked dynamically: build it with -static -pie (jobs/userland.sh)")
     for program in programs:
         path = os.path.join(bin_dir, program)
         if os.path.islink(path) or not os.path.isfile(path):

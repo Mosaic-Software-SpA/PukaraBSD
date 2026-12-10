@@ -21,7 +21,8 @@
 #   cells                         A5: cells-test.sh
 #   prototype:CRATE               A5: the crate's smoke.sh, one step each
 #   shutdown                      halt -p ends QEMU
-#   base-kernel-fallback          /bsd.base boots and has no prototype in it
+#   base-kernel-fallback          /bsd.base boots, has no prototype in it, and rc
+#                                 stops it in single-user mode (fail closed)
 # --only takes these names, and "gates" or "prototypes" for all of a kind. A
 # step that needs the logged-in guest brings boot and shutdown with it.
 #
@@ -780,10 +781,13 @@ def unlock_and_boot(run, vm, kernel, started, seen):
             seen.append(f"firmware: {line!r}")
 
 
-def boot_image(run, label, kernel=None, fresh=False):
+def boot_image(run, label, kernel=None, fresh=False, stop_wanted=False):
     """Power on the image with Secure Boot on, unlock its root volume at the
     boot loader, boot `kernel` (or let the loader's countdown boot /bsd), log
     in as root and set the known prompt. Returns (guest, evidence, details).
+    stop_wanted: the boot must instead stop in the single-user shell, as rc
+    does when load-time verification cannot be put in force (a kernel without
+    it, such as /bsd.base); the shell there is taken, and login: is a failure.
     On an error the guest is stopped and GuestError raised (GuestEnded if
     QEMU ended). fresh: this boot is the retry after QEMU died, so it starts
     from a new layer over the image, not from the disk the dead guest left
@@ -814,6 +818,22 @@ def boot_image(run, label, kernel=None, fresh=False):
         booted = unlock_and_boot(run, vm, kernel, started, seen)
         say(f"{label}: {booted} booting; waiting up to {run.t(1800):.0f} s for login:")
         index = vm.expect([LOGIN, DDB, SINGLE_USER, NO_ROOT], timeout=run.t(1800))
+        if stop_wanted:
+            if index != 2:
+                why = ("it reached login:, so verification did not fail closed" if index == 0
+                       else kernel_stopped(vm.child.before + vm.child.after) if index == 1
+                       else "the kernel found no root file system and asks for a root device")
+                raise GuestError(f"{vm.name}: the boot did not stop in single-user mode after "
+                                 f"{since(started)} s: {why}; see {rel(vm.log_path)}")
+            console = clean(vm.child.before)
+            seen.append(f"stopped in single-user mode after {since(started)} s")
+            vm.sendline("")
+            vm.expect(rb"# ", timeout=run.t(120))
+            vm.sendline("set +o emacs +o vi; PS1='PKR''> '")
+            vm.shell_prompt(run.t(120))
+            lines = [line for line in console.splitlines() if re.search(r"(?i)pukara|securelevel", line)]
+            return vm, "; ".join(seen), ("console during boot, the lines that name pukara or the "
+                                         "securelevel:\n" + "\n".join(lines))
         if index:
             why = (kernel_stopped(vm.child.before + vm.child.after) if index == 1
                    else "rc fell back to the single-user shell" if index == 2
@@ -1170,11 +1190,19 @@ def session(run):
 # ---- 12. base-kernel-fallback -------------------------------------------------
 
 def base_attempt(run, label, fresh=False):
-    vm, evidence, detail = boot_image(run, label, kernel="/bsd.base", fresh=fresh)
+    # /bsd.base has no load-time verification, so rc stops the boot in
+    # single-user mode (fail closed): it is the kernel to repair from, never
+    # a way to run the system unverified.
+    vm, evidence, detail = boot_image(run, label, kernel="/bsd.base", fresh=fresh, stop_wanted=True)
     shell = Shell(run, vm)
     shell.note(detail)
     checks = Checks(shell)
     try:
+        said = ("no load-time verification" in detail and "LOAD-TIME VERIFICATION IS NOT IN FORCE" in detail)
+        checks.check(said, "rc said why it stopped (no load-time verification in this kernel)" if said
+                     else "the console does not show rc's reason for the stop")
+        _, level = shell.out("sysctl -n kern.securelevel")
+        checks.check(level.strip() == "0", f"securelevel {level.strip()} in the single-user shell")
         status, _ = shell.out(f"test -x {KCTL}")
         if status != 0:
             checks.bad(f"{KCTL} is not in the image: the kernel cannot be asked")

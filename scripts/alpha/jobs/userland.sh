@@ -58,7 +58,11 @@ as_build() {
 failed_builds=
 
 log "pukara-kctl"
-if as_build kernel-tools "cc -O2 -pipe -Wall -Wextra -Werror -o pukara-kctl pukara-kctl.c" \
+# Linked statically: /etc/pukara/rc.vexec runs it at boot before the table
+# for load-time verification is closed, when a dynamically linked program
+# would take its libraries from /usr/lib and /var/run/ld.so.hints unchecked.
+# make-release.py refuses a pukara-kctl that asks for ld.so.
+if as_build kernel-tools "cc -O2 -pipe -Wall -Wextra -Werror -static -pie -o pukara-kctl pukara-kctl.c" \
     >$OUT/build-pukara-kctl.log 2>&1; then
 	cp $WORK/prototype/kernel-tools/pukara-kctl $OUT/bin/
 	echo "pukara-kctl build pass" | tee -a $OUT/tests.txt

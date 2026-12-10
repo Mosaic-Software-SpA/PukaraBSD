@@ -1,0 +1,23 @@
+# PukaraBSD alpha: the files that decide, at boot, whether and which list
+# for load-time verification is loaded, and that the securelevel rises.
+# /etc/rc reads or runs each of them before the table is closed (or, for
+# rc.securelevel, to raise the securelevel to 2). install.site makes each one
+# immutable (chflags schg) as its last step, and check-immutable.sh checks
+# them, so that root cannot change them while the system runs above
+# securelevel 0. sysctl.conf keeps the kernel debugger off (decision CL) and
+# syslog.conf keeps the refusals going to the append-only log (decision CO).
+# One absolute path per line; lines not starting with / are ignored.
+/etc/fstab
+/etc/pukara/boot.files
+/etc/pukara/rc.vexec
+/etc/pukara/vexec.manifest
+/etc/pukara/vexec.manifest.sig
+/etc/pukara/vexec.mode
+/etc/rc
+/etc/rc.conf
+/etc/rc.conf.local
+/etc/rc.d/rc.subr
+/etc/rc.securelevel
+/etc/signify/pukara-test-release.pub
+/etc/sysctl.conf
+/etc/syslog.conf

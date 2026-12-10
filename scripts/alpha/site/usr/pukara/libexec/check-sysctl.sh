@@ -40,5 +40,6 @@ want machdep.allowaperture 0 "no direct access to the graphics hardware"
 want hw.smt 0 "no simultaneous multithreading (amd64 blocks it by default)"
 want net.inet.ip.forwarding 0 "the host is not a router"
 want net.inet6.ip6.forwarding 0 "the host is not a router"
-want ddb.panic 1 "as shipped by OpenBSD; listed so that a change is seen"
+want ddb.panic 0 "a panic dumps and reboots; it does not stop in the debugger, which can read the disk key (third audit, item 18; /etc/sysctl.conf)"
+want ddb.console 0 "no way into the debugger from the console (/etc/sysctl.conf; above securelevel 0 it can only be lowered)"
 exit $status
