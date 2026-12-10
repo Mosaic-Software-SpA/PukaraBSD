@@ -707,8 +707,10 @@ def first_boot(name, passphrase, password):
         found = vm.expect([r"booting \S+:/bsd", r"incorrect passphrase", r"aborting"], timeout=timeout(900))
         if found != 0:
             raise GuestError(f"{name}: the boot loader did not accept the passphrase; see {vm.log_path}")
-        found = vm.expect([r"login: ", r"panic: ", r"ddb\{\d+\}> ", r"root device", r"Enter pathname of shell"],
-                          timeout=timeout(1800))
+        # "panic: " at the start of a line is the kernel's; /etc/rc prints
+        # "ddb.panic: 1 -> 0" when it applies sysctl.conf, which is not one.
+        found = vm.expect([r"login: ", r"[\r\n]panic: ", r"ddb\{\d+\}> ", r"root device",
+                           r"Enter pathname of shell"], timeout=timeout(1800))
         if found != 0:
             raise GuestError(f"{name}: the system did not come up to login; see {vm.log_path}")
         to_login = time.time() - started
