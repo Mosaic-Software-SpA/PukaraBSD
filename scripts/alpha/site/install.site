@@ -197,9 +197,10 @@ rm -f $paths
 
 # Decision CO: every kernel message also goes to /var/log/kernel,
 # an append-only file (sappnd; rc.securelevel makes sure of the flag at each
-# boot). syslogd opens log files with O_APPEND, which the flag allows.
+# boot). syslogd opens log files with O_APPEND, which the flag allows. The
+# line in /etc/syslog.conf is the release's (make-release.py).
 grep -q '/var/log/kernel$' /etc/syslog.conf ||
-	printf 'kern.debug\t\t\t\t\t\t/var/log/kernel\n' >>/etc/syslog.conf
+	echo "install.site: ERROR: /etc/syslog.conf does not send kernel messages to /var/log/kernel"
 [ -f /var/log/kernel ] || install -m 640 -o root -g wheel /dev/null /var/log/kernel
 chflags sappnd /var/log/kernel
 
@@ -225,6 +226,15 @@ else
 		fi
 	done
 	echo "install.site: $flagged boot files made immutable, $failed failures"
+fi
+
+# Decision CV: every file and link in /etc that the table does not call
+# runtime becomes immutable too. The first boot checks /etc against the
+# table before anything else runs, and stops if a file is not as it must be.
+if sh /etc/pukara/rc.etc flag files; then
+	echo "install.site: the files of /etc made immutable"
+else
+	echo "install.site: ERROR: the files of /etc could not be made immutable"
 fi
 
 exit 0

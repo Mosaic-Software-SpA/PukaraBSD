@@ -6,9 +6,13 @@
 # them, so that root cannot change them while the system runs above
 # securelevel 0. sysctl.conf keeps the kernel debugger off (decision CL) and
 # syslog.conf keeps the refusals going to the append-only log (decision CO).
+# rc.etc and its signed table are the check of /etc (decision CV).
 # One absolute path per line; lines not starting with / are ignored.
 /etc/fstab
 /etc/pukara/boot.files
+/etc/pukara/etc.manifest
+/etc/pukara/etc.manifest.sig
+/etc/pukara/rc.etc
 /etc/pukara/rc.vexec
 /etc/pukara/vexec.manifest
 /etc/pukara/vexec.manifest.sig

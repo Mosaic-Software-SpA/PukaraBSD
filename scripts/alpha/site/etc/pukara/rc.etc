@@ -1,0 +1,199 @@
+# PukaraBSD alpha: the check of /etc at boot (decision CV).
+#
+#   sh /etc/pukara/rc.etc check [ROOT [loose]]
+#   sh /etc/pukara/rc.etc flag files|all
+#
+# check: every file and symbolic link under /etc is in the signed table
+# /etc/pukara/etc.manifest (made by make-release.py from the sets and from
+# scripts/alpha/etc-classes.conf), in one of its classes, or this exits 1
+# after naming each one that is not:
+#   listed (a SHA256 or LINK line)  the release's content: the same bytes,
+#                                   or the same target; missing is an error
+#   signed                          the lists and their signatures
+#   local, local-link               this machine's own: may be missing; a
+#                                   regular file (or a link) of root's;
+#                                   its content is NOT checked (plan 21)
+#   runtime                         as local, written while the system runs
+#   absent                          must not exist
+# Everything but runtime must also be immutable (schg), so that nothing
+# changes it while the system runs above securelevel 0. /etc/pukara/rc.vexec
+# runs this right after it has put load-time verification in force, and the
+# boot stops in single-user mode if it fails.
+# With ROOT the tree checked is ROOT/etc (the table is still the system's
+# own); "loose" leaves out the test of the immutable flag, for a copy,
+# which a gate uses to show that the check sees a change.
+#
+# flag: make immutable what the table says must be: with "files", every
+# file and link under /etc that is not runtime (install.site, last thing);
+# with "all" also every directory below /etc, so that none can be moved
+# aside and made again (rc.securelevel, after the boot has made its keys).
+# What is immutable already is left alone.
+# /etc itself stays writable: resolvd(8) makes resolv.conf anew there.
+#
+# Every line it prints starts with "pukara: ".
+#
+# Copyright (c) 2026 Mosaic Software SpA
+# SPDX-License-Identifier: ISC
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+table=/etc/pukara/etc.manifest
+key=/etc/signify/pukara-test-release.pub
+
+die() {
+	echo "pukara: $*"
+	exit 1
+}
+
+# facts ROOT: what is under ROOT/etc, one line a fact, paths as /etc/...
+#   SHA256 (PATH) = HEX    a regular file
+#   LINK (PATH) = TARGET   a symbolic link
+#   ODD PATH               anything else that is not a directory
+#   FIXED PATH             a file or link with the system immutable flag
+#   OWNER PATH             a file or link that is not root's
+facts() {
+	(
+		cd "${1:-/}" || exit 1
+		find ./etc -type f -print0 | xargs -0 sha256 | sed 's/^SHA256 (\./SHA256 (/'
+		find ./etc -type l | while IFS= read -r link; do
+			echo "LINK (${link#.}) = $(readlink "$link")"
+		done
+		find ./etc ! -type d ! -type f ! -type l | sed 's/^\./ODD /'
+		find ./etc ! -type d -flags -schg | sed 's/^\./FIXED /'
+		find ./etc ! -type d ! -user root | sed 's/^\./OWNER /'
+	)
+}
+
+case ${1:-} in
+check)
+	root=${2:-}
+	loose=${3:-}
+	[ -z "$loose" ] || [ "$loose" = loose ] || die "usage: rc.etc check [ROOT [loose]]"
+	[ -s $table ] || die "$table is missing: /etc cannot be checked"
+	signify -V -q -p $key -x $table.sig -m $table ||
+		die "THE TABLE OF /etc DOES NOT VERIFY"
+	# A name with a character the table cannot hold (a space, a newline,
+	# a parenthesis) is refused before anything is read: the facts below
+	# are lines of text, and such a name could write a line of its own.
+	odd=$(cd "${root:-/}" && find ./etc -name '*[!A-Za-z0-9._+@,-]*' | sed 5q | tr -c 'A-Za-z0-9._+@,/\n-' '?')
+	[ -z "$odd" ] || die "/etc holds a name the table cannot hold:" $odd
+	tmp=$(mktemp /tmp/pkr-etc.XXXXXXXXXX) || die "cannot make a temporary file"
+	facts "$root" >$tmp || { rm -f $tmp; die "cannot read ${root}/etc"; }
+	awk -v loose="$loose" '
+	function class(path,    i) {
+		for (i = 1; i <= nclass; i++)
+			if (path == pattern[i] || (star[i] && index(path, pattern[i]) == 1))
+				return kind[i]
+		return ""
+	}
+	function bad(text) { print "pukara: /etc: " text; failed++ }
+	# The table first (FNR == NR), then the facts.
+	FNR == NR && $1 == "CLASS" {
+		nclass++
+		kind[nclass] = $2
+		pattern[nclass] = $3
+		if (sub(/\*$/, "", pattern[nclass]))
+			star[nclass] = 1
+		next
+	}
+	FNR == NR && $1 == "SHA256" { want[substr($2, 2, length($2) - 2)] = $4; next }
+	FNR == NR && $1 == "LINK" { wantlink[substr($2, 2, length($2) - 2)] = $4; next }
+	FNR == NR { bad("a line of the table that cannot be read: " $0); next }
+	$1 == "FIXED" { fixed[$2] = 1; next }
+	$1 == "OWNER" { notroot[$2] = 1; next }
+	$1 == "ODD" { bad($2 " is neither a file, a link nor a directory"); next }
+	$1 == "SHA256" { path = substr($2, 2, length($2) - 2); file[path] = $4; next }
+	$1 == "LINK" { path = substr($2, 2, length($2) - 2); link[path] = $4; next }
+	{ bad("a fact that cannot be read: " $0) }
+	END {
+		for (path in file) {
+			c = class(path)
+			if (path in want) {
+				if (file[path] != want[path])
+					bad(path " is not the file of the release")
+			} else if (path in wantlink)
+				bad(path " is a file; the release has a link there")
+			else if (c == "absent")
+				bad(path " must not exist")
+			else if (c == "local-link")
+				bad(path " is a file; it may only be a link")
+			else if (c == "")
+				bad(path " is in no class of the table")
+			if (path in notroot)
+				bad(path " is not owned by root")
+			if (!loose && c != "runtime" && !(path in fixed))
+				bad(path " is not immutable")
+			seen++
+		}
+		for (path in link) {
+			c = class(path)
+			if (path in wantlink) {
+				if (link[path] != wantlink[path])
+					bad(path " points to " link[path] ", not to " wantlink[path])
+			} else if (path in want)
+				bad(path " is a link; the release has a file there")
+			else if (c == "absent")
+				bad(path " must not exist")
+			else if (c != "local-link")
+				bad(path " is a link in no class of the table")
+			if (path in notroot)
+				bad(path " is not owned by root")
+			if (!loose && !(path in fixed))
+				bad(path " is not immutable")
+			seen++
+		}
+		for (path in want)
+			if (!(path in file) && !(path in link))
+				bad(path " of the release is missing")
+		for (path in wantlink)
+			if (!(path in file) && !(path in link))
+				bad(path ", a link of the release, is missing")
+		if (seen == 0)
+			bad("nothing was found to check")
+		if (failed)
+			exit 1
+		print "pukara: /etc: " seen " files and links, each in its class"
+	}' $table $tmp
+	status=$?
+	rm -f $tmp
+	[ $status = 0 ] || die "/etc IS NOT AS THE RELEASE AND THIS MACHINE'S SETUP LEFT IT"
+	exit 0
+	;;
+flag)
+	[ "${2:-}" = files ] || [ "${2:-}" = all ] || die "usage: rc.etc flag files|all"
+	[ -s $table ] || die "$table is missing: nothing in /etc is made immutable"
+	signify -V -q -p $key -x $table.sig -m $table ||
+		die "THE TABLE OF /etc DOES NOT VERIFY: nothing in /etc is made immutable"
+	# The patterns of the runtime class; everything else is flagged.
+	set -f
+	runtime=$(sed -n 's/^CLASS runtime //p' $table)
+	# Only what is not immutable yet: above securelevel 0 the kernel
+	# refuses any change of flags on a file that has one of them, the
+	# setting of the same flag too.
+	find /etc ! -type d ! -flags -schg | {
+		failed=0
+		while IFS= read -r path; do
+			skip=
+			for pattern in $runtime; do
+				case $path in $pattern) skip=1 ;; esac
+			done
+			[ -n "$skip" ] || chflags -h schg "$path" || {
+				echo "pukara: cannot make $path immutable"
+				failed=1
+			}
+		done
+		exit $failed
+	}
+	status=$?
+	if [ "$2" = all ]; then
+		find /etc -mindepth 1 -type d ! -flags -schg -exec chflags schg {} + || {
+			echo "pukara: cannot make the directories below /etc immutable"
+			status=1
+		}
+	fi
+	exit $status
+	;;
+*)
+	die "usage: rc.etc check [ROOT [loose]] | flag files|all"
+	;;
+esac

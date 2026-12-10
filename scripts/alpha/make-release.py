@@ -91,6 +91,7 @@ REPLACES = (
     "/etc/mail/smtpd.conf",
     "/etc/motd",
     "/etc/rc",
+    "/etc/syslog.conf",
     "/usr/mdec/BOOTX64.EFI",
     "/usr/share/relink/kernel.tgz",
 )
@@ -139,6 +140,24 @@ if [[ -x /usr/sbin/acpidump ]]; then
 fi
 """
 RC_LATE_NOW = "# PukaraBSD: savecore and acpidump ran earlier, before the securelevel rose.\n"
+# /etc/rc rewrites the first line of /etc/motd at every boot. /etc/motd is
+# the release's file, checked by content and immutable (decision CV), so
+# that step goes.
+RC_MOTD = """\
+# Patch /etc/motd.
+if [[ ! -f /etc/motd ]]; then
+	install -c -o root -g wheel -m 664 /dev/null /etc/motd
+fi
+if T=$(mktemp /tmp/_motd.XXXXXXXXXX); then
+	sysctl -n kern.version | sed 1q >$T
+	sed -n '/^$/,$p' </etc/motd >>$T
+	cmp -s $T /etc/motd || cp $T /etc/motd
+	rm -f $T
+fi
+"""
+RC_MOTD_NOW = "# PukaraBSD: /etc/motd is the release's file and is not rewritten at boot.\n"
+# Decision CO: every kernel message also goes to an append-only file.
+SYSLOG_LINE = "kern.debug\t\t\t\t\t\t/var/log/kernel\n"
 # Where the site set may put anything else (it must not exist in base).
 SITE_ROOTS = ("/etc/", "/usr/pukara/")
 SITE_FILES = ("/install.site",)
@@ -280,11 +299,13 @@ class Scan:
 
     def __init__(self):
         self.files, self.dirs, self.symlinks, self.wanted = {}, set(), set(), {}
+        self.links = {}   # symbolic link -> its target, as the archive has it
 
     def merge(self, other):
         self.files.update(other.files)
         self.dirs |= other.dirs
         self.symlinks |= other.symlinks
+        self.links.update(other.links)
         self.wanted.update(other.wanted)
 
     def all_dirs(self):
@@ -329,6 +350,7 @@ def scan_archive(tar, label, scan, want):
             continue
         if info.issym():
             scan.symlinks.add(name)
+            scan.links[name] = info.linkname
             continue
         owner = (info.mode & 0o7777, info.uname or "", info.gname or "", info.uid, info.gid)
         if info.isreg():
@@ -548,11 +570,79 @@ def noop_relink_kit():
 def patch_rc(text):
     """OpenBSD's /etc/rc with the early load (RC_EARLY) after the mounts and
     the two steps it moves taken out of their old place."""
-    for anchor in (RC_MOUNTED, RC_LATE):
+    for anchor in (RC_MOUNTED, RC_LATE, RC_MOTD):
         if text.count(anchor) != 1:
             die(f"/etc/rc of the release does not hold this exactly once: {anchor.strip()[:60]!r}")
     text = text.replace(RC_LATE, RC_LATE_NOW)
+    text = text.replace(RC_MOTD, RC_MOTD_NOW)
     return text.replace(RC_MOUNTED, RC_MOUNTED + RC_EARLY)
+
+
+# ---- the table of /etc (decision CV) ------------------------------------------
+
+ETC_CLASSES = os.path.join(ROOT, "scripts", "alpha", "etc-classes.conf")
+ETC_KINDS = ("signed", "local", "runtime", "absent")
+
+
+def read_etc_classes(path):
+    """The hand-made part of the table: [(class, pattern)], class one of
+    ETC_KINDS or "local-link". A pattern is a path under /etc that may end
+    in "*"."""
+    rows = []
+    with open(path, encoding="utf-8") as handle:
+        for number, line in enumerate(handle, 1):
+            words = line.split("#", 1)[0].split()
+            if not words:
+                continue
+            if len(words) not in (2, 3) or words[0] not in ETC_KINDS or (len(words) == 3 and words[2] != "link"):
+                die(f"{path}:{number}: not 'CLASS PATH [link]'")
+            kind, pattern = words[0], words[1]
+            if len(words) == 3:
+                if kind != "local":
+                    die(f"{path}:{number}: only a local entry can be a link")
+                kind = "local-link"
+            if not re.fullmatch(r"/etc/[A-Za-z0-9._/+-]+\*?", pattern):
+                die(f"{path}:{number}: {pattern!r} is not a path under /etc (with '*' only at its end)")
+            if any(pattern == other for _, other in rows):
+                die(f"{path}:{number}: {pattern} is named twice")
+            rows.append((kind, pattern))
+    return rows
+
+
+def etc_class(rows, path):
+    """The class the hand-made table gives `path`, or None."""
+    for kind, pattern in rows:
+        if path == pattern or (pattern.endswith("*") and path.startswith(pattern[:-1])):
+            return kind
+    return None
+
+
+def etc_manifest(rows, files, links):
+    """The signed table /etc/pukara/rc.etc checks at boot. `files`: path ->
+    SHA-256 of every file the sets put under /etc; `links`: path -> target.
+    A file or link that the hand-made table does not name is the release's
+    own and is listed by content."""
+    lines = []
+    for path in sorted(files):
+        if not re.fullmatch(r"/etc/[A-Za-z0-9._/+@,-]+", path):
+            die(f"{path!r}: a name the table of /etc cannot hold")
+        kind = etc_class(rows, path)
+        if kind == "absent":
+            die(f"{path} is in the sets, and scripts/alpha/etc-classes.conf says it must be absent")
+        if kind is None:
+            lines.append(f"SHA256 ({path}) = {files[path]}\n")
+    for path in sorted(links):
+        if not re.fullmatch(r"/etc/[A-Za-z0-9._/+@,-]+", path) or not re.fullmatch(r"[A-Za-z0-9._/+@,-]+", links[path]):
+            die(f"{path!r} -> {links[path]!r}: a link the table of /etc cannot hold")
+        kind = etc_class(rows, path)
+        if kind == "absent":
+            die(f"{path} is in the sets, and scripts/alpha/etc-classes.conf says it must be absent")
+        if kind is None:
+            lines.append(f"LINK ({path}) = {links[path]}\n")
+        elif kind != "local-link":
+            die(f"{path} is a link in the sets, and scripts/alpha/etc-classes.conf calls it {kind}, not 'local ... link'")
+    lines += [f"CLASS {kind} {pattern}\n" for kind, pattern in rows]
+    return "".join(lines)
 
 
 PT_INTERP = 3
@@ -639,7 +729,7 @@ def main():
         if sha256_file(source) != locked(name):
             die(f"{source} is not the file upstream/SHA256.lock names")
         note(f"reading {name}")
-        base.merge(scan_set(source, {"/usr/mdec/BOOTX64.EFI", "/etc/mail/smtpd.conf", "/etc/rc"}))
+        base.merge(scan_set(source, {"/usr/mdec/BOOTX64.EFI", "/etc/mail/smtpd.conf", "/etc/rc", "/etc/syslog.conf"}))
         shutil.copyfile(source, os.path.join(SETS, name))
 
     # ---- the boot loader, signed for Secure Boot ----------------------------
@@ -677,6 +767,17 @@ def main():
     rc_text = rc.decode("utf-8")
     rc_new = patch_rc(rc_text)
     site.add("/etc/rc", rc_new)
+
+    # /etc/syslog.conf with the line for the append-only log (decision CO),
+    # as the release's own file, so that the table of /etc lists it by
+    # content (install.site used to add the line on each machine).
+    syslog_conf = base.wanted.get("/etc/syslog.conf")
+    if syslog_conf is None:
+        die("no /etc/syslog.conf in the base set")
+    syslog_text = syslog_conf.decode("utf-8")
+    if "/var/log/kernel" in syslog_text or not syslog_text.endswith("\n"):
+        die("/etc/syslog.conf of the release already names /var/log/kernel, or does not end a line")
+    site.add("/etc/syslog.conf", syslog_text + SYSLOG_LINE)
     write_text(os.path.join(REPORT, "rc.diff"), "".join(difflib.unified_diff(
         rc_text.splitlines(True), rc_new.splitlines(True), "etc/rc (OpenBSD 8.0)", "etc/rc (PukaraBSD)")))
 
@@ -770,6 +871,29 @@ def main():
     site.add("/etc/pukara/vexec.manifest", manifest)
     with open(manifest_path + ".sig", "rb") as handle:
         site.add("/etc/pukara/vexec.manifest.sig", handle.read())
+
+    # The table of /etc (decision CV): every file and link the sets put
+    # there, with its class; signed, and checked at every boot by
+    # /etc/pukara/rc.etc. Made last, so that it holds every other file of
+    # the site set; the lists and their signatures are checked by signature
+    # (class "signed").
+    classes = read_etc_classes(ETC_CLASSES)
+    etc_files = {name: e.digest for name, e in covered.items() if name.startswith("/etc/")}
+    etc_files.update({name: hashlib.sha256(f.data).hexdigest()
+                      for name, f in site.files.items() if name.startswith("/etc/")})
+    etc_links = {name: target for name, target in base.links.items()
+                 if name.startswith("/etc/") and name not in site.files}
+    for path in ("/etc/pukara/etc.manifest", "/etc/pukara/etc.manifest.sig"):
+        if etc_class(classes, path) != "signed":
+            die(f"scripts/alpha/etc-classes.conf does not call {path} signed")
+    table = etc_manifest(classes, etc_files, etc_links)
+    table_path = os.path.join(REPORT, "etc.manifest")
+    write_text(table_path, table)
+    subprocess.run([signify(), "-S", "-s", release_sec, "-m", table_path,
+                    "-x", table_path + ".sig"], check=True)
+    site.add("/etc/pukara/etc.manifest", table)
+    with open(table_path + ".sig", "rb") as handle:
+        site.add("/etc/pukara/etc.manifest.sig", handle.read())
 
     site.check_against(base)
     known_dirs = base.all_dirs()

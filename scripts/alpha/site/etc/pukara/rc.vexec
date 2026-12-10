@@ -62,4 +62,8 @@ case $after in
 *)	die "the kernel does not hold exactly the $want different hashes of the list: $after" ;;
 esac
 echo "pukara: load-time verification: $after"
+
+# Decision CV: /etc is as the release and this machine's setup left it, or
+# the boot goes no further. The check says what is wrong.
+sh /etc/pukara/rc.etc check || exit 1
 exit 0

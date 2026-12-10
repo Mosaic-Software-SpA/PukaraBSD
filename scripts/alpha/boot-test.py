@@ -23,6 +23,8 @@
 #   shutdown                      halt -p ends QEMU
 #   base-kernel-fallback          /bsd.base boots, has no prototype in it, and rc
 #                                 stops it in single-user mode (fail closed)
+#   etc-fail-closed               CV: a file of /etc changed from /bsd.base's
+#                                 shell stops the next boot of /bsd, which names it
 # --only takes these names, and "gates" or "prototypes" for all of a kind. A
 # step that needs the logged-in guest brings boot and shutdown with it.
 #
@@ -114,7 +116,8 @@ TESTS = "/usr/pukara/share/tests"
 LISTEN_PORT = 2999
 
 FIXED = ("preflight", "secure-boot-refuses-unsigned", "boot", "kernel-identity",
-         "installer-verified", "defaults", "vexec", "cells", "shutdown", "base-kernel-fallback")
+         "installer-verified", "defaults", "vexec", "cells", "shutdown", "base-kernel-fallback",
+         "etc-fail-closed")
 GROUPS = {"gates": "gate:", "prototypes": "prototype:"}
 NEEDS_NO_IMAGE = ("preflight", "secure-boot-refuses-unsigned")
 
@@ -242,7 +245,7 @@ def step_order(gates, crates):
     return (["preflight", "secure-boot-refuses-unsigned", "boot", "kernel-identity",
              "installer-verified", "defaults"] + [f"gate:{g}" for g in gates]
             + ["vexec", "cells"] + [f"prototype:{c}" for c in crates]
-            + ["shutdown", "base-kernel-fallback"])
+            + ["shutdown", "base-kernel-fallback", "etc-fail-closed"])
 
 
 class Report:
@@ -1137,7 +1140,7 @@ def step_shutdown(run, shell):
 
 
 def session(run):
-    names = run.order()[2:-1]   # boot ... shutdown
+    names = run.order()[2:-2]   # boot ... shutdown
     if not any(run.selected(name) for name in names):
         for name in names:
             run.report.add(name, SKIP, NOT_SELECTED)
@@ -1154,7 +1157,7 @@ def session(run):
             "boot", lambda suffix: boot_session(run, "boot" + suffix, fresh=bool(suffix)))
     except GuestError as error:
         run.report.add("boot", FAIL, str(error), console_tail(run.boot_log) if run.boot_log else "")
-        for name in run.order()[3:-1]:
+        for name in run.order()[3:-2]:
             run.report.add(name, SKIP, "no shell: the boot step failed")
         return
     run.report.add("boot", PASS, evidence + (f"; {retried}" if retried else ""), detail)
@@ -1285,6 +1288,91 @@ def base_kernel(run):
     run.report.add(step, result, note + (f"; {retried}" if retried else ""), detail)
 
 
+# ---- 13. etc-fail-closed -------------------------------------------------------
+
+# The file the trial changes, and what the boot must say about it.
+ETC_VICTIM = "/etc/pf.conf"
+ETC_SAID = (ETC_VICTIM + " is not the file of the release",
+            "/etc IS NOT AS THE RELEASE AND THIS MACHINE'S SETUP LEFT IT")
+
+
+def etc_attempt(run, label, fresh=False):
+    # Somebody with the console and the passphrase boots the repair kernel
+    # (securelevel 0 in its shell), changes a file of /etc and leaves it
+    # immutable as it was. The next boot of /bsd must stop and name the file.
+    vm, evidence, detail = boot_image(run, label + "-change", kernel="/bsd.base", fresh=fresh, stop_wanted=True)
+    shell = Shell(run, vm)
+    shell.note(detail)
+    checks = Checks(shell)
+    changed = False
+    try:
+        status, before = shell.out(f"sha256 -q {ETC_VICTIM}")
+        status, output = shell.out(
+            f"chflags noschg {ETC_VICTIM} && echo '# boot-test: one line more' >>{ETC_VICTIM} && "
+            f"chflags schg {ETC_VICTIM} && sync && sha256 -q {ETC_VICTIM}")
+        changed = status == 0 and last_line(output) != last_line(before)
+        checks.check(changed, f"{ETC_VICTIM} changed from the shell of /bsd.base and made immutable again"
+                     if changed else f"{ETC_VICTIM} could not be changed (exit {status}: {last_line(output)})")
+        checks.ok(f"halt -p ended QEMU after {halt(run, vm)} s")
+    except GuestEnded as error:
+        if error.reason:
+            raise
+        checks.bad(str(error))
+    except GuestError as error:
+        checks.bad(str(error))
+    finally:
+        vm.stop()
+    if not changed:
+        result, note = checks.outcome()
+        return result, f"{evidence}; {note}", shell.take()
+    first = shell.take()
+    vm, evidence2, detail = boot_image(run, label + "-boot", stop_wanted=True)
+    shell = Shell(run, vm)
+    shell.note(detail)
+    checks2 = Checks(shell)
+    try:
+        for text in ETC_SAID:
+            checks2.check(text in detail, f"the boot said: {text}" if text in detail
+                          else f"the console does not show: {text}")
+        in_force = "load-time verification: mode=enforce" in detail
+        checks2.check(in_force, "load-time verification was in force before /etc was checked" if in_force
+                      else "the console does not show load-time verification in force before the check")
+        _, level = shell.out("sysctl -n kern.securelevel")
+        checks2.check(level.strip() == "0", f"securelevel {level.strip()} in the single-user shell")
+        checks2.ok(f"halt -p ended QEMU after {halt(run, vm)} s")
+    except GuestEnded as error:
+        if error.reason:
+            raise
+        checks2.bad(str(error))
+    except GuestError as error:
+        checks2.bad(str(error))
+    finally:
+        vm.stop()
+    result1, note1 = checks.outcome()
+    result2, note2 = checks2.outcome()
+    result = PASS if result1 == PASS and result2 == PASS else FAIL
+    return result, f"{evidence}; {note1}; then /bsd: {evidence2}; {note2}", first + shell.take()
+
+
+def etc_fail_closed(run):
+    step = "etc-fail-closed"
+    run.report.begin(step)
+    if not run.selected(step):
+        return run.report.add(step, SKIP, NOT_SELECTED)
+    if run.missing:
+        return run.report.add(step, SKIP, NO_IMAGE)
+    if not run.tools_ok:
+        return run.report.add(step, SKIP, "host tools are missing (see preflight)")
+    if run.one_kernel:
+        return run.report.add(step, FAIL, "/bsd.base is the same file as /bsd: there is no shell to change /etc from")
+    try:
+        (result, note, detail), retried = twice(
+            step, lambda suffix: etc_attempt(run, "etc" + suffix, fresh=bool(suffix)))
+    except GuestError as error:
+        return run.report.add(step, FAIL, str(error), console_tail(run.boot_log) if run.boot_log else "")
+    run.report.add(step, result, note + (f"; {retried}" if retried else ""), detail)
+
+
 # ---- the end -----------------------------------------------------------------
 
 def scrub_files(paths, secrets):
@@ -1407,7 +1495,7 @@ def main():
     say(f"run {run.stamp}: details will be in {rel(run.summary)}")
     interrupted = None
     try:
-        for phase in (preflight, secure_boot, session, base_kernel):
+        for phase in (preflight, secure_boot, session, base_kernel, etc_fail_closed):
             try:
                 phase(run)
             except Exception as error:

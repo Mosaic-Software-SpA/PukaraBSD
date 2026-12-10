@@ -709,7 +709,7 @@ def first_boot(name, passphrase, password):
             raise GuestError(f"{name}: the boot loader did not accept the passphrase; see {vm.log_path}")
         # "panic: " at the start of a line is the kernel's; /etc/rc prints
         # "ddb.panic: 1 -> 0" when it applies sysctl.conf, which is not one.
-        found = vm.expect([r"login: ", r"[\r\n]panic: ", r"ddb\{\d+\}> ", r"root device",
+        found = vm.expect([r"[\r\n]login: ", r"[\r\n]panic: ", r"ddb\{\d+\}> ", r"root device",
                            r"Enter pathname of shell"], timeout=timeout(1800))
         if found != 0:
             raise GuestError(f"{name}: the system did not come up to login; see {vm.log_path}")
