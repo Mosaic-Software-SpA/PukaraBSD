@@ -1,0 +1,55 @@
+PukaraBSD PROTOTYPE patch 0102: no wxallowed added by a remount
+
+Status: PROTOTYPE of the alpha pass (decision CN, second half). Not
+reviewed.
+Applies to: OpenBSD 8.0 with kernel errata and patches 0001-0003 and 0101
+(patch -p1 in /usr/src).
+
+At securelevel 2 or more, mount(2) with MNT_UPDATE refuses (EPERM) to add
+wxallowed to a file system that is mounted without it, and logs the
+refusal. No file system of the host has the option (install.site takes it
+off /etc/fstab), and in the R11 trial root at securelevel 2 put it back
+with "mount -u -o wxallowed". A file system that has the option keeps it
+and can drop it.
+
+Not covered: a new mount with wxallowed at securelevel 2 (a program run
+from it in the host context still has to be on the verification list);
+the other options an update can take away at securelevel 2 (noexec,
+nosuid, nodev), which no decision covers yet.
+
+diff --git a/sys/kern/vfs_syscalls.c b/sys/kern/vfs_syscalls.c
+index 7a9637f..25b01da 100644
+--- a/sys/kern/vfs_syscalls.c
++++ b/sys/kern/vfs_syscalls.c
+@@ -58,6 +58,7 @@
+ #include <sys/specdev.h>
+ #include <sys/resourcevar.h>
+ #include <sys/signalvar.h>
++#include <sys/syslog.h>
+ 
+ #include <sys/syscallargs.h>
+ 
+@@ -148,6 +149,23 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+ 		}
+ 
+ 		mntflag = mp->mnt_flag;
++		/*
++		 * PukaraBSD: at securelevel 2 or more an update cannot add
++		 * wxallowed to a file system that is mounted without it. No
++		 * file system of the host has the option, and root must not
++		 * be able to put it back on a running system. A file system
++		 * that has the option keeps it and can drop it.
++		 */
++		if (securelevel >= 2 && (flags & MNT_WXALLOWED) &&
++		    (mp->mnt_flag & MNT_WXALLOWED) == 0) {
++			log(LOG_WARNING, "mount: refused wxallowed on %s by "
++			    "%s[%d] uid %u: securelevel %d\n", fspath,
++			    p->p_p->ps_comm, p->p_p->ps_pid,
++			    p->p_ucred->cr_uid, securelevel);
++			vput(vp);
++			error = EPERM;
++			goto fail;
++		}
+ 		/*
+ 		 * We only allow the filesystem to be reloaded if it
+ 		 * is currently mounted read-only.

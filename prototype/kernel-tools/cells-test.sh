@@ -142,6 +142,54 @@ sysctl kern.global_ptrace=$gp >/dev/null 2>&1 ||
 $K as-user $U $U /bin/sleep 600 &
 ph=$!
 sleep 1
+# What the kernel answers about that process to requests that need more
+# than its existence (ptrace on a process that is not traced, a SIGIO owner,
+# ktrace): from a cell every answer must be the one an unused process ID
+# gets, or the answer itself shows that the process exists. The control: the
+# same user outside a cell gets other answers for the process than for the
+# unused ID, so the requests can tell the two apart.
+free=99990
+while kill -0 $free 2>/dev/null || [ -n "$(ps -o pid= -p $free 2>/dev/null)" ]; do free=$((free - 1)); done
+there=$($K as-user $U $U $K try-answers $ph 2>&1)
+none=$($K as-user $U $U $K try-answers $free 2>&1)
+if [ -n "$there" ] && [ "$there" != "$none" ] &&
+    [ "$(echo "$none" | grep -vc ': No such process$')" = 0 ]; then
+	ok "control: outside a cell, the answers about a process differ from those about an unused ID"
+else
+	bad "control: outside a cell the answers do not tell a process from an unused ID: '$there' / '$none'"
+fi
+in_there=$($K cell-exec $B $U $U $K try-answers $ph 2>&1)
+in_none=$($K cell-exec $B $U $U $K try-answers $free 2>&1)
+if [ -n "$in_there" ] && [ "$in_there" = "$in_none" ] && [ "$in_none" = "$none" ]; then
+	ok "from cell $B, every answer about a host process is the answer for an unused ID ($(echo "$in_there" | grep -c .) requests)"
+else
+	bad "from cell $B, the answers about a host process differ from those about an unused ID: '$in_there' / '$in_none'"
+fi
+in_other=$($K cell-exec $B $U $U $K try-answers $pa 2>&1)
+[ "$in_other" = "$in_none" ] &&
+    ok "from cell $B, the same holds for a process of cell $A" ||
+    bad "from cell $B, the answers about a process of cell $A differ from those about an unused ID: '$in_other'"
+
+# The parent. The first process of a cell has its parent outside: it is not
+# told that parent's ID (0, not the ID of a host process). Inside the cell a
+# child is told its parent, as anywhere. The control: outside a cell the
+# same command is told a parent ID that is not 0.
+got=$($K as-user $U $U /bin/sh -c 'echo $PPID; :' 2>&1)
+case $got in
+''|0|*[!0-9]*) bad "control: outside a cell a shell's parent ID is '$got'" ;;
+*) ok "control: outside a cell a shell is told its parent's ID" ;;
+esac
+got=$($K cell-exec $B $U $U /bin/sh -c 'echo $PPID; :' 2>&1)
+[ "$got" = 0 ] && ok "the first process of a cell is not told its parent's ID (0)" ||
+    bad "the first process of a cell is told the parent ID '$got'"
+got=$($K cell-exec $B $U $U /bin/sh -c 'ps -o ppid= -p $$; :' 2>&1 | tr -d ' ')
+[ "$got" = 0 ] && ok "nor does the process listing give it" ||
+    bad "the process listing gives the first process of a cell the parent ID '$got'"
+got=$($K cell-exec $B $U $U /bin/sh -c 'echo $$; /bin/sh -c "echo \$PPID; :"; :' 2>&1 | tr '\n' ' ')
+set -- $got
+[ $# = 2 ] && [ "$1" = "$2" ] && [ "$1" != 0 ] &&
+    ok "inside a cell a child is told its parent's ID" ||
+    bad "inside a cell: the parent's ID and what its child is told: '$got'"
 yes "outside a cell, the same user may signal its own host process" $K as-user $U $U /bin/kill -0 $ph
 got=$($K cell-exec $B $U $U /bin/kill -0 $ph 2>&1)
 case $got in
@@ -344,6 +392,45 @@ secs=$((t1 - t0 + 1))
     ok "41 refusals in $secs s: $lines lines logged, $left counted as not logged" ||
     bad "41 refusals in $secs s: $lines lines logged, $left counted as not logged"
 
+# ---- nothing of the host goes in --------------------------------------------
+# A process that has a child, or traces a process, is refused at the exec
+# that enters a cell: inside, it would keep a hold on a host process. The
+# control is the unchecked launcher's first check above: the same entry
+# without the child runs.
+sleep 1
+for how in child tracee; do
+	got=$($K cell-exec-holding $how $A $U $U /usr/bin/true 2>&1)
+	st=$?
+	case $st:$got in
+	"126:pukara-kctl: exec /usr/bin/true: Operation not permitted")
+		ok "a process that holds a host process ($how) does not enter a cell" ;;
+	*) bad "entering a cell while holding a host process ($how): exit $st: '$got'" ;;
+	esac
+done
+logged "the kernel logs why" \
+    "cell: refused exec into cell $A $said uid $U: it has child processes, or traces a process\$"
+
+# ---- the table of dying cells ------------------------------------------------
+# More cells are killed than the table once held (64): every kill succeeds,
+# each killed cell stays closed, and a cell that was not killed still opens.
+Z=$((700000 + ($$ % 1000) * 100))
+i=0 notkilled=''
+while [ $i -lt 70 ]; do
+	$K cell-kill $((Z + i)) >/dev/null 2>&1 || notkilled="$notkilled $((Z + i))"
+	i=$((i + 1))
+done
+[ -z "$notkilled" ] && ok "70 cells are killed one after the other" ||
+    bad "cells that could not be killed:$notkilled"
+closed=0
+for i in 0 1 33 64 69; do
+	got=$($K cell-exec $((Z + i)) $U $U /usr/bin/true 2>&1)
+	case $got in *"Device busy"*) closed=$((closed + 1)) ;; esac
+done
+[ $closed = 5 ] && ok "the killed cells stay closed (5 of them tried)" ||
+    bad "only $closed of 5 killed cells refuse entry"
+yes "control: a cell beside them that was not killed opens" \
+    $K cell-exec $((Z + 70)) $U $U /usr/bin/true
+
 # The set-user-ID copy of id also runs outside a cell, where load-time
 # verification in enforce mode (as on the image) runs only a listed file that
 # cannot change: the copy has id's content, and is made immutable too. It is
@@ -411,11 +498,47 @@ ctl=$($K as-user $U $U $K cell-kill $C 2>&1)
 ctl="exit $?: $ctl"
 ordinary "rule 7: inside a cell another cell cannot be killed" "$got" "$ctl"
 
+# ---- the cap ------------------------------------------------------------------
+# One cap bounds the threads of a cell. A process that makes threads until
+# it is refused stops at the cap; outside a cell the same process is not
+# stopped there (the control).
+cap=$($K cell-maxproc)
+E=$((A + 4))
+got=$($K as-user $U $U $K try-threads $((cap + 20)) 2>&1)
+[ "$got" = "threads made: $((cap + 20)) of $((cap + 20))" ] &&
+    ok "control: outside a cell a process makes $((cap + 20)) threads" ||
+    bad "control: outside a cell: '$got'"
+got=$($K cell-exec $E $U $U $K try-threads $((cap + 20)) 2>&1)
+[ "$got" = "threads made: $((cap - 1)) of $((cap + 20)), then: Resource temporarily unavailable" ] &&
+    ok "in a cell a process is refused its thread number $((cap + 1)) (cap $cap)" ||
+    bad "in a cell, with the cap at $cap: '$got'"
+
 # ---- destroying a cell -----------------------------------------------------
-# A process that forks as fast as it can; killing the cell must still end.
-$K cell-exec $A $U $U /bin/sh -c 'while :; do /bin/sleep 600 & done' >/dev/null 2>&1 &
-sleep 2
+# Four loops in cell A fork as fast as they can, at the same time. The cell
+# fills to the cap and never passes it; a process from outside is refused
+# entry while it is full; and killing the cell must still end.
+i=0
+while [ $i -lt 4 ]; do
+	$K cell-exec $A $U $U /bin/sh -c 'while :; do /bin/sleep 600 & done' >/dev/null 2>&1 &
+	i=$((i + 1))
+done
+most=0 i=0
+while [ $i -lt 20 ]; do
+	sleep 1
+	n=$($K cell-count $A)
+	[ "$n" -gt $most ] && most=$n
+	i=$((i + 1))
+done
 before=$($K cell-count $A)
+[ "$most" = "$cap" ] && ok "four fork loops fill cell $A to the cap of $cap and never pass it (20 counts)" ||
+    bad "four fork loops in cell $A: the most processes counted was $most, the cap is $cap"
+sleep 1
+got=$($K cell-exec $A $U $U /usr/bin/true 2>&1)
+case $got in
+*"Resource temporarily unavailable"*) ok "a full cell takes no process from outside" ;;
+*) bad "entering the full cell $A: '$got'" ;;
+esac
+logged "the kernel logs why" "cell: refused exec into cell $A $said uid $U: the cell is full\$"
 [ "$before" -gt 2 ] && ok "cell $A now has $before processes" ||
     bad "the fork loop did not start ($before processes)"
 yes "the host kills cell $A" $K cell-kill $A

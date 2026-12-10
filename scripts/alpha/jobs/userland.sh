@@ -62,7 +62,7 @@ log "pukara-kctl"
 # for load-time verification is closed, when a dynamically linked program
 # would take its libraries from /usr/lib and /var/run/ld.so.hints unchecked.
 # make-release.py refuses a pukara-kctl that asks for ld.so.
-if as_build kernel-tools "cc -O2 -pipe -Wall -Wextra -Werror -static -pie -o pukara-kctl pukara-kctl.c" \
+if as_build kernel-tools "cc -O2 -pipe -Wall -Wextra -Werror -static -pie -o pukara-kctl pukara-kctl.c -lpthread" \
     >$OUT/build-pukara-kctl.log 2>&1; then
 	cp $WORK/prototype/kernel-tools/pukara-kctl $OUT/bin/
 	echo "pukara-kctl build pass" | tee -a $OUT/tests.txt

@@ -11,7 +11,8 @@ What it adds, all in the new sys/kern/kern_pukara.c and sys/sys/pukara.h,
 with small hooks elsewhere:
 
 Cells (decision S), the smallest form:
-- struct process gets ps_cell and ps_cellnext, both copied at fork.
+- struct process gets ps_cell and ps_cellnext, both copied at fork, and
+  ps_cellpending, which is not.
 - Root outside every cell names, through sysctl kern.pukara, the cell that
   its process enters at the next exec. A process that is in a cell can
   never change or drop it.
@@ -21,17 +22,33 @@ Cells (decision S), the smallest form:
   thread; it logs each refusal and ignores set-user-ID and set-group-ID
   bits; suser() fails inside a cell. So there is no root and no
   privileged group in a cell.
+- The exec that enters a cell is also refused, and logged, while the
+  process has a child, or once was the parent of a process that another
+  now traces, or traces a process itself (a traced process is a child of
+  its tracer): it takes no hold on a host process in with it. And it is
+  refused while the cell is full.
 - A process outside the caller's cell does not exist for it: kill(2) and
-  cansignal(), getpgid, getsid, getpriority and setpriority, the two
-  ptrace permission checks, ktrace, EVFILT_PROC, F_SETOWN (SIGIO), the
-  kern.proc listing, kern.proc_args, proc_cwd, proc_vmmap,
-  proc_nobroadcastkill and kern.file. Inside a cell, kern.file by file
-  lists nothing. The host (cell 0) sees every cell.
+  cansignal(), getpgid, getsid, getpriority and setpriority, every ptrace
+  request, ktrace, EVFILT_PROC, F_SETOWN (SIGIO), the kern.proc listing,
+  kern.proc_args, proc_cwd, proc_vmmap, proc_nobroadcastkill and
+  kern.file. The answer is the one an unused process ID gets (ESRCH), and
+  it comes before any other test, so that no answer shows that the
+  process exists. Inside a cell, kern.file by file lists nothing, and
+  getppid and the kern.proc listing give 0 for a parent outside the cell
+  (the ID of init is given as it is: every orphan has it). The host
+  (cell 0) sees every cell.
 - One sysctl kills every process of a cell and marks the cell as dying, so
-  that fork fails there and the killing ends. A child that fork made while
-  the kill ran, and a process whose exec enters the cell, get SIGKILL
-  before they run. fork also enforces one cap on the number of processes
-  in a cell, which can only be lowered.
+  that fork and thread creation fail there and the killing ends. A child
+  that fork made while the kill ran, and a process whose exec enters the
+  cell, get SIGKILL before they run. The table of dying cells grows as
+  needed (four bytes for each cell ever killed), so a kill is not refused
+  for want of room.
+- One cap, which can only be lowered, bounds the threads of a cell (a
+  process has at least one). fork, thread creation and the exec that
+  enters a cell keep it: what each of them allows is counted from its
+  test on, so those running at the same time see each other. No step
+  that adds to a cell leaves it above the cap; lowering the cap below
+  what a cell holds removes nothing.
 
 Load-time verification (decision K), the smallest form:
 - A table of SHA-256 values is filled through sysctl while the mode is
@@ -61,11 +78,13 @@ BR); nothing is relinked, because a relinked file would not match a list
 made at release time (decision U needs a TPM driver).
 
 Known limits, left as they are in this prototype:
-- The table of dying cells has 64 entries and never shrinks: after 64
-  kills no other cell can be killed until reboot, and a killed cell number
-  is never used again.
-- The cap is tested before fork sleeps, so concurrent forks can pass it;
-  threads are not counted.
+- The table of dying cells never shrinks, and a killed cell number is
+  never used again.
+- The cap is counted by walking the process list at every fork, thread
+  creation and entry. Two that race for the last place may both be
+  refused (EAGAIN).
+- A process that enters a cell keeps its session, process group and open
+  descriptors, as before.
 - Files are hashed when opened or mapped, not at page-in: whoever can
   write the raw disk, remount a file system read-write, or rewrite the
   store under a read-only file system (a vnd(4) image's file) changes
@@ -80,11 +99,8 @@ Known limits, left as they are in this prototype:
   covered (the amd64 base system has none).
 - An ld.so that is not listed is refused after exec's point of no return:
   the process is killed instead of getting an error.
-- A tracer that execs into a cell keeps its control requests over a host
-  process that it already traces.
 - A batch of hashes that fails half way leaves its first part in the table.
 - The table (4 MiB) is allocated at boot with malloc.
-- Files are hashed with the kernel lock held.
 
 The version line gains "+prototype" so that a kernel carrying this patch
 cannot be mistaken for one without it.
@@ -250,7 +266,7 @@ index 3f5c946..9991ff2 100644
  		p->p_pledge = pr->ps_execpledge;
  		pr->ps_pledge = pr->ps_execpledge;
 diff --git a/sys/kern/kern_fork.c b/sys/kern/kern_fork.c
-index de3d888..abbfda2 100644
+index de3d888..9121ff1 100644
 --- a/sys/kern/kern_fork.c
 +++ b/sys/kern/kern_fork.c
 @@ -45,6 +45,7 @@
@@ -261,19 +277,31 @@ index de3d888..abbfda2 100644
  #include <sys/vnode.h>
  #include <sys/vmmeter.h>
  #include <sys/acct.h>
-@@ -365,6 +366,11 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
- 	    | FORK_SYSTEM)) == 0);
- 	KASSERT(func != NULL);
+@@ -392,8 +393,23 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
+ 		return EAGAIN;
+ 	}
  
-+	/* PukaraBSD prototype: a dying or full cell gets no new process. */
-+	if ((flags & FORK_SYSTEM) == 0 &&
-+	    cell_fork_allowed(curpr) != 0)
++	/*
++	 * PukaraBSD prototype: a dying or full cell gets no new process.
++	 * Asked after the other limits, so that what it allows, and counts
++	 * as being made from here on, is given back in two places only:
++	 * just below, and by cell_fork_child() when the child is complete.
++	 */
++	if ((flags & FORK_SYSTEM) == 0 && cell_fork_allowed(curpr) != 0) {
++		(void)chgproccnt(uid, -1);
++		nprocesses--;
++		atomic_dec_int(&nthreads);
 +		return (EAGAIN);
++	}
 +
- 	if ((error = fork_check_maxthread(uid)))
- 		return error;
- 
-@@ -481,6 +487,14 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
+ 	uaddr = uvm_uarea_alloc();
+ 	if (uaddr == 0) {
++		if ((flags & FORK_SYSTEM) == 0)
++			cell_pending_done(curpr);
+ 		(void)chgproccnt(uid, -1);
+ 		nprocesses--;
+ 		atomic_dec_int(&nthreads);
+@@ -481,6 +497,14 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
  	pr->ps_acflag = AFORK;
  	atomic_clearbits_int(&pr->ps_flags, PS_EMBRYO);
  
@@ -283,13 +311,42 @@ index de3d888..abbfda2 100644
 +	 * yet runnable, so a signal now is taken before it runs.
 +	 */
 +	if ((flags & FORK_SYSTEM) == 0)
-+		cell_fork_child(pr);
++		cell_fork_child(curpr, pr);
 +
  	/*
  	 * Idle threads are just assigned to the CPU but not added
  	 * to any runqueue.
+@@ -553,8 +577,18 @@ thread_fork(struct proc *curp, void *stack, void *tcb, pid_t *tidptr,
+ 	if ((error = fork_check_maxthread(curp->p_ucred->cr_ruid)))
+ 		return error;
+ 
++	/*
++	 * PukaraBSD prototype: a thread counts toward the cell's cap as a
++	 * process does, and a dying cell gets no new thread.
++	 */
++	if (cell_fork_allowed(pr) != 0) {
++		atomic_dec_int(&nthreads);
++		return EAGAIN;
++	}
++
+ 	uaddr = uvm_uarea_alloc();
+ 	if (uaddr == 0) {
++		cell_pending_done(pr);
+ 		atomic_dec_int(&nthreads);
+ 		return ENOMEM;
+ 	}
+@@ -602,6 +636,9 @@ thread_fork(struct proc *curp, void *stack, void *tcb, pid_t *tidptr,
+ 	}
+ 	mtx_leave(&pr->ps_mtx);
+ 
++	/* PukaraBSD prototype: the thread is counted; see above. */
++	cell_pending_done(pr);
++
+ 	/*
+ 	 * Return tid to parent thread and copy it out to userspace
+ 	 */
 diff --git a/sys/kern/kern_ktrace.c b/sys/kern/kern_ktrace.c
-index 084d48c..8763719 100644
+index 084d48c..03e9ad5 100644
 --- a/sys/kern/kern_ktrace.c
 +++ b/sys/kern/kern_ktrace.c
 @@ -45,6 +45,7 @@
@@ -300,7 +357,37 @@ index 084d48c..8763719 100644
  
  #include <sys/mount.h>
  #include <sys/syscall.h>
-@@ -727,6 +728,10 @@ ktrcanset(struct proc *callp, struct process *targetpr)
+@@ -498,6 +499,14 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
+ 			error = ESRCH;
+ 			goto done;
+ 		}
++		/*
++		 * PukaraBSD prototype: a group with no member in the
++		 * caller's cell does not exist for it.
++		 */
++		if (cell_pgrp_error(p->p_p, pg) == ESRCH) {
++			error = ESRCH;
++			goto done;
++		}
+ 		LIST_FOREACH(pr, &pg->pg_members, ps_pglist) {
+ 			if (descend)
+ 				ret |= ktrsetchildren(p, pr, ops, facs, vp,
+@@ -514,6 +523,14 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
+ 			error = ESRCH;
+ 			goto done;
+ 		}
++		/*
++		 * PukaraBSD prototype: outside the caller's cell, no such
++		 * process.
++		 */
++		if (!cell_visible(p->p_p, pr)) {
++			error = ESRCH;
++			goto done;
++		}
+ 		if (descend)
+ 			ret |= ktrsetchildren(p, pr, ops, facs, vp, cred);
+ 		else
+@@ -727,6 +744,10 @@ ktrcanset(struct proc *callp, struct process *targetpr)
  	struct ucred *caller = callp->p_ucred;
  	struct ucred *target = targetpr->ps_ucred;
  
@@ -312,7 +399,7 @@ index 084d48c..8763719 100644
  	    target->cr_ruid == target->cr_svuid &&
  	    caller->cr_rgid == target->cr_rgid &&	/* XXX */
 diff --git a/sys/kern/kern_prot.c b/sys/kern/kern_prot.c
-index 39298a6..2baba01 100644
+index 39298a6..8f7385a 100644
 --- a/sys/kern/kern_prot.c
 +++ b/sys/kern/kern_prot.c
 @@ -48,6 +48,7 @@
@@ -323,7 +410,25 @@ index 39298a6..2baba01 100644
  
  #include <sys/mount.h>
  #include <sys/syscallargs.h>
-@@ -113,6 +114,9 @@ sys_getpgid(struct proc *curp, void *v, register_t *retval)
+@@ -83,6 +84,17 @@ int
+ sys_getppid(struct proc *p, void *v, register_t *retval)
+ {
+ 
++	/*
++	 * PukaraBSD prototype: in a cell, a parent outside the cell is not
++	 * named (cell_ppid()). The host's processes take the usual path.
++	 */
++	if (p->p_p->ps_cell != 0) {
++		KERNEL_LOCK();
++		*retval = cell_ppid(p->p_p, p->p_p);
++		KERNEL_UNLOCK();
++		return (0);
++	}
++
+ 	mtx_enter(&p->p_p->ps_mtx);
+ 	*retval = p->p_p->ps_ppid;
+ 	mtx_leave(&p->p_p->ps_mtx);
+@@ -113,6 +125,9 @@ sys_getpgid(struct proc *curp, void *v, register_t *retval)
  		goto found;
  	if ((targpr = prfind(SCARG(uap, pid))) == NULL)
  		return (ESRCH);
@@ -333,7 +438,7 @@ index 39298a6..2baba01 100644
  	if (targpr->ps_session != curp->p_p->ps_session)
  		return (EPERM);
  found:
-@@ -132,6 +136,9 @@ sys_getsid(struct proc *curp, void *v, register_t *retval)
+@@ -132,6 +147,9 @@ sys_getsid(struct proc *curp, void *v, register_t *retval)
  		goto found;
  	if ((targpr = prfind(SCARG(uap, pid))) == NULL)
  		return (ESRCH);
@@ -343,7 +448,7 @@ index 39298a6..2baba01 100644
  	if (targpr->ps_session != curp->p_p->ps_session)
  		return (EPERM);
  found:
-@@ -921,6 +928,13 @@ suser(struct proc *p)
+@@ -921,6 +939,13 @@ suser(struct proc *p)
  {
  	struct ucred *cred = p->p_ucred;
  
@@ -359,10 +464,10 @@ index 39298a6..2baba01 100644
  	return (EPERM);
 diff --git a/sys/kern/kern_pukara.c b/sys/kern/kern_pukara.c
 new file mode 100644
-index 0000000..6269d2b
+index 0000000..2c43f7a
 --- /dev/null
 +++ b/sys/kern/kern_pukara.c
-@@ -0,0 +1,870 @@
+@@ -0,0 +1,1046 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for, and
@@ -416,13 +521,15 @@ index 0000000..6269d2b
 + * point of exec, when it has one thread; ps_cellnext is written by the
 + * process itself through sysctl. Other processes only read ps_cell, and a
 + * reader that races the single write sees 0 or the final value. The list
-+ * of dying cells and the process list are used under the kernel lock;
-+ * exec and fork hold it where they call in here.
++ * of dying cells, the process list and ps_cellpending are used under the
++ * kernel lock; exec, fork and thread creation hold it where they call in
++ * here.
 + */
 +
-+int	cell_maxproc = 256;		/* [K] most processes in one cell */
-+u_int	cell_dying[PUKARA_CELL_MAXDYING];	/* [K] cells being destroyed */
-+int	cell_ndying;			/* [K] */
++int	cell_maxproc = 256;		/* [K] most threads in one cell */
++u_int	*cell_dying;			/* [K] cells being destroyed, sorted */
++size_t	cell_ndying;			/* [K] entries used */
++size_t	cell_dyingsize;			/* [K] entries allocated */
 +
 +/*
 + * May a process in the cell of `from' see, signal or trace `to'?
@@ -434,59 +541,198 @@ index 0000000..6269d2b
 +	return (from->ps_cell == 0 || from->ps_cell == to->ps_cell);
 +}
 +
++/*
++ * What a caller in the cell of `from' is told about a process group it
++ * names: 0 if every member is in its cell, ESRCH if none is (the group
++ * does not exist for it, as an unused number would not), EPERM if only
++ * some are (it knows the group, having members in it).
++ */
++int
++cell_pgrp_error(struct process *from, struct pgrp *pgrp)
++{
++	struct process *pr;
++	int seen = 0, hidden = 0;
++
++	LIST_FOREACH(pr, &pgrp->pg_members, ps_pglist) {
++		if (cell_visible(from, pr))
++			seen = 1;
++		else
++			hidden = 1;
++	}
++	if (!hidden)
++		return (0);
++	return (seen ? EPERM : ESRCH);
++}
++
++/*
++ * The parent process ID of `pr' as `from' may know it. Inside a cell a
++ * parent outside the cell is not named: the answer is 0, "no parent you
++ * can see". init is the exception, since every orphan belongs to it and
++ * its ID says nothing. Called with the kernel lock held, which keeps
++ * ps_pptr in place.
++ */
++pid_t
++cell_ppid(struct process *from, struct process *pr)
++{
++	struct process *parent = pr->ps_pptr;
++
++	KERNEL_ASSERT_LOCKED();
++	if (from->ps_cell == 0 || parent == NULL || parent == initprocess ||
++	    parent->ps_cell == from->ps_cell)
++		return (pr->ps_ppid);
++	return (0);
++}
++
++/* The dying cells are kept sorted. */
 +static int
 +cell_is_dying(u_int cell)
 +{
-+	int i;
++	size_t low = 0, high = cell_ndying, mid;
 +
-+	for (i = 0; i < cell_ndying; i++)
-+		if (cell_dying[i] == cell)
++	while (low < high) {
++		mid = low + (high - low) / 2;
++		if (cell_dying[mid] == cell)
 +			return (1);
++		if (cell_dying[mid] < cell)
++			low = mid + 1;
++		else
++			high = mid;
++	}
 +	return (0);
 +}
 +
 +/*
-+ * Called by fork with the kernel lock held. A cell that is being destroyed
-+ * gets no new process, so that killing it ends; and a cell has a cap on
-+ * its processes, counted by walking the process list (slow, and enough for
-+ * a prototype).
++ * Put `cell' among the dying cells, for good. The table grows as needed
++ * (four bytes for each cell ever killed), so a kill is not refused for
++ * want of room; ENOMEM only if the kernel cannot give that memory.
++ * Called with the kernel lock held; malloc may sleep, so the table is
++ * looked at again afterwards.
++ */
++static int
++cell_dying_add(u_int cell)
++{
++	u_int *new, *old;
++	size_t i, newsize, oldsize;
++
++	KERNEL_ASSERT_LOCKED();
++	while (!cell_is_dying(cell) && cell_ndying >= cell_dyingsize) {
++		oldsize = cell_dyingsize;
++		newsize = oldsize != 0 ? oldsize * 2 : PUKARA_CELL_DYINGSTEP;
++		new = mallocarray(newsize, sizeof(*new), M_DEVBUF,
++		    M_WAITOK | M_CANFAIL);
++		if (new == NULL)
++			return (ENOMEM);
++		if (cell_dyingsize != oldsize) {
++			/* Another kill made it grow while this one slept. */
++			free(new, M_DEVBUF, newsize * sizeof(*new));
++			continue;
++		}
++		if (cell_ndying != 0)
++			memcpy(new, cell_dying, cell_ndying * sizeof(*new));
++		old = cell_dying;
++		cell_dying = new;
++		cell_dyingsize = newsize;
++		free(old, M_DEVBUF, oldsize * sizeof(*old));
++	}
++	if (cell_is_dying(cell))
++		return (0);
++	for (i = cell_ndying; i > 0 && cell_dying[i - 1] > cell; i--)
++		cell_dying[i] = cell_dying[i - 1];
++	cell_dying[i] = cell;
++	cell_ndying++;
++	return (0);
++}
++
++/*
++ * How many threads `cell' holds or is about to hold: the threads of its
++ * processes, the children and threads being made there (ps_cellpending:
++ * counted from the test until they are on the lists, since making them
++ * sleeps), and each process outside that is in the middle of an exec
++ * that enters the cell. `self' is not counted as entering: it is the one
++ * asking. Called with the kernel lock held. A walk of the process list,
++ * slow and enough for a prototype.
++ */
++static u_int
++cell_population(u_int cell, struct process *self)
++{
++	struct process *pr;
++	u_int count = 0;
++
++	KERNEL_ASSERT_LOCKED();
++	LIST_FOREACH(pr, &allprocess, ps_list) {
++		if (pr->ps_cell == cell)
++			count += pr->ps_threadcnt + pr->ps_cellpending;
++		else if (pr != self && pr->ps_cell == 0 &&
++		    pr->ps_cellnext == cell && (pr->ps_flags & PS_INEXEC))
++			count++;
++	}
++	return (count);
++}
++
++/*
++ * Called by fork and by thread creation with the kernel lock held, at the
++ * point after which neither can fail. A cell that is being destroyed gets
++ * no new process or thread, so that killing it ends; and a cell has a cap
++ * on its threads. What is allowed here is counted in ps_cellpending from
++ * now on, so that others forking at the same time, while this one sleeps,
++ * see it: the caller gives it back with cell_fork_child() once the child
++ * is on the process list, or with cell_pending_done() once the thread is
++ * counted or if the fork fails after all. For a moment a new child is
++ * counted twice (itself and its parent's ps_cellpending), which can only
++ * refuse a fork, never let one through.
 + */
 +int
 +cell_fork_allowed(struct process *parent)
 +{
-+	struct process *pr;
 +	u_int cell = parent->ps_cell;
-+	int count = 0;
 +
 +	if (cell == 0)
 +		return (0);
++	KERNEL_ASSERT_LOCKED();
 +	if (cell_is_dying(cell))
 +		return (EAGAIN);
-+	LIST_FOREACH(pr, &allprocess, ps_list) {
-+		if (pr->ps_cell == cell)
-+			count++;
-+	}
-+	if (count >= cell_maxproc)
++	if (cell_population(cell, NULL) >= (u_int)cell_maxproc)
 +		return (EAGAIN);
++	parent->ps_cellpending++;
 +	return (0);
 +}
 +
 +/*
-+ * Called by fork with the kernel lock held, once the child is on the
-+ * process list and complete, but before its thread is first put on a run
-+ * queue. A cell that was killed while fork slept (after the test in
-+ * cell_fork_allowed) did not see this child: kill it now. The signal stays
-+ * pending and is taken on the child's first return to user mode, before
-+ * it runs one instruction of its own.
++ * Called by fork with the kernel lock held, once the child `pr' of
++ * `parent' is on the process list and complete, but before its thread is
++ * first put on a run queue. The child now counts for itself. A cell that
++ * was killed while fork slept (after the test in cell_fork_allowed) did
++ * not see this child: kill it now. The signal stays pending and is taken
++ * on the child's first return to user mode, before it runs one
++ * instruction of its own.
 + */
 +void
-+cell_fork_child(struct process *pr)
++cell_fork_child(struct process *parent, struct process *pr)
 +{
 +	if (pr->ps_cell == 0)
 +		return;
 +	KERNEL_ASSERT_LOCKED();
++	KASSERT(parent->ps_cellpending > 0);
++	parent->ps_cellpending--;
 +	if (cell_is_dying(pr->ps_cell))
 +		prsignal(pr, SIGKILL);
++}
++
++/*
++ * Called with the kernel lock held by thread creation, once the new
++ * thread of `pr' is counted in ps_threadcnt, and by fork or thread
++ * creation when it fails after cell_fork_allowed() let it go on. Nothing
++ * else is needed for a thread in a cell killed meanwhile: SIGKILL is the
++ * process's, and the new thread takes it with the others.
++ */
++void
++cell_pending_done(struct process *pr)
++{
++	if (pr->ps_cell == 0)
++		return;
++	KERNEL_ASSERT_LOCKED();
++	KASSERT(pr->ps_cellpending > 0);
++	pr->ps_cellpending--;
 +}
 +
 +/*
@@ -513,9 +759,11 @@ index 0000000..6269d2b
 +static void	vexec_clean(char *, size_t, const char *);
 +
 +/*
-+ * Log why the exec of `p' in or into a cell is refused, and return EPERM.
-+ * `what' names the ID that is refused, `id' its value; `group' says that
-+ * it is a group ID below PUKARA_CELL_MINGID.
++ * Log why the exec of `p' in or into a cell is refused, and return the
++ * error. `what' names the ID that is refused, `id' its value; `group' says
++ * that it is a group ID below PUKARA_CELL_MINGID; the error is EPERM. With
++ * `group' below 0 the refusal is not about an ID: `what' is the whole
++ * reason and `id' the error to return.
 + */
 +static int
 +cell_refuse(struct proc *p, const char *what, u_int id, int group)
@@ -534,11 +782,19 @@ index 0000000..6269d2b
 +		cell_log_dropped++;
 +	mtx_leave(&cell_log_mtx);
 +	if (!print)
-+		return (EPERM);
++		return (group < 0 ? (int)id : EPERM);
 +
 +	if (dropped != 0)
 +		log(LOG_WARNING, "cell: %u lines not logged\n", dropped);
 +	vexec_clean(comm, sizeof(comm), pr->ps_comm);
++	if (group < 0) {
++		/* Not an ID: `what' is the whole reason, `id' the error. */
++		log(LOG_WARNING, "cell: refused exec %s cell %u by %s[%d] "
++		    "uid %u: %s\n",
++		    pr->ps_cell != 0 ? "in" : "into", cell_after_exec(pr),
++		    comm, pr->ps_pid, p->p_ucred->cr_uid, what);
++		return ((int)id);
++	}
 +	if (group)
 +		log(LOG_WARNING, "cell: refused exec %s cell %u by %s[%d] "
 +		    "uid %u: %s %u is below %d\n",
@@ -564,10 +820,11 @@ index 0000000..6269d2b
 +int
 +cell_exec_allowed(struct proc *p)
 +{
++	struct process *pr = p->p_p;
 +	struct ucred *cred = p->p_ucred;
 +	int i;
 +
-+	if (cell_after_exec(p->p_p) == 0)
++	if (cell_after_exec(pr) == 0)
 +		return (0);
 +	if (cred->cr_uid == 0)
 +		return (cell_refuse(p, "user ID", cred->cr_uid, 0));
@@ -585,6 +842,29 @@ index 0000000..6269d2b
 +		if (cred->cr_groups[i] < PUKARA_CELL_MINGID)
 +			return (cell_refuse(p, "supplementary group",
 +			    cred->cr_groups[i], 1));
++	if (pr->ps_cell != 0)
++		return (0);
++
++	/*
++	 * The rest is for the exec that enters a cell. The process takes
++	 * nothing of the host in with it: it has no child and no process
++	 * it once was the parent of (one that another process traces comes
++	 * back to it later). A process it traces is its child, so a tracer
++	 * does not enter either; inside it would keep its hold on a host
++	 * process, could wait for it and would be told of its end.
++	 */
++	KERNEL_ASSERT_LOCKED();
++	if (!LIST_EMPTY(&pr->ps_children) || !LIST_EMPTY(&pr->ps_orphans))
++		return (cell_refuse(p, "it has child processes, or traces "
++		    "a process", EPERM, -1));
++	/*
++	 * A cell that is full takes no process from outside. Others that
++	 * are entering at this moment are counted (cell_population()), so
++	 * two that race for the last place may both be refused, never both
++	 * let in.
++	 */
++	if (cell_population(pr->ps_cellnext, pr) >= (u_int)cell_maxproc)
++		return (cell_refuse(p, "the cell is full", EAGAIN, -1));
 +	return (0);
 +}
 +
@@ -613,16 +893,17 @@ index 0000000..6269d2b
 +cell_kill(u_int cell, int *signalled)
 +{
 +	struct process *pr;
-+	int n = 0;
++	int error, n = 0;
 +
 +	KERNEL_ASSERT_LOCKED();
 +	if (cell == 0)
 +		return (EINVAL);
-+	if (!cell_is_dying(cell)) {
-+		if (cell_ndying >= PUKARA_CELL_MAXDYING)
-+			return (ENOSPC);
-+		cell_dying[cell_ndying++] = cell;
-+	}
++	/*
++	 * Even if the cell cannot be marked (no memory), every process in
++	 * it now is killed; the error then says that one being made at this
++	 * moment may have been missed.
++	 */
++	error = cell_dying_add(cell);
 +	LIST_FOREACH(pr, &allprocess, ps_list) {
 +		if (pr->ps_cell == cell) {
 +			prsignal(pr, SIGKILL);
@@ -630,7 +911,7 @@ index 0000000..6269d2b
 +		}
 +	}
 +	*signalled = n;
-+	return (0);
++	return (error);
 +}
 +
 +/*
@@ -1303,7 +1584,7 @@ index 32e2d1e..f118688 100644
  				found = 1;
  			}
 diff --git a/sys/kern/kern_sig.c b/sys/kern/kern_sig.c
-index 40ebf21..61dcbf2 100644
+index 40ebf21..5e1e72b 100644
 --- a/sys/kern/kern_sig.c
 +++ b/sys/kern/kern_sig.c
 @@ -40,6 +40,7 @@
@@ -1338,41 +1619,39 @@ index 40ebf21..61dcbf2 100644
  		if (!cansignal(cp, pr, signum))
  			return (EPERM);
  
-@@ -2475,6 +2486,12 @@ sigio_setown(struct sigio_ref *sir, u_long cmd, caddr_t data)
+@@ -2475,6 +2486,15 @@ sigio_setown(struct sigio_ref *sir, u_long cmd, caddr_t data)
  			goto fail;
  		}
  
-+		/* PukaraBSD prototype: no SIGIO across the cell boundary. */
++		/*
++		 * PukaraBSD prototype: no SIGIO across the cell boundary;
++		 * outside the caller's cell, no such process.
++		 */
 +		if (!cell_visible(p->p_p, pr)) {
-+			error = EPERM;
++			error = ESRCH;
 +			goto fail;
 +		}
 +
  		/*
  		 * Policy - Don't allow a process to FSETOWN a process
  		 * in another session.
-@@ -2499,6 +2516,19 @@ sigio_setown(struct sigio_ref *sir, u_long cmd, caddr_t data)
+@@ -2499,6 +2519,14 @@ sigio_setown(struct sigio_ref *sir, u_long cmd, caddr_t data)
  			goto fail;
  		}
  
 +		/*
 +		 * PukaraBSD prototype: no SIGIO across the cell boundary.
-+		 * Every member must be visible from the caller's cell.
++		 * Every member must be visible from the caller's cell; a
++		 * group with no member there does not exist for it.
 +		 */
-+		LIST_FOREACH(pr, &pgrp->pg_members, ps_pglist) {
-+			if (!cell_visible(p->p_p, pr))
-+				break;
-+		}
-+		if (pr != NULL) {
-+			error = EPERM;
++		if ((error = cell_pgrp_error(p->p_p, pgrp)) != 0)
 +			goto fail;
-+		}
 +
  		/*
  		 * Policy - Don't allow a process to FSETOWN a process
  		 * in another session.
 diff --git a/sys/kern/kern_sysctl.c b/sys/kern/kern_sysctl.c
-index 4dfe857..1f8cb6b 100644
+index 4dfe857..01e0cf3 100644
 --- a/sys/kern/kern_sysctl.c
 +++ b/sys/kern/kern_sysctl.c
 @@ -59,6 +59,7 @@
@@ -1437,7 +1716,21 @@ index 4dfe857..1f8cb6b 100644
  		/*
  		 * TODO - make more efficient (see notes below).
  		 */
-@@ -2181,6 +2201,9 @@ sysctl_proc_args(int *name, u_int namelen, void *oldp, size_t *oldlenp,
+@@ -2085,6 +2105,13 @@ fill_kproc(struct process *pr, struct kinfo_proc *ki, struct proc *p,
+ 	    p, pr, s, vm, pr->ps_limit, pr->ps_sigacts, &tu, isthread,
+ 	    show_pointers);
+ 
++	/*
++	 * PukaraBSD prototype: a caller in a cell is not told the ID of a
++	 * parent outside its cell (cell_ppid()).
++	 */
++	if (curproc->p_p->ps_cell != 0)
++		ki->p_ppid = cell_ppid(curproc->p_p, pr);
++
+ 	/* stuff that's too painful to generalize into the macros */
+ 	if (s->s_leader)
+ 		ki->p_sid = s->s_leader->ps_pid;
+@@ -2181,6 +2208,9 @@ sysctl_proc_args(int *name, u_int namelen, void *oldp, size_t *oldlenp,
  
  	if ((vpr = prfind(pid)) == NULL)
  		return (ESRCH);
@@ -1447,7 +1740,7 @@ index 4dfe857..1f8cb6b 100644
  
  	if (oldp == NULL) {
  		if (op == KERN_PROC_NARGV || op == KERN_PROC_NENV)
-@@ -2383,6 +2406,9 @@ sysctl_proc_cwd(int *name, u_int namelen, void *oldp, size_t *oldlenp,
+@@ -2383,6 +2413,9 @@ sysctl_proc_cwd(int *name, u_int namelen, void *oldp, size_t *oldlenp,
  	pid = name[0];
  	if ((findpr = prfind(pid)) == NULL)
  		return (ESRCH);
@@ -1457,7 +1750,7 @@ index 4dfe857..1f8cb6b 100644
  
  	if (oldp == NULL) {
  		*oldlenp = MAXPATHLEN * 4;
-@@ -2445,6 +2471,9 @@ sysctl_proc_nobroadcastkill(int *name, u_int namelen, void *newp, size_t newlen,
+@@ -2445,6 +2478,9 @@ sysctl_proc_nobroadcastkill(int *name, u_int namelen, void *newp, size_t newlen,
  	pid = name[0];
  	if ((findpr = prfind(pid)) == NULL)
  		return (ESRCH);
@@ -1467,7 +1760,7 @@ index 4dfe857..1f8cb6b 100644
  
  	/* Either system process or exiting/zombie */
  	if (findpr->ps_flags & (PS_SYSTEM | PS_EXITING))
-@@ -2506,6 +2535,9 @@ sysctl_proc_vmmap(int *name, u_int namelen, void *oldp, size_t *oldlenp,
+@@ -2506,6 +2542,9 @@ sysctl_proc_vmmap(int *name, u_int namelen, void *oldp, size_t *oldlenp,
  	} else if (pid > 0) {
  		if ((findpr = prfind(pid)) == NULL)
  			return (ESRCH);
@@ -1478,7 +1771,7 @@ index 4dfe857..1f8cb6b 100644
  		/* Either system process or exiting/zombie */
  		if (findpr->ps_flags & (PS_SYSTEM | PS_EXITING))
 diff --git a/sys/kern/sys_process.c b/sys/kern/sys_process.c
-index 265843a..0b58be4 100644
+index 265843a..52584ca 100644
 --- a/sys/kern/sys_process.c
 +++ b/sys/kern/sys_process.c
 @@ -54,6 +54,7 @@
@@ -1489,7 +1782,24 @@ index 265843a..0b58be4 100644
  #include <sys/errno.h>
  #include <sys/malloc.h>
  #include <sys/ptrace.h>
-@@ -377,6 +378,14 @@ ptrace_ctrl(struct proc *p, int req, pid_t pid, caddr_t addr, int data)
+@@ -345,6 +346,16 @@ ptrace_ctrl(struct proc *p, int req, pid_t pid, caddr_t addr, int data)
+ 		break;
+ 	}
+ 
++	/*
++	 * PukaraBSD prototype: a process outside the caller's cell does not
++	 * exist for it, whatever the request and before any other answer
++	 * could show that it does.
++	 */
++	if (!cell_visible(p->p_p, tr)) {
++		error = ESRCH;
++		goto fail;
++	}
++
+ 	/* Check permissions/state */
+ 	if (req != PT_ATTACH) {
+ 		/* Check that the data is a valid signal number or zero. */
+@@ -377,6 +388,14 @@ ptrace_ctrl(struct proc *p, int req, pid_t pid, caddr_t addr, int data)
  			goto fail;
  		}
  
@@ -1504,7 +1814,23 @@ index 265843a..0b58be4 100644
  		/*
  		 *	(3) it's already being traced, or
  		 */
-@@ -894,6 +903,10 @@ process_checkioperm(struct proc *p, struct process *tr)
+@@ -841,6 +860,15 @@ static inline int
+ process_checktracestate(struct process *curpr, struct process *tr,
+     struct proc *t)
+ {
++	/*
++	 * PukaraBSD prototype: a process outside the caller's cell does not
++	 * exist for it. This comes first, so that no other answer shows
++	 * that the process exists, and so that a tracer has no hold on a
++	 * process it cannot see.
++	 */
++	if (!cell_visible(curpr, tr))
++		return ESRCH;
++
+ 	/*
+ 	 * You can't do what you want to the process if:
+ 	 *	(1) It's not being traced at all,
+@@ -894,6 +922,10 @@ process_checkioperm(struct proc *p, struct process *tr)
  {
  	int error;
  
@@ -1516,10 +1842,21 @@ index 265843a..0b58be4 100644
  	    ISSET(tr->ps_flags, PS_SUGIDEXEC | PS_SUGID)) &&
  	    (error = suser(p)) != 0)
 diff --git a/sys/sys/proc.h b/sys/sys/proc.h
-index 34f4bcd..5729d65 100644
+index 34f4bcd..8ebd347 100644
 --- a/sys/sys/proc.h
 +++ b/sys/sys/proc.h
-@@ -268,6 +268,10 @@ struct process {
+@@ -227,6 +227,10 @@ struct process {
+ 	size_t	ps_uvncount;		/* count of unveil names allocated */
+ 	int	ps_uvdone;		/* no more unveil is permitted */
+ 
++	/* PukaraBSD prototype (sys/pukara.h): not inherited at fork. */
++	u_int	ps_cellpending;		/* [K] children and threads of this
++					   process that are being made */
++
+ /* End area that is zeroed on creation. */
+ #define	ps_endzero	ps_startcopy
+ 
+@@ -268,6 +272,10 @@ struct process {
  	uint64_t ps_pledge;		/* [m] pledge promises */
  	uint64_t ps_execpledge;		/* [m] execpledge promises */
  
@@ -1532,10 +1869,10 @@ index 34f4bcd..5729d65 100644
  /* an address that can't be in userspace or kernelspace */
 diff --git a/sys/sys/pukara.h b/sys/sys/pukara.h
 new file mode 100644
-index 0000000..e870665
+index 0000000..a7acb22
 --- /dev/null
 +++ b/sys/sys/pukara.h
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,112 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for.
@@ -1586,7 +1923,8 @@ index 0000000..e870665
 +#define	KERN_PUKARA_CELLKILL	3	/* int, write: kill every process of
 +					   that cell, for good; old value:
 +					   how many were signalled */
-+#define	KERN_PUKARA_CELLMAXPROC	4	/* int: most processes in one cell;
++#define	KERN_PUKARA_CELLMAXPROC	4	/* int: most threads in one cell
++					   (a process has at least one);
 +					   can only be lowered */
 +#define	KERN_PUKARA_VEXEC_ADD	5	/* write only: n * 32 bytes, SHA-256 */
 +#define	KERN_PUKARA_VEXEC_MODE	6	/* int: PUKARA_VEXEC_*; only rises */
@@ -1602,7 +1940,8 @@ index 0000000..e870665
 +
 +#define	PUKARA_VEXEC_MAXHASHES	65536
 +#define	PUKARA_VEXEC_MAXFILE	(1024LL * 1024 * 1024)	/* bytes hashed */
-+#define	PUKARA_CELL_MAXDYING	64
++#define	PUKARA_CELL_DYINGSTEP	64	/* the table of dying cells grows
++					   by doubling from this */
 +
 +/*
 + * The smallest group ID a process in a cell may hold, as its real,
@@ -1620,6 +1959,7 @@ index 0000000..e870665
 +#define	PUKARA_CELL_MINGID	1000
 +
 +#ifdef _KERNEL
++struct pgrp;
 +struct proc;
 +struct process;
 +struct vnode;
@@ -1629,8 +1969,11 @@ index 0000000..e870665
 +	    struct proc *);
 +
 +int	cell_visible(struct process *, struct process *);
++int	cell_pgrp_error(struct process *, struct pgrp *);
++pid_t	cell_ppid(struct process *, struct process *);
 +int	cell_fork_allowed(struct process *);
-+void	cell_fork_child(struct process *);
++void	cell_fork_child(struct process *, struct process *);
++void	cell_pending_done(struct process *);
 +u_int	cell_after_exec(struct process *);
 +int	cell_exec_allowed(struct proc *);
 +void	cell_exec_commit(struct process *);

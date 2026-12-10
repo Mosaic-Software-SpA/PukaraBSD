@@ -22,6 +22,7 @@
 
 #include <sys/types.h>
 #include <sys/mman.h>
+#include <sys/ktrace.h>
 #include <sys/ptrace.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
@@ -32,6 +33,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -114,6 +116,9 @@ usage(void)
 	    "       pukara-kctl vexec-status | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
 	    "           try-mmap-exec file\n"
+	    "       pukara-kctl cell-exec-holding child|tracee cell uid gid command [arg ...]\n"
+	    "           (for tests only: enter a cell while holding a host process)\n"
+	    "       pukara-kctl try-answers pid | try-threads n\n"
 	    "       pukara-kctl try-swap file find replace |\n"
 	    "           try-mapwrite file find replace\n"
 	    "           (for tests only: two ways to change a file's bytes)\n");
@@ -448,6 +453,157 @@ vexec_status(void)
 	return (0);
 }
 
+/*
+ * For tests only: the kernel must refuse what this does. Like cell-exec,
+ * but the process that enters the cell first makes a child that stays
+ * outside (how "child"), or makes one and traces it (how "tracee"). The
+ * exec that enters the cell must fail with EPERM; run() then exits 126,
+ * and the child, which only sleeps, ends with its parent or after a
+ * minute.
+ */
+static __dead void
+cell_exec_holding(int argc, char **argv)
+{
+	int cell, own, status, tracee;
+	uid_t uid;
+	gid_t gid;
+	pid_t pid;
+
+	if (argc < 6)
+		usage();
+	if (strcmp(argv[1], "child") == 0)
+		tracee = 0;
+	else if (strcmp(argv[1], "tracee") == 0)
+		tracee = 1;
+	else
+		usage();
+	cell = number(argv[2], 1, INT_MAX, "cell");
+	uid = number(argv[3], 1, UID_MAX - 1, "uid");
+	gid = number(argv[4], 1, GID_MAX - 1, "gid");
+	if (argv[5][0] != '/')
+		errx(2, "the command must be an absolute path");
+
+	if (get_int(KERN_PUKARA_CELL, 0, 0, &own) == -1)
+		err(1, "this kernel has no cells");
+	if (own != 0)
+		errx(1, "already in cell %d", own);
+	new_session();
+	switch (pid = fork()) {
+	case -1:
+		err(1, "fork");
+	case 0:
+		/*
+		 * The host process that is held. It keeps none of the
+		 * launcher's descriptors, so nobody waits for it.
+		 */
+		(void)closefrom(0);
+		sleep(20);
+		_exit(0);
+	}
+	if (tracee) {
+		if (ptrace(PT_ATTACH, pid, NULL, 0) == -1)
+			err(1, "attach to the child");
+		if (waitpid(pid, &status, 0) == -1)
+			err(1, "waitpid");
+	}
+	if (set_int(KERN_PUKARA_CELL, cell, NULL) == -1)
+		err(1, "cannot ask for cell %d", cell);
+	drop_to(uid, gid);
+	if (closefrom(3) == -1 && errno != EBADF)
+		warn("closefrom");
+	execl(argv[5], argv[5], (char *)NULL);
+	status = errno;
+	/* Refused, as it must be: let the child go before saying so. */
+	kill(pid, SIGKILL);
+	errno = status;
+	err(126, "exec %s", argv[5]);
+}
+
+/*
+ * For tests only: what the kernel answers about a process ID, one line a
+ * request. From inside a cell the answers for a process outside it must be
+ * those for a process ID that is not in use. Nothing here changes the
+ * target unless the kernel allows a request it must refuse; ktrace, which
+ * a user may set on its own process outside a cell, is cleared again.
+ */
+static void
+answer(const char *what, int failed)
+{
+	printf("%s: %s\n", what, failed ? strerror(errno) : "allowed");
+}
+
+static int
+try_answers(pid_t pid)
+{
+	struct ptrace_io_desc io;
+	struct ptrace_state state;
+	char file[] = "/tmp/pkr-answers.XXXXXXXXXX";
+	char byte;
+	int fds[2], fd, r;
+
+	answer("ptrace continue", ptrace(PT_CONTINUE, pid, (caddr_t)1, 0) == -1);
+	answer("ptrace detach", ptrace(PT_DETACH, pid, (caddr_t)1, 0) == -1);
+	io.piod_op = PIOD_READ_D;
+	io.piod_offs = (void *)(long)4096;
+	io.piod_addr = &byte;
+	io.piod_len = 1;
+	answer("ptrace read memory", ptrace(PT_IO, pid, (caddr_t)&io, 0) == -1);
+	answer("ptrace state", ptrace(PT_GET_PROCESS_STATE, pid,
+	    (caddr_t)&state, sizeof(state)) == -1);
+	/* A bad signal number: EINVAL must not come before "no such process". */
+	answer("ptrace continue, bad signal",
+	    ptrace(PT_CONTINUE, pid, (caddr_t)1, 100000) == -1);
+
+	if (pipe(fds) == -1)
+		err(1, "pipe");
+	answer("SIGIO owner", fcntl(fds[0], F_SETOWN, pid) == -1);
+	close(fds[0]);
+	close(fds[1]);
+
+	if ((fd = mkstemp(file)) == -1)
+		err(1, "mkstemp");
+	close(fd);
+	r = ktrace(file, KTROP_SET, KTRFAC_SYSCALL, pid);
+	answer("ktrace", r == -1);
+	if (r == 0)
+		(void)ktrace(file, KTROP_CLEAR, KTRFAC_SYSCALL, pid);
+	unlink(file);
+	return (0);
+}
+
+/*
+ * For tests only: make threads until the kernel refuses one, at most n,
+ * and say how many were made and why it stopped. Each thread only waits.
+ */
+static void *
+thread_waits(void *arg)
+{
+	(void)arg;
+	for (;;)
+		pause();
+	return (NULL);
+}
+
+static int
+try_threads(int n)
+{
+	pthread_attr_t attr;
+	pthread_t thread;
+	int made, error = 0;
+
+	if (pthread_attr_init(&attr) != 0 ||
+	    pthread_attr_setstacksize(&attr, 64 * 1024) != 0)
+		errx(1, "pthread_attr");
+	for (made = 0; made < n; made++)
+		if ((error = pthread_create(&thread, &attr, thread_waits,
+		    NULL)) != 0)
+			break;
+	printf("threads made: %d of %d%s%s\n", made, n,
+	    error ? ", then: " : "", error ? strerror(error) : "");
+	fflush(stdout);
+	_exit(0);
+}
+
 /* For tests: does the kernel let us trace that process? */
 static int
 try_attach(pid_t pid)
@@ -621,6 +777,8 @@ main(int argc, char **argv)
 		cell_exec_unchecked(argc - 1, argv + 1);
 	if (strcmp(cmd, "as-user") == 0)
 		as_user(argc - 1, argv + 1);
+	if (strcmp(cmd, "cell-exec-holding") == 0)
+		cell_exec_holding(argc - 1, argv + 1);
 	if (strcmp(cmd, "cell-self") == 0) {
 		if (get_int(KERN_PUKARA_CELL, 0, 0, &value) == -1)
 			err(1, "this kernel has no cells");
@@ -675,6 +833,10 @@ main(int argc, char **argv)
 		return (try_mprotect_exec(argv[2]));
 	if (strcmp(cmd, "try-mmap-exec") == 0 && argc == 3)
 		return (try_mmap_exec(argv[2]));
+	if (strcmp(cmd, "try-answers") == 0 && argc == 3)
+		return (try_answers(number(argv[2], 1, INT_MAX, "pid")));
+	if (strcmp(cmd, "try-threads") == 0 && argc == 3)
+		return (try_threads(number(argv[2], 1, 100000, "n")));
 	if (strcmp(cmd, "try-swap") == 0 && argc == 5)
 		return (try_swap(argv[2], argv[3], argv[4]));
 	if (strcmp(cmd, "try-mapwrite") == 0 && argc == 5)
