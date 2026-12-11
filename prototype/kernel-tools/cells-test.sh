@@ -240,7 +240,26 @@ refused "the same answer as for a process that does not exist" "No such process"
     $K cell-exec $B $U $U /usr/bin/ktrace -f $kt/cell -p $np
 yes "outside a cell, the same user may ktrace it" \
     $K as-user $U $U /usr/bin/ktrace -f $kt/host -p $ph
+# The host process now traces to $kt/host. A cell that asks to end all
+# tracing to that file gets the answer it gets for a file nobody traces to,
+# and the host process's trace goes on (ps shows its trace flags).
+$K as-user $U $U /usr/bin/touch $kt/nobody
+got=$($K cell-exec $B $U $U /usr/bin/ktrace -C -f $kt/host 2>&1)
+st=$?
+want=$($K cell-exec $B $U $U /usr/bin/ktrace -C -f $kt/nobody 2>&1)
+stw=$?
+[ "$st:$got" = "$stw:$want" ] && [ $st = 0 ] &&
+    ok "from cell $B, ending all tracing to a file a host process traces to says what it says for a file nobody traces to" ||
+    bad "from cell $B, ktrace -C on the host process's trace file: exit $st '$got'; on a file nobody traces to: exit $stw '$want'"
+flags=$(ps -o ktrace= -p $ph | tr -d ' ')
+case $flags in
+'' | 0) bad "the host process is no longer traced after the cell's request (ps says '$flags')" ;;
+*) ok "and the host process is still traced (ps: trace flags $flags)" ;;
+esac
 $K as-user $U $U /usr/bin/ktrace -c -p $ph >/dev/null 2>&1
+flags=$(ps -o ktrace= -p $ph | tr -d ' ')
+[ "$flags" = 0 ] && ok "control: once its own user ends the trace, ps shows no trace flags" ||
+    bad "control: after ktrace -c, ps still shows trace flags '$flags': the check above shows nothing"
 kill $ph 2>/dev/null
 rm -rf $kt
 
@@ -469,6 +488,59 @@ for how in child tracee attach=$held; do
 done
 kill -9 $held 2>/dev/null
 wait $held 2>/dev/null
+
+# ---- what the kernel does at the door ----------------------------------------
+# Decision FS. cell-exec starts a session and closes descriptors itself;
+# these launchers do not, so what the command finds is the kernel's work.
+# "self" says what a process was given. Each trial has its control: the
+# same launcher with cell 0, which asks for no cell.
+field() { echo "$2" | tr ' ' '\n' | sed -n "s/^$1=//p"; }
+# 1. A session: a launcher that starts none. Outside a cell the command is
+# in the session and group of this shell; in the cell it leads its own,
+# and the session's login name is not the host's.
+got=$($K cell-exec-holding nosession 0 $U $U $K self 2>&1)
+[ "$(field cell "$got")" = 0 ] && [ "$(field session "$got")" = other ] && [ "$(field group "$got")" = other ] &&
+    [ "$(field login "$got")" != none ] &&
+    ok "control: without a cell, a launcher that starts no session leaves the command in this shell's ($got)" ||
+    bad "control: a launcher that starts no session, without a cell: '$got': the next check shows nothing"
+got=$($K cell-exec-holding nosession $A $U $U $K self 2>&1)
+[ "$(field cell "$got")" = $A ] && [ "$(field session "$got")" = own ] && [ "$(field group "$got")" = own ] &&
+    [ "$(field login "$got")" = none ] &&
+    ok "a process that enters a cell without a session of its own is given one, with no login name ($got)" ||
+    bad "entering a cell without a session: '$got'"
+# 2. A process that leads a process group cannot be given a session: it is
+# refused, unless it is alone in a session of its own (cell-exec's way).
+got=$($K cell-exec-holding leader 0 $U $U $K self 2>&1)
+[ "$(field session "$got")" = other ] && [ "$(field group "$got")" = own ] &&
+    ok "control: without a cell, the launcher that leads a group in this shell's session runs the command ($got)" ||
+    bad "control: the launcher that leads a group, without a cell: '$got': the next check shows nothing"
+quiet
+got=$($K cell-exec-holding leader $A $U $U $K self 2>&1)
+st=$?
+[ "$st:$got" = "126:pukara-kctl: exec $K: Operation not permitted" ] &&
+    ok "a process that leads a process group in a session of the host does not enter a cell" ||
+    bad "entering a cell as the leader of a group in a host session: exit $st: '$got'"
+logged "the kernel logs why" \
+    "cell: refused exec into cell $A $said uid $U: it leads a process group, or a session it is not alone in\$"
+# 3. Descriptors: /dev/null as 5, and event queues that watch this shell
+# as 6 and as 0.
+got=$($K cell-exec-holding fds 0 $U $U $K self 2>&1)
+[ "$(field fds "$got")" = 0,1,2,5,6 ] &&
+    ok "control: without a cell, descriptors 5, 6 and an event queue as 0 stay open across exec ($got)" ||
+    bad "control: the launcher that keeps descriptors, without a cell: '$got': the next check shows nothing"
+got=$($K cell-exec-holding fds $A $U $U $K self 2>&1)
+[ "$(field cell "$got")" = $A ] && [ "$(field fds "$got")" = 1,2 ] &&
+    ok "at entry the kernel closes descriptors from 3 up, and an event queue among 0 to 2 ($got)" ||
+    bad "entering a cell with descriptors 5, 6 and an event queue as 0: '$got'"
+# 4. A socket as descriptor 0 whose SIGIO goes to this shell.
+got=$($K cell-exec-holding sigio 0 $U $U $K self 2>&1)
+[ "$(field owner0 "$got")" = set ] &&
+    ok "control: without a cell, the socket's owner for SIGIO stays across exec ($got)" ||
+    bad "control: the launcher that sets an owner for SIGIO, without a cell: '$got': the next check shows nothing"
+got=$($K cell-exec-holding sigio $A $U $U $K self 2>&1)
+[ "$(field cell "$got")" = $A ] && [ "$(field owner0 "$got")" = none ] && [ "$(field fds "$got")" = 0,1,2 ] &&
+    ok "at entry the kernel clears a socket's owner for SIGIO and keeps the socket ($got)" ||
+    bad "entering a cell with a socket whose SIGIO goes to a host process: '$got'"
 
 # ---- the table of dying cells ------------------------------------------------
 # More cells are killed than the table once held (64): every kill succeeds,

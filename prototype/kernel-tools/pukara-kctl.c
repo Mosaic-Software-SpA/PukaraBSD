@@ -21,9 +21,11 @@
  */
 
 #include <sys/types.h>
+#include <sys/event.h>
 #include <sys/mman.h>
 #include <sys/ktrace.h>
 #include <sys/ptrace.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/wait.h>
@@ -116,7 +118,8 @@ usage(void)
 	    "       pukara-kctl vexec-status | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
 	    "           try-mmap-exec file\n"
-	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid cell uid gid command [arg ...]\n"
+	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio cell uid gid command [arg ...]\n"
+	    "       pukara-kctl self\n"
 	    "           (for tests only: enter a cell while holding a host process)\n"
 	    "       pukara-kctl try-answers pid | try-threads n\n"
 	    "       pukara-kctl try-swap file find replace |\n"
@@ -478,6 +481,33 @@ vexec_status(void)
 }
 
 /*
+ * For tests: what a process can tell of what it was given at exec. Its
+ * cell; whether it leads its session and its process group; the login
+ * name of its session; whether descriptor 0 has an owner for SIGIO; and
+ * which of the descriptors 0 to 63 are open.
+ */
+static int
+self(void)
+{
+	const char *login;
+	int cell, fd, n = 0;
+
+	if (get_int(KERN_PUKARA_CELL, 0, 0, &cell) == -1)
+		err(1, "this kernel has no cells");
+	login = getlogin();
+	printf("cell=%d session=%s group=%s login=%s owner0=%s fds=", cell,
+	    getsid(0) == getpid() ? "own" : "other",
+	    getpgrp() == getpid() ? "own" : "other",
+	    login == NULL || *login == '\0' ? "none" : login,
+	    fcntl(0, F_GETOWN) > 0 ? "set" : "none");
+	for (fd = 0; fd < 64; fd++)
+		if (fcntl(fd, F_GETFD) != -1)
+			printf("%s%d", n++ ? "," : "", fd);
+	printf("\n");
+	return (0);
+}
+
+/*
  * For tests only: the kernel must refuse what this does. Like cell-exec,
  * but the process that enters the cell first makes a child that stays
  * outside (how "child"), or makes one and traces it (how "tracee"), or
@@ -487,11 +517,22 @@ vexec_status(void)
  * only sleeps, ends with its parent or after a minute. How "none" holds
  * nothing and is the control: by the same steps the command runs in the
  * cell.
+ *
+ * Four more ways are for what the kernel does at the door (decision FS),
+ * and leave undone what cell-exec does itself. "nosession" starts no
+ * session, and "leader" makes the process the leader of a process group
+ * in its parent's session (that one the kernel refuses). "fds" starts a
+ * session, and keeps /dev/null open as descriptor 5 and event queues, each
+ * with a filter on the parent process, as descriptors 6 and 0. "sigio"
+ * makes descriptor 0 a socket whose SIGIO goes to the parent process. For
+ * these, cell 0 means: ask for no cell, which is the control.
  */
 static __dead void
 cell_exec_holding(int argc, char **argv)
 {
 	int cell, child, own, status, tracee;
+	int session = 1, leader = 0, fds = 0, sigio = 0, kq, sv[2];
+	struct kevent kev;
 	uid_t uid;
 	gid_t gid;
 	pid_t pid = -1;
@@ -507,9 +548,17 @@ cell_exec_holding(int argc, char **argv)
 	else if (strncmp(argv[1], "attach=", 7) == 0) {
 		child = 0, tracee = 1;
 		pid = number(argv[1] + 7, 2, INT_MAX, "pid");
-	} else
+	} else if (strcmp(argv[1], "nosession") == 0)
+		child = 0, tracee = 0, session = 0;
+	else if (strcmp(argv[1], "leader") == 0)
+		child = 0, tracee = 0, session = 0, leader = 1;
+	else if (strcmp(argv[1], "fds") == 0)
+		child = 0, tracee = 0, fds = 1;
+	else if (strcmp(argv[1], "sigio") == 0)
+		child = 0, tracee = 0, sigio = 1;
+	else
 		usage();
-	cell = number(argv[2], 1, INT_MAX, "cell");
+	cell = number(argv[2], 0, INT_MAX, "cell");
 	uid = number(argv[3], 1, UID_MAX - 1, "uid");
 	gid = number(argv[4], 1, GID_MAX - 1, "gid");
 	if (argv[5][0] != '/')
@@ -519,7 +568,10 @@ cell_exec_holding(int argc, char **argv)
 		err(1, "this kernel has no cells");
 	if (own != 0)
 		errx(1, "already in cell %d", own);
-	new_session();
+	if (session)
+		new_session();
+	if (leader && setpgid(0, 0) == -1)
+		err(1, "setpgid");
 	if (child) {
 		switch (pid = fork()) {
 		case -1:
@@ -541,11 +593,37 @@ cell_exec_holding(int argc, char **argv)
 		if (waitpid(pid, &status, 0) == -1)
 			err(1, "waitpid");
 	}
-	if (set_int(KERN_PUKARA_CELL, cell, NULL) == -1)
+	if (cell != 0 && set_int(KERN_PUKARA_CELL, cell, NULL) == -1)
 		err(1, "cannot ask for cell %d", cell);
 	drop_to(uid, gid);
 	if (closefrom(3) == -1 && errno != EBADF)
 		warn("closefrom");
+	if (fds) {
+		if (open("/dev/null", O_RDONLY) != 3 || dup2(3, 5) == -1)
+			err(1, "descriptor 5");
+		close(3);
+		for (own = 0; own < 2; own++) {
+			if ((kq = kqueue()) == -1)
+				err(1, "kqueue");
+			EV_SET(&kev, getppid(), EVFILT_PROC, EV_ADD, NOTE_EXIT,
+			    0, NULL);
+			if (kevent(kq, &kev, 1, NULL, 0, NULL) == -1)
+				err(1, "kevent");
+			if (dup2(kq, own == 0 ? 6 : 0) == -1)
+				err(1, "dup2");
+			close(kq);
+		}
+	}
+	if (sigio) {
+		if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1)
+			err(1, "socketpair");
+		if (fcntl(sv[0], F_SETOWN, getppid()) == -1)
+			err(1, "F_SETOWN");
+		if (dup2(sv[0], 0) == -1)
+			err(1, "dup2");
+		close(sv[0]);
+		close(sv[1]);
+	}
 	execv(argv[5], argv + 5);
 	status = errno;
 	/* Refused, as it must be: let the held process go before saying so. */
@@ -815,6 +893,8 @@ main(int argc, char **argv)
 		as_user(argc - 1, argv + 1);
 	if (strcmp(cmd, "cell-exec-holding") == 0)
 		cell_exec_holding(argc - 1, argv + 1);
+	if (strcmp(cmd, "self") == 0)
+		return (self());
 	if (strcmp(cmd, "cell-self") == 0) {
 		if (get_int(KERN_PUKARA_CELL, 0, 0, &value) == -1)
 			err(1, "this kernel has no cells");
