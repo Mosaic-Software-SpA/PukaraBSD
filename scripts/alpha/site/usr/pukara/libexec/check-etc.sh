@@ -41,7 +41,8 @@ trap 'rm -rf "$scratch"' 0
 # The copy holds what both tables cover: /etc, and root's files outside it
 # (decision FU). Plain cp -R: with -p the copies would be immutable too.
 # cron's socket is not copied (cp says so and fails); the check allows a
-# socket there and does not ask for one.
+# socket there and does not ask for one. A copied directory has the group
+# of the directory it is made in, so cron's two get their own back.
 fresh() {
 	rm -rf "$scratch/etc" "$scratch/root" "$scratch/var"
 	mkdir -p "$scratch/var/cron" || exit 2
@@ -50,6 +51,11 @@ fresh() {
 	[ -f "$scratch/var/cron/tabs/root" ] && [ -d "$scratch/var/cron/atjobs" ] ||
 	    { echo "cannot copy cron's directories"; exit 2; }
 	rm -f "$scratch/var/cron/tabs/.sock"
+	for d in tabs atjobs; do
+		chown "$(stat -f %u:%g /var/cron/$d)" "$scratch/var/cron/$d" &&
+		    chmod "$(stat -f %Mp%Lp /var/cron/$d)" "$scratch/var/cron/$d" ||
+		    { echo "cannot give the copy of /var/cron/$d its owner and mode"; exit 2; }
+	done
 }
 # must_see TEXT WHAT: the check of the copy fails and prints TEXT.
 must_see() {
@@ -134,6 +140,18 @@ fresh; echo x >"$scratch/var/cron/atjobs/1234567890.c"
 must_see "/var/cron/atjobs/1234567890.c is in no class of the table" "a job of at(1)"
 fresh; echo x >"$scratch/var/cron/tabs/.sock"
 must_see "/var/cron/tabs/.sock is a file; it may only be a socket" "a file where cron's socket belongs"
+# Directories: whoever may write one adds and renames files in it, and
+# /etc and cron's two are not immutable on a running system.
+fresh; chmod 777 "$scratch/etc"
+must_see "/etc is a directory that root does not own, or that others can write: owner, group and mode 0:0:0777" "/etc made writable by everybody"
+fresh; chown 20007 "$scratch/etc"
+must_see "/etc is a directory that root does not own, or that others can write: owner, group and mode 20007:" "/etc given to another user"
+fresh; chmod 775 "$scratch/etc/ssh"
+must_see "/etc/ssh is a directory that root does not own, or that others can write" "a directory below /etc made writable by its group"
+fresh; chmod 1777 "$scratch/var/cron/tabs"
+must_see "/var/cron/tabs is a directory with owner, group and mode 0:66:1777; the release has 0:66:1730" "the crontab directory made writable by everybody"
+fresh; chgrp 20007 "$scratch/var/cron/atjobs"
+must_see "/var/cron/atjobs is a directory with owner, group and mode 0:20007:1770; the release has 0:66:1770" "the directory of at(1) given to another group"
 # Decision FR: the two files of this machine that run commands at boot.
 fresh; echo 'pkill_flags=NO; touch /tmp/planted' >>"$scratch/etc/rc.conf.local"
 must_see "/etc/rc.conf.local is not the file of the release" "a line added to rc.conf.local, which /etc/rc reads as shell"

@@ -98,6 +98,9 @@ facts() {
 			fi
 		done
 		find "$@" ! -type d ! -type f ! -type l ! -type s | sed 's/^\./ODD /'
+		# Every directory, with its owner, group and mode: whoever
+		# may write a directory adds, removes and renames files in it.
+		find "$@" -type d -exec stat -f 'DIR %N %u:%g:%Mp%Lp' {} + | sed 's/^DIR \./DIR /'
 		find "$@" ! -type d -flags -schg | sed 's/^\./FIXED /'
 		find "$@" ! -type d ! -user root | sed 's/^\./OWNER /'
 	)
@@ -149,6 +152,7 @@ check)
 	FNR == NR && $1 == "ROOT" { next }
 	FNR == NR && $1 == "SHA256" { want[substr($2, 2, length($2) - 2)] = $4; next }
 	FNR == NR && $1 == "LINK" { wantlink[substr($2, 2, length($2) - 2)] = $4; next }
+	FNR == NR && $1 == "DIR" && NF == 3 { wantdir[$2] = $3; next }
 	FNR == NR { bad("a line of the table that cannot be read: " $0); next }
 	$1 == "FIXED" { fixed[$2] = 1; next }
 	$1 == "OWNER" { notroot[$2] = 1; next }
@@ -158,6 +162,7 @@ check)
 	$1 == "SOCKET" { issocket[$2] = 1; next }
 	$1 == "HOSTLINE" { bad($2 " has a line that is not one of: inet autoconf, inet6 autoconf, up"); next }
 	$1 == "ODDLINK" { bad($2 " is a link to a name the table cannot hold"); next }
+	$1 == "DIR" && NF == 3 { dir[$2] = $3; next }
 	$1 == "SHA256" && NF == 4 {
 		path = substr($2, 2, length($2) - 2)
 		if (path in file)
@@ -224,6 +229,19 @@ check)
 				bad(path " is not immutable")
 			seen++
 		}
+		# A directory belongs to root and only root writes it (owner
+		# 0, no write bit for the group or for others), unless the table
+		# gives its owner, group and mode: then it has exactly those.
+		for (path in dir) {
+			if (path in wantdir) {
+				if (dir[path] != wantdir[path])
+					bad(path " is a directory with owner, group and mode " dir[path] "; the release has " wantdir[path])
+			} else if (dir[path] !~ /^0:[0-9]+:[0-7][0-7][0145][0145]$/)
+				bad(path " is a directory that root does not own, or that others can write: owner, group and mode " dir[path])
+		}
+		for (path in wantdir)
+			if (!(path in dir))
+				bad(path ", a directory of the release, is missing")
 		for (path in want)
 			if (!(path in file) && !(path in link))
 				bad(path " of the release is missing")

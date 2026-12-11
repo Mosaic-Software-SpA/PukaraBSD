@@ -628,6 +628,12 @@ def etc_class(rows, path):
 # other two.
 PATHS_ROOTS = (("/root", True), ("/var/cron/tabs", False), ("/var/cron/atjobs", False))
 PATHS_SOCKET = "/var/cron/tabs/.sock"
+# Directories that others than root write, as OpenBSD has them: owner,
+# group and mode (group 66 is crontab; crontab(1) and at(1) are set-group-ID
+# to it). The check at boot wants exactly these; every other directory
+# under a checked place must be root's, with no write bit for the group
+# or for others.
+PATHS_DIRS = (("/var/cron/tabs", "0:66:1730"), ("/var/cron/atjobs", "0:66:1770"))
 
 
 def under_paths_roots(path):
@@ -646,6 +652,7 @@ def paths_manifest(files, links):
             die(f"{path!r}: a name the second table cannot hold")
         lines.append(f"SHA256 ({path}) = {files[path]}\n")
     lines.append(f"CLASS socket {PATHS_SOCKET}\n")
+    lines.extend(f"DIR {path} {spec}\n" for path, spec in PATHS_DIRS)
     return "".join(lines)
 
 
