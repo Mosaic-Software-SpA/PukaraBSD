@@ -599,14 +599,14 @@ got=$($K try-pending fork $U $U 2>&1)
 got=$($K try-pending nokill $U $U 2>&1 | tr '\n' ';')
 n=${got#cell }
 n=${n%% *}
-incell "$n" && [ "$got" = "cell $n given;$n;the process: exit 0;" ] &&
+incell "$n" && [ "$got" = "cell $n given;$n;the process: reached its exec, then exit 0;" ] &&
     ok "control: a process that is given cell $n and enters runs its command there" ||
     bad "control: a process given a cell, entering it: '$got': the next check shows nothing"
 got=$($K try-pending kill $U $U 2>&1 | tr '\n' ';')
 n=${got#cell }
 n=${n%% *}
-incell "$n" && [ "$got" = "cell $n killed before the entry, 0 signalled;the process: killed by signal 9;" ] &&
-    ok "a cell killed before its process entered: the process is killed at the entry, before its command runs (cell $n)" ||
+incell "$n" && [ "$got" = "cell $n killed before the entry, 0 signalled;the process: reached its exec, then killed by signal 9;" ] &&
+    ok "a cell killed before its process entered: the process lives until its exec, is killed there, and its command does not run (cell $n)" ||
     bad "a cell killed before its process entered: '$got'"
 incell "$n" && [ "$($K cell-count $n 2>&1)" = 0 ] && ok "and cell $n holds nothing" ||
     bad "cell '$n', killed before the entry, holds $($K cell-count "$n" 2>&1) processes"
@@ -697,8 +697,20 @@ got=$($K cell-exec $U $U $K try-threads $((cap + 20)) 2>&1)
 # ---- destroying a cell -----------------------------------------------------
 # Four loops in one cell fork as fast as they can, at the same time. The
 # cell fills to the cap and never passes it, and killing the cell must
-# still end.
-$K cell-exec $U $U /bin/sh -c 'for i in 1 2 3 4; do (while :; do /bin/sleep 600 & done) & done; wait' >/dev/null 2>&1 &
+# still end: after one request to the kernel, not repeated (cell-kill-once;
+# cell-kill repeats the request until the cell is empty, which would hide a
+# process that the first one missed), the cell empties.
+# gone CELL: within 30 seconds no process of the cell is left.
+gone() {
+	i=0
+	while [ "$($K cell-count "$1")" != 0 ] && [ $i -lt 30 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	[ "$($K cell-count "$1")" = 0 ]
+}
+loops='for i in 1 2 3 4; do (while :; do /bin/sleep 600 & done) & done; wait'
+$K cell-exec $U $U /bin/sh -c "$loops" >/dev/null 2>&1 &
 pf=$!
 sleep 2
 F=$($K cell-of $pf 2>&1)
@@ -715,9 +727,22 @@ before=$($K cell-count "$F")
     bad "four fork loops in cell $F: the most processes counted was $most, the cap is $cap"
 [ "$before" -gt 2 ] && ok "cell $F now has $before processes" ||
     bad "the fork loops did not start ($before processes)"
-yes "the host kills cell $F" $K cell-kill "$F"
-[ "$($K cell-count "$F")" = 0 ] && ok "cell $F has no process left" ||
-    bad "cell $F still has $($K cell-count "$F") processes"
+n=$($K cell-kill-once "$F" 2>&1)
+gone "$F" && ok "one kill of the full cell $F ($n processes signalled), not repeated, leaves it empty" ||
+    bad "after one kill of cell $F ('$n' signalled) it still has $($K cell-count "$F") processes"
+# The same while a cell is filling, when its loops are forking.
+$K cell-exec $U $U /bin/sh -c "$loops" >/dev/null 2>&1 &
+pg=$!
+sleep 1
+G=$($K cell-of $pg 2>&1)
+if incell "$G"; then
+	held=$($K cell-count "$G")
+	n=$($K cell-kill-once "$G" 2>&1)
+	gone "$G" && ok "one kill of cell $G while its loops fork ($held of $cap processes counted just before, $n signalled), not repeated, leaves it empty" ||
+	    bad "after one kill of the filling cell $G ('$n' signalled) it still has $($K cell-count "$G") processes"
+else
+	bad "the second set of fork loops did not start in a cell: cell-of says '$G'"
+fi
 alive $pa && alive $pb && alive $pc && ok "the other cells were not touched" ||
     bad "a process of another cell died too"
 got=$($K cell-exec $U $U $K cell-self 2>&1)

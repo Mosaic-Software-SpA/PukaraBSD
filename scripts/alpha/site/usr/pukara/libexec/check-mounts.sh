@@ -85,6 +85,20 @@ else
 	echo "WRONG: control: a plain update of $mp fails ($out), so a refusal below shows nothing"
 	status=1
 fi
+# mark: note where the kernel's log ends. logged PATTERN: a line that fits
+# is among those written since, and is printed; one from before does not
+# count.
+mark() { lmark=$(dmesg | wc -l); }
+logged() {
+	line=$(dmesg | sed -n "$((lmark + 1)),\$p" | grep "$1" | tail -n 1)
+	if [ -n "$line" ]; then
+		echo "ok: the kernel logged the refusal: $line"
+	else
+		echo "WRONG: the kernel's log has no new line with '$1'"
+		status=1
+	fi
+}
+mark
 out=$(mount -u -o wxallowed "$mp" 2>&1)
 st=$?
 now=$(mount | awk -v mp="$mp" '$3 == mp')
@@ -106,26 +120,9 @@ case $now in
 	esac
 	;;
 esac
-if dmesg | tail -n 40 | grep -q "^mount: refused wxallowed on $mp by "; then
-	echo "ok: the kernel logged the refusal: $(dmesg | grep "^mount: refused wxallowed on $mp by " | tail -n 1)"
-else
-	echo "WRONG: the kernel's log has no line 'mount: refused wxallowed on $mp by ...'"
-	status=1
-fi
+logged "^mount: refused wxallowed on $mp by "
 
 # ---- decision FQ ------------------------------------------------------------
-# mark: note where the kernel's log ends. logged TEXT: a line with TEXT is
-# among those written since; it is printed.
-mark() { lmark=$(dmesg | wc -l); }
-logged() {
-	line=$(dmesg | sed -n "$((lmark + 1)),\$p" | grep "$1" | tail -n 1)
-	if [ -n "$line" ]; then
-		echo "ok: the kernel logged the refusal: $line"
-	else
-		echo "WRONG: the kernel's log has no new line with '$1'"
-		status=1
-	fi
-}
 # options MP: the options of the file system mounted on MP, as mount prints
 # them.
 options() { mount | awk -v mp="$1" '$3 == mp' | sed 's/.*(\(.*\))$/\1/'; }

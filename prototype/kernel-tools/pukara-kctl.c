@@ -130,7 +130,7 @@ usage(void)
 	    "           (for tests only: the kernel must refuse what this lets through)\n"
 	    "       pukara-kctl as-user uid gid[,group ...] command [arg ...]\n"
 	    "       pukara-kctl cell-self | cell-of pid | cell-count cell\n"
-	    "       pukara-kctl cell-kill cell | cell-maxproc [n]\n"
+	    "       pukara-kctl cell-kill cell | cell-kill-once cell | cell-maxproc [n]\n"
 	    "       pukara-kctl vexec-add manifest | vexec-mode report|enforce\n"
 	    "       pukara-kctl vexec-status | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
@@ -706,12 +706,15 @@ cell_exec_holding(int argc, char **argv)
  * and says which; this process, the host, kills that cell; then the child
  * goes on to the exec that enters, as user uid and group gid. It must
  * enter and die of SIGKILL before the command, cell-self, prints anything.
- * "nokill" is the control: no kill, and the command prints the number.
+ * Just before the exec the child says that it got that far, so that a
+ * kernel that killed it at once, while it waited, does not pass for one
+ * that kills it at the entry. "nokill" is the control: no kill, and the
+ * command prints the number.
  */
 static int
 try_pending(const char *how, uid_t uid, gid_t gid, const char *self_path)
 {
-	int cell, signalled, status, up[2], down[2];
+	int cell, signalled, status, reached, up[2], down[2];
 	pid_t pid;
 	char c = 0;
 
@@ -763,6 +766,8 @@ try_pending(const char *how, uid_t uid, gid_t gid, const char *self_path)
 		if (read(down[0], &c, 1) != 1)
 			errx(1, "the host did not say to go on");
 		drop_to(uid, gid);
+		if (write(up[1], &c, 1) != 1)
+			err(1, "write");
 		execl(self_path, "pukara-kctl", "cell-self", (char *)NULL);
 		err(126, "exec %s", self_path);
 	}
@@ -780,13 +785,16 @@ try_pending(const char *how, uid_t uid, gid_t gid, const char *self_path)
 	fflush(stdout);
 	if (write(down[1], &c, 1) != 1)
 		err(1, "write");
+	reached = read(up[0], &c, 1) == 1;
 	while (waitpid(pid, &status, 0) == -1)
 		if (errno != EINTR)
 			err(1, "waitpid");
+	printf("the process: %s its exec, then ", reached ? "reached" :
+	    "did not reach");
 	if (WIFSIGNALED(status))
-		printf("the process: killed by signal %d\n", WTERMSIG(status));
+		printf("killed by signal %d\n", WTERMSIG(status));
 	else
-		printf("the process: exit %d\n", WEXITSTATUS(status));
+		printf("exit %d\n", WEXITSTATUS(status));
 	return (0);
 }
 
@@ -1083,6 +1091,14 @@ main(int argc, char **argv)
 	}
 	if (strcmp(cmd, "cell-kill") == 0 && argc == 3)
 		return (cell_kill(number(argv[2], 1, INT_MAX, "cell")));
+	if (strcmp(cmd, "cell-kill-once") == 0 && argc == 3) {
+		/* For tests: one request to the kernel, not repeated. */
+		if (set_int(KERN_PUKARA_CELLKILL,
+		    number(argv[2], 1, INT_MAX, "cell"), &value) == -1)
+			err(1, "cannot kill cell %s", argv[2]);
+		printf("%d\n", value);
+		return (0);
+	}
 	if (strcmp(cmd, "cell-maxproc") == 0 && argc <= 3) {
 		if (argc == 3 && set_int(KERN_PUKARA_CELLMAXPROC,
 		    number(argv[2], 1, INT_MAX, "n"), NULL) == -1)
