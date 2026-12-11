@@ -13,7 +13,9 @@
 2. **Only `wxallowed`, on new mounts too.** For: the smallest change that finishes CN. Against: root can still make `/tmp` or `/home` able to run programs or honour set-ID bits; load-time verification is then the only stop.
 3. **As built.** For: nothing to build. Against: CN is walked around with one command.
 
-Not built yet. Whether a new mount without `noexec`, `nosuid` or `nodev` is refused too is not part of the decision: removable disks are mounted by decision H's rules.
+Built on 2026-12-11 (patch 0102): at securelevel 2 the kernel refuses, with `EPERM` and a line in its log, an update of a mounted file system that takes off `noexec`, `nosuid`, `nodev` or read-only, and any mount, new or update, with `wxallowed`. Tested by the gate `check-mounts.sh`: each of the three options on `/tmp` through `mount(8)`; each of the four on a read-only file system of memory, asked of the kernel directly; a new mount with `wxallowed`; each with its log line and the options unchanged afterwards; the controls are an update that changes nothing and a new mount without `wxallowed`.
+
+What this does not stop, tried on the image on 2026-12-11: root at securelevel 2 unmounts `/home` and mounts it again with no option, and it is then mounted without `noexec`, `nosuid` and `nodev`. A copy of `echo` put there was still refused, by load-time verification, and a mount with `wxallowed` was refused. Whether a new mount without the three options is refused too was not part of the decision (removable disks are mounted by decision H's rules), so this is an open choice, not a fault of the build: see the open choices in the [decision list](README.md).
 
 **Decisions of 2026-12-08.** No file system the host runs from is mounted `wxallowed`, and the kernel is to refuse adding the option by remount at securelevel 2 (decision CN). The second half is not written: in the trial root added it again with `mount -u`. Removable disks stay as decision H has them (decision CF); the alpha mounts a FAT disk that is not the EFI partition read-write at securelevel 2, and that is repaired.
 
