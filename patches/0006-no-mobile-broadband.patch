@@ -1,0 +1,24 @@
+PukaraBSD patch 0006: a kernel without mobile broadband
+
+Status: hardening, meant for main after review (decision FX, plan 11).
+Applies to: OpenBSD 8.0 with the kernel errata and patches 0001-0005, sys/ (patch -p1 in /usr/src).
+
+Patch 0005 took out the drivers that use net80211. umb(4), the driver for
+mobile-broadband modems on USB (MBIM), has no part in net80211 and
+stayed. It is a radio network path that tier 1 does not need, and one
+that a device plugged into a USB port could bring up beside the
+interfaces the firewall rules were written for. This takes its one line
+out of the amd64 GENERIC configuration.
+
+diff --git a/sys/arch/amd64/conf/GENERIC b/sys/arch/amd64/conf/GENERIC
+index 7e9a05c..3479b31 100644
+--- a/sys/arch/amd64/conf/GENERIC
++++ b/sys/arch/amd64/conf/GENERIC
+@@ -337,7 +337,6 @@ uberry*	at uhub?		# Research In Motion BlackBerry
+ ugen*	at uhub?		# USB Generic driver
+ udcf*	at uhub?		# Gude Expert mouseCLOCK
+ umbg*	at uhub?		# Meinberg Funkuhren USB5131/DCF600USB
+-umb*	at uhub?		# Mobile Broadband Interface Model
+ uthum*	at uhidev?		# TEMPerHUM sensor
+ ugold*	at uhidev?		# gold TEMPer sensor
+ utrh*	at uhidev?		# USBRH sensor

@@ -1,0 +1,105 @@
+PukaraBSD PROTOTYPE patch 0102: what mount(2) refuses at securelevel 2
+
+Status: PROTOTYPE of the alpha pass (decision CN, second half, and
+decision FQ). Not reviewed.
+Applies to: OpenBSD 8.0 with kernel errata and patches 0001-0003 and 0101
+(patch -p1 in /usr/src).
+
+At securelevel 2 or more mount(2) refuses (EPERM), and logs:
+- an update (MNT_UPDATE) that adds wxallowed to a file system mounted
+  without it (CN). No file system of the host has the option
+  (install.site takes it off /etc/fstab), and in the R11 trial root at
+  securelevel 2 put it back with "mount -u -o wxallowed". A file system
+  that has the option keeps it and can drop it;
+- an update that takes off noexec, nosuid, nodev or rdonly (FQ). An
+  update sets these options anew from its flags, so one that does not
+  name an option the file system has would take it off;
+- a new mount with wxallowed (FQ).
+
+Not covered: a new mount without noexec, nosuid or nodev (removable disks
+are mounted by decision H's rules); unmounting a file system and mounting
+it again with other options, which is a new mount and is refused only
+for wxallowed.
+
+diff --git a/sys/kern/vfs_syscalls.c b/sys/kern/vfs_syscalls.c
+index 7a9637f..ea32d32 100644
+--- a/sys/kern/vfs_syscalls.c
++++ b/sys/kern/vfs_syscalls.c
+@@ -58,6 +58,7 @@
+ #include <sys/specdev.h>
+ #include <sys/resourcevar.h>
+ #include <sys/signalvar.h>
++#include <sys/syslog.h>
+ 
+ #include <sys/syscallargs.h>
+ 
+@@ -148,6 +149,48 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+ 		}
+ 
+ 		mntflag = mp->mnt_flag;
++		/*
++		 * PukaraBSD: at securelevel 2 or more an update cannot add
++		 * wxallowed to a file system that is mounted without it. No
++		 * file system of the host has the option, and root must not
++		 * be able to put it back on a running system. A file system
++		 * that has the option keeps it and can drop it.
++		 */
++		if (securelevel >= 2 && (flags & MNT_WXALLOWED) &&
++		    (mp->mnt_flag & MNT_WXALLOWED) == 0) {
++			log(LOG_WARNING, "mount: refused wxallowed on %s by "
++			    "%s[%d] uid %u: securelevel %d\n", fspath,
++			    p->p_p->ps_comm, p->p_p->ps_pid,
++			    p->p_ucred->cr_uid, securelevel);
++			vput(vp);
++			error = EPERM;
++			goto fail;
++		}
++		/*
++		 * PukaraBSD: nor can an update take off what limits a file
++		 * system. An update sets these options anew from its flags,
++		 * so one that does not name an option the file system has
++		 * takes it off.
++		 */
++		if (securelevel >= 2) {
++			int lost = mp->mnt_flag & ~flags & (MNT_NOEXEC |
++			    MNT_NOSUID | MNT_NODEV | MNT_RDONLY);
++
++			if (lost != 0) {
++				log(LOG_WARNING, "mount: refused an update "
++				    "of %s without%s%s%s%s by %s[%d] uid %u: "
++				    "securelevel %d\n", fspath,
++				    (lost & MNT_NOEXEC) ? " noexec" : "",
++				    (lost & MNT_NOSUID) ? " nosuid" : "",
++				    (lost & MNT_NODEV) ? " nodev" : "",
++				    (lost & MNT_RDONLY) ? " rdonly" : "",
++				    p->p_p->ps_comm, p->p_p->ps_pid,
++				    p->p_ucred->cr_uid, securelevel);
++				vput(vp);
++				error = EPERM;
++				goto fail;
++			}
++		}
+ 		/*
+ 		 * We only allow the filesystem to be reloaded if it
+ 		 * is currently mounted read-only.
+@@ -166,6 +209,20 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+ 		mp->mnt_flag |= flags & (MNT_RELOAD | MNT_UPDATE);
+ 		goto update;
+ 	}
++	/*
++	 * PukaraBSD: at securelevel 2 or more nothing is mounted with
++	 * wxallowed either; the rule above would mean little if a new
++	 * mount could have what an update cannot add.
++	 */
++	if (securelevel >= 2 && (flags & MNT_WXALLOWED)) {
++		log(LOG_WARNING, "mount: refused a new mount with wxallowed "
++		    "on %s by %s[%d] uid %u: securelevel %d\n", fspath,
++		    p->p_p->ps_comm, p->p_p->ps_pid, p->p_ucred->cr_uid,
++		    securelevel);
++		vput(vp);
++		error = EPERM;
++		goto fail;
++	}
+ 	/*
+ 	 * Do not allow disabling of permission checks unless exec and access to
+ 	 * device files is disabled too.

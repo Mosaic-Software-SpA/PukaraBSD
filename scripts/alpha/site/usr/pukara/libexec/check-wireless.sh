@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gate (decision FK): the kernels of this system have no wireless stack.
+# Gate (decisions FK and FX): the kernels of this system have no wireless stack.
 # /bsd and the fallback /bsd.base hold no symbol of net80211, and the
 # running kernel shows no 802.11 interface. Run as root on a booted system.
 # Prints one line per check; exits 1 if a check fails, 2 if the script
@@ -30,6 +30,14 @@ for kernel in /bsd /bsd.base; do
 		echo "ok: $kernel has no symbol of net80211 (control: ether_input is found)"
 	else
 		echo "WRONG: $kernel has $count symbols of net80211"
+		status=1
+	fi
+	# Decision FX: nor umb(4), mobile broadband over USB.
+	count=$(echo "$names" | grep -c ' umb_')
+	if [ "$count" = 0 ]; then
+		echo "ok: $kernel has no symbol of umb(4)"
+	else
+		echo "WRONG: $kernel has $count symbols of umb(4)"
 		status=1
 	fi
 done

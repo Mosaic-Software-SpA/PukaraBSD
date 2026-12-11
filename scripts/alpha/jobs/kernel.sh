@@ -292,7 +292,14 @@ build() {
 		echo "build $tag: the kernel holds $wlan symbols of net80211 (decision FK)"
 		return 1
 	fi
-	log "build $tag: no symbol of net80211 in the kernel"
+	# Decision FX: nor mobile broadband, umb(4).
+	umb=$(nm obj/bsd | grep -c ' umb_')
+	echo "symbols that start with umb_: $umb" >>$OUT/$tag/wireless.txt
+	if [ "$umb" != 0 ]; then
+		echo "build $tag: the kernel holds $umb symbols of umb(4) (decision FX)"
+		return 1
+	fi
+	log "build $tag: no symbol of net80211 or of umb(4) in the kernel"
 	# The stripped kernel comes back; the debug kernel stays in the guest.
 	cp obj/bsd $OUT/$tag/bsd || return 1
 	(cd obj && sha256 bsd *.o | sort) >$OUT/$tag/objects.sha256
