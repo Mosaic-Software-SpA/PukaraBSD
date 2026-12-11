@@ -241,22 +241,22 @@ refused "the same answer as for a process that does not exist" "No such process"
 yes "outside a cell, the same user may ktrace it" \
     $K as-user $U $U /usr/bin/ktrace -f $kt/host -p $ph
 # The host process now traces to $kt/host. A cell that asks to end all
-# tracing to that file gets the answer it gets for a file nobody traces to,
+# tracing to that file (ktrace -c -f) gets the answer it gets for a file nobody traces to,
 # and the host process's trace goes on (ps shows its trace flags).
 $K as-user $U $U /usr/bin/touch $kt/nobody
-got=$($K cell-exec $B $U $U /usr/bin/ktrace -C -f $kt/host 2>&1)
+got=$($K cell-exec $B $U $U /usr/bin/ktrace -c -f $kt/host 2>&1)
 st=$?
-want=$($K cell-exec $B $U $U /usr/bin/ktrace -C -f $kt/nobody 2>&1)
+want=$($K cell-exec $B $U $U /usr/bin/ktrace -c -f $kt/nobody 2>&1)
 stw=$?
 [ "$st:$got" = "$stw:$want" ] && [ $st = 0 ] &&
     ok "from cell $B, ending all tracing to a file a host process traces to says what it says for a file nobody traces to" ||
-    bad "from cell $B, ktrace -C on the host process's trace file: exit $st '$got'; on a file nobody traces to: exit $stw '$want'"
+    bad "from cell $B, ktrace -c -f on the host process's trace file: exit $st '$got'; on a file nobody traces to: exit $stw '$want'"
 flags=$(ps -o ktrace= -p $ph | tr -d ' ')
 case $flags in
 '' | 0) bad "the host process is no longer traced after the cell's request (ps says '$flags')" ;;
 *) ok "and the host process is still traced (ps: trace flags $flags)" ;;
 esac
-$K as-user $U $U /usr/bin/ktrace -c -p $ph >/dev/null 2>&1
+$K as-user $U $U /usr/bin/ktrace -c -f $kt/host -p $ph >/dev/null 2>&1
 flags=$(ps -o ktrace= -p $ph | tr -d ' ')
 [ "$flags" = 0 ] && ok "control: once its own user ends the trace, ps shows no trace flags" ||
     bad "control: after ktrace -c, ps still shows trace flags '$flags': the check above shows nothing"

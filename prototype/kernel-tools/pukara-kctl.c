@@ -23,6 +23,7 @@
 #include <sys/types.h>
 #include <sys/event.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/ktrace.h>
 #include <sys/ptrace.h>
 #include <sys/socket.h>
@@ -120,6 +121,7 @@ usage(void)
 	    "           try-mmap-exec file\n"
 	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio cell uid gid command [arg ...]\n"
 	    "       pukara-kctl self\n"
+	    "       pukara-kctl try-mount-update path noexec|nosuid|nodev|rdonly\n"
 	    "           (for tests only: enter a cell while holding a host process)\n"
 	    "       pukara-kctl try-answers pid | try-threads n\n"
 	    "       pukara-kctl try-swap file find replace |\n"
@@ -481,6 +483,45 @@ vexec_status(void)
 }
 
 /*
+ * For tests: ask the kernel to update a mounted file system with every
+ * option it has but one, which takes that option off. At securelevel 2 the
+ * kernel must refuse (EPERM) before it looks at the file system's own
+ * arguments, which are zeros here. mount(8) cannot ask this of a file
+ * system of memory.
+ */
+static int
+try_mount_update(const char *path, const char *option)
+{
+	static char data[8192];
+	struct statfs sf;
+	int off;
+
+	if (strcmp(option, "noexec") == 0)
+		off = MNT_NOEXEC;
+	else if (strcmp(option, "nosuid") == 0)
+		off = MNT_NOSUID;
+	else if (strcmp(option, "nodev") == 0)
+		off = MNT_NODEV;
+	else if (strcmp(option, "rdonly") == 0)
+		off = MNT_RDONLY;
+	else
+		usage();
+	if (statfs(path, &sf) == -1)
+		err(1, "%s", path);
+	if ((sf.f_flags & off) == 0)
+		errx(1, "%s is mounted without %s", path, option);
+	if (mount(sf.f_fstypename, sf.f_mntonname, MNT_UPDATE |
+	    (sf.f_flags & (MNT_RDONLY | MNT_NOEXEC | MNT_NOSUID | MNT_NODEV |
+	    MNT_NOATIME | MNT_ASYNC | MNT_SYNCHRONOUS | MNT_WXALLOWED) &
+	    ~off), data) == -1) {
+		printf("update refused: %s\n", strerror(errno));
+		return (1);
+	}
+	printf("updated\n");
+	return (0);
+}
+
+/*
  * For tests: what a process can tell of what it was given at exec. Its
  * cell; whether it leads its session and its process group; the login
  * name of its session; whether descriptor 0 has an owner for SIGIO; and
@@ -595,6 +636,17 @@ cell_exec_holding(int argc, char **argv)
 	}
 	if (cell != 0 && set_int(KERN_PUKARA_CELL, cell, NULL) == -1)
 		err(1, "cannot ask for cell %d", cell);
+	/* As root: the parent, which gets the signal, is root's. */
+	if (sigio) {
+		if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1)
+			err(1, "socketpair");
+		if (fcntl(sv[0], F_SETOWN, getppid()) == -1)
+			err(1, "F_SETOWN");
+		if (dup2(sv[0], 0) == -1)
+			err(1, "dup2");
+		close(sv[0]);
+		close(sv[1]);
+	}
 	drop_to(uid, gid);
 	if (closefrom(3) == -1 && errno != EBADF)
 		warn("closefrom");
@@ -613,16 +665,6 @@ cell_exec_holding(int argc, char **argv)
 				err(1, "dup2");
 			close(kq);
 		}
-	}
-	if (sigio) {
-		if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1)
-			err(1, "socketpair");
-		if (fcntl(sv[0], F_SETOWN, getppid()) == -1)
-			err(1, "F_SETOWN");
-		if (dup2(sv[0], 0) == -1)
-			err(1, "dup2");
-		close(sv[0]);
-		close(sv[1]);
 	}
 	execv(argv[5], argv + 5);
 	status = errno;
@@ -895,6 +937,11 @@ main(int argc, char **argv)
 		cell_exec_holding(argc - 1, argv + 1);
 	if (strcmp(cmd, "self") == 0)
 		return (self());
+	if (strcmp(cmd, "try-mount-update") == 0) {
+		if (argc != 4)
+			usage();
+		return (try_mount_update(argv[2], argv[3]));
+	}
 	if (strcmp(cmd, "cell-self") == 0) {
 		if (get_int(KERN_PUKARA_CELL, 0, 0, &value) == -1)
 			err(1, "this kernel has no cells");
