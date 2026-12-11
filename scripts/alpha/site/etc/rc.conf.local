@@ -8,3 +8,6 @@ library_aslr=NO
 
 # No sound server on a system without sound.
 sndiod_flags=NO
+
+# No remote login until the host has a reason for one (decision M).
+sshd_flags=NO

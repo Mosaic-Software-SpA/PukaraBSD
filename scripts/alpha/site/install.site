@@ -68,6 +68,20 @@ fi
 # answers stay in /var/log (install.resp, mode 600).
 rm -f /etc/rc.firsttime
 
+# Decision FR: /etc/rc.conf.local is a file of the release. /etc/rc reads
+# it as shell, so what is in it runs as root at every boot, and the check
+# of /etc at boot compares it with the release's. The installer has added
+# its answers to the copy the site set brought (sshd_flags=NO, which the
+# release's file has itself); the release's file goes back in its place.
+if cmp -s /etc/pukara/rc.conf.local /etc/rc.conf.local; then
+	echo "install.site: /etc/rc.conf.local is the release's"
+else
+	echo "install.site: /etc/rc.conf.local differs from the release's; these lines go:"
+	diff /etc/pukara/rc.conf.local /etc/rc.conf.local | sed -n 's/^> /    /p'
+	install -m 644 -o root -g wheel /etc/pukara/rc.conf.local /etc/rc.conf.local ||
+	    echo "install.site: ERROR: could not put the release's /etc/rc.conf.local back"
+fi
+
 # The relink kits for libraries and for the programs that are relinked at
 # boot stay unused (library_aslr=NO in rc.conf.local); remove them so that
 # nothing can be relinked by mistake into a file the release never signed.

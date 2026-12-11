@@ -621,12 +621,40 @@ def etc_class(rows, path):
     return None
 
 
+# Decision FU: the places outside /etc that a second signed table covers,
+# because a line in a file there gives root at boot or at login: root's
+# home directory, the crontabs and the jobs of at(1). "fixed": the
+# directory itself is made immutable too; cron(8) makes its socket in the
+# other two.
+PATHS_ROOTS = (("/root", True), ("/var/cron/tabs", False), ("/var/cron/atjobs", False))
+PATHS_SOCKET = "/var/cron/tabs/.sock"
+
+
+def under_paths_roots(path):
+    return any(path.startswith(root + "/") for root, _ in PATHS_ROOTS)
+
+
+def paths_manifest(files, links):
+    """The second signed table /etc/pukara/rc.etc checks at boot: every
+    file the sets put under PATHS_ROOTS, by content. Nothing else may be
+    there but cron's socket."""
+    if links:
+        die(f"the sets have symbolic links under the roots of the second table: {sorted(links)}")
+    lines = [f"ROOT {root}{' fixed' if fixed else ''}\n" for root, fixed in PATHS_ROOTS]
+    for path in sorted(files):
+        if not re.fullmatch(r"/[A-Za-z0-9._/+@,-]+", path):
+            die(f"{path!r}: a name the second table cannot hold")
+        lines.append(f"SHA256 ({path}) = {files[path]}\n")
+    lines.append(f"CLASS socket {PATHS_SOCKET}\n")
+    return "".join(lines)
+
+
 def etc_manifest(rows, files, links):
     """The signed table /etc/pukara/rc.etc checks at boot. `files`: path ->
     SHA-256 of every file the sets put under /etc; `links`: path -> target.
     A file or link that the hand-made table does not name is the release's
     own and is listed by content."""
-    lines = []
+    lines = ["ROOT /etc\n"]
     for path in sorted(files):
         if not re.fullmatch(r"/etc/[A-Za-z0-9._/+@,-]+", path):
             die(f"{path!r}: a name the table of /etc cannot hold")
@@ -881,13 +909,32 @@ def main():
     # /etc/pukara/rc.etc. Made last, so that it holds every other file of
     # the site set; the lists and their signatures are checked by signature
     # (class "signed").
+    # Decision FR: a second copy of rc.conf.local, which install.site puts
+    # back over what the installer added to the first.
+    site.add("/etc/pukara/rc.conf.local", site.files["/etc/rc.conf.local"].data)
+    # The second table (decision FU), before the table of /etc, which
+    # holds it as a signed file.
+    paths = paths_manifest(
+        {name: e.digest for name, e in covered.items() if under_paths_roots(name)},
+        {name: target for name, target in base.links.items() if under_paths_roots(name)})
+    if not re.search(r"^SHA256 \(/var/cron/tabs/root\) = ", paths, re.M) or \
+            not re.search(r"^SHA256 \(/root/\.profile\) = ", paths, re.M):
+        die("the sets have no /var/cron/tabs/root or no /root/.profile: the second table would cover nothing")
+    paths_path = os.path.join(REPORT, "paths.manifest")
+    write_text(paths_path, paths)
+    subprocess.run([signify(), "-S", "-s", release_sec, "-m", paths_path,
+                    "-x", paths_path + ".sig"], check=True)
+    site.add("/etc/pukara/paths.manifest", paths)
+    with open(paths_path + ".sig", "rb") as handle:
+        site.add("/etc/pukara/paths.manifest.sig", handle.read())
     classes = read_etc_classes(ETC_CLASSES)
     etc_files = {name: e.digest for name, e in covered.items() if name.startswith("/etc/")}
     etc_files.update({name: hashlib.sha256(f.data).hexdigest()
                       for name, f in site.files.items() if name.startswith("/etc/")})
     etc_links = {name: target for name, target in base.links.items()
                  if name.startswith("/etc/") and name not in site.files}
-    for path in ("/etc/pukara/etc.manifest", "/etc/pukara/etc.manifest.sig"):
+    for path in ("/etc/pukara/etc.manifest", "/etc/pukara/etc.manifest.sig",
+                 "/etc/pukara/paths.manifest", "/etc/pukara/paths.manifest.sig"):
         if etc_class(classes, path) != "signed":
             die(f"scripts/alpha/etc-classes.conf does not call {path} signed")
     table = etc_manifest(classes, etc_files, etc_links)

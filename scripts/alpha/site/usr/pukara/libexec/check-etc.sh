@@ -38,9 +38,18 @@ fi
 # 2. The check sees each kind of change, on a copy.
 scratch=$(mktemp -d /tmp/pkr-etc-gate.XXXXXXXXXX) || exit 2
 trap 'rm -rf "$scratch"' 0
+# The copy holds what both tables cover: /etc, and root's files outside it
+# (decision FU). Plain cp -R: with -p the copies would be immutable too.
+# cron's socket is not copied (cp says so and fails); the check allows a
+# socket there and does not ask for one.
 fresh() {
-	rm -rf "$scratch/etc"
-	cp -R /etc "$scratch/" || { echo "cannot copy /etc"; exit 2; }
+	rm -rf "$scratch/etc" "$scratch/root" "$scratch/var"
+	mkdir -p "$scratch/var/cron" || exit 2
+	cp -R /etc /root "$scratch/" || { echo "cannot copy /etc and /root"; exit 2; }
+	cp -R /var/cron/tabs /var/cron/atjobs "$scratch/var/cron/" 2>/dev/null
+	[ -f "$scratch/var/cron/tabs/root" ] && [ -d "$scratch/var/cron/atjobs" ] ||
+	    { echo "cannot copy cron's directories"; exit 2; }
+	rm -f "$scratch/var/cron/tabs/.sock"
 }
 # must_see TEXT WHAT: the check of the copy fails and prints TEXT.
 must_see() {
@@ -110,6 +119,34 @@ fresh; mkdir "$scratch/etc/hostname.x"; echo x >"$scratch/etc/hostname.x/y"
 must_see "/etc/hostname.x/y is in no class of the table" "a file in a directory whose name a pattern of the table fits"
 fresh; chmod 666 "$scratch/etc/random.seed"
 must_see "/etc/random.seed can be written by others than root" "a file the system writes, made writable for everybody"
+# Decision FU: root's files outside /etc.
+fresh; echo '@reboot /tmp/planted' >>"$scratch/var/cron/tabs/root"
+must_see "/var/cron/tabs/root is not the file of the release" "a line added to root's crontab"
+fresh; echo '* * * * * /tmp/planted' >"$scratch/var/cron/tabs/daemon"
+must_see "/var/cron/tabs/daemon is in no class of the table" "a crontab for another user"
+fresh; echo 'ssh-ed25519 AAAA planted' >>"$scratch/root/.ssh/authorized_keys"
+must_see "/root/.ssh/authorized_keys is not the file of the release" "a key added to root's authorized_keys"
+fresh; echo '/tmp/planted' >>"$scratch/root/.profile"
+must_see "/root/.profile is not the file of the release" "a line added to root's .profile"
+fresh; echo '/tmp/planted' >"$scratch/root/.kshrc"
+must_see "/root/.kshrc is in no class of the table" "a shell start-up file the release does not have"
+fresh; echo x >"$scratch/var/cron/atjobs/1234567890.c"
+must_see "/var/cron/atjobs/1234567890.c is in no class of the table" "a job of at(1)"
+fresh; echo x >"$scratch/var/cron/tabs/.sock"
+must_see "/var/cron/tabs/.sock is a file; it may only be a socket" "a file where cron's socket belongs"
+# Decision FR: the two files of this machine that run commands at boot.
+fresh; echo 'pkill_flags=NO; touch /tmp/planted' >>"$scratch/etc/rc.conf.local"
+must_see "/etc/rc.conf.local is not the file of the release" "a line added to rc.conf.local, which /etc/rc reads as shell"
+fresh; printf 'inet autoconf\n!touch /tmp/planted\n' >"$scratch/etc/hostname.pkr0"
+must_see "/etc/hostname.pkr0 has a line that is not one of" "a hostname.if with a command line"
+fresh; echo 'inet 192.0.2.7 255.255.255.0' >"$scratch/etc/hostname.pkr0"
+must_see "/etc/hostname.pkr0 has a line that is not one of" "a hostname.if with an address of its own"
+fresh; printf 'inet autoconf\ninet6 autoconf\nup\n' >"$scratch/etc/hostname.pkr0"
+if out=$($check "$scratch" loose 2>&1); then
+	ok "control: a hostname.if with the three lines of the fixed set passes"
+else
+	wrong "control: a hostname.if with only lines of the fixed set fails: $(echo "$out" | sed 3q | tr '\n' ' ')"
+fi
 fresh; echo 'no logins' >"$scratch/etc/nologin"
 if out=$($check "$scratch" loose 2>&1); then
 	ok "a left-over /etc/nologin passes (shutdown leaves it; rc removes it later in the boot)"
@@ -140,6 +177,11 @@ else
 		fi
 	}
 	refused "adding a line to /etc/pf.conf" sh -c 'echo "# x" >>/etc/pf.conf'
+	refused "adding a line to root's crontab" sh -c 'echo "@reboot /tmp/x" >>/var/cron/tabs/root'
+	refused "adding a key to root's authorized_keys" sh -c 'echo "ssh-ed25519 AAAA x" >>/root/.ssh/authorized_keys'
+	refused "adding a line to /root/.profile" sh -c 'echo "/tmp/x" >>/root/.profile'
+	refused "a new file in /root" touch /root/.kshrc
+	refused "a new file in /root/.ssh" touch /root/.ssh/authorized_keys2
 	refused "removing /etc/services" rm /etc/services
 	refused "renaming /etc/master.passwd" mv /etc/master.passwd /etc/master.passwd.x
 	refused "pointing /etc/localtime elsewhere" ln -sf /usr/share/zoneinfo/GMT /etc/localtime

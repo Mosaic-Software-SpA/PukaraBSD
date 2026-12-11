@@ -23,6 +23,13 @@
 # own); "loose" leaves out the test of the immutable flag, for a copy,
 # which a gate uses to show that the check sees a change.
 #
+# Decision FU: a second signed table, /etc/pukara/paths.manifest, does the
+# same for a fixed set of places outside /etc where a line gives root at
+# boot or at login: root's home directory (the shell's start-up files,
+# authorized_keys), root's crontab and the jobs of at(1). Both tables are
+# checked, in the same way; each names the directories it covers in ROOT
+# lines. The socket of cron(8) is the one thing there that is not a file.
+#
 # flag: make immutable what the table says must be: with "files", every
 # file and link under /etc that is not runtime (install.site, last thing);
 # with "all" also every directory below /etc, so that none can be moved
@@ -37,7 +44,7 @@
 
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
-table=/etc/pukara/etc.manifest
+tables="etc paths"
 key=/etc/signify/pukara-test-release.pub
 
 die() {
@@ -54,17 +61,22 @@ die() {
 #   FIXED PATH             a file or link with the system immutable flag
 #   OWNER PATH             a file or link that is not root's
 #   OPEN PATH              a file its group or everybody may write
+#   HOSTLINE PATH          a hostname.if with a line outside the fixed set
+#   SOCKET PATH            a socket
 # The names were looked at before this runs. Where a link points is text of
 # the same kind: a target with a newline in it would write facts of its own
 # (a hash for a file that was changed, say), so it is never printed.
+# facts ROOT DIR...: the DIRs are as the table's ROOT lines name them, with
+# a dot before (./etc).
 facts() {
 	(
 		cd "${1:-/}" || exit 1
+		shift
 		# What find cannot walk is not among the facts: say so.
-		find ./etc >/dev/null || exit 1
-		find ./etc -type f | sed 's/^\./FILE /'
-		find ./etc -type f -print0 | xargs -0 sha256 | sed 's/^SHA256 (\./SHA256 (/'
-		find ./etc -type l | while IFS= read -r link; do
+		find "$@" >/dev/null || exit 1
+		find "$@" -type f | sed 's/^\./FILE /'
+		find "$@" -type f -print0 | xargs -0 -r sha256 | sed 's/^SHA256 (\./SHA256 (/'
+		find "$@" -type l | while IFS= read -r link; do
 			# With the dot, a newline at the target's end is kept.
 			target=$(readlink -n "$link"; echo .)
 			target=${target%.}
@@ -73,10 +85,21 @@ facts() {
 			*) echo "LINK (${link#.}) = $target" ;;
 			esac
 		done
-		find ./etc -type f \( -perm -020 -o -perm -002 \) | sed 's/^\./OPEN /'
-		find ./etc ! -type d ! -type f ! -type l | sed 's/^\./ODD /'
-		find ./etc ! -type d -flags -schg | sed 's/^\./FIXED /'
-		find ./etc ! -type d ! -user root | sed 's/^\./OWNER /'
+		find "$@" -type f \( -perm -020 -o -perm -002 \) | sed 's/^\./OPEN /'
+		find "$@" -type s | sed 's/^\./SOCKET /'
+		# Decision FR: netstart(8) runs a line of hostname.if that
+		# starts with "!" as root, and gives the others to ifconfig.
+		# Only these lines may be there.
+		for file in ./etc/hostname.*; do
+			case " $* " in *" ./etc "*) ;; *) break ;; esac
+			[ -f "$file" ] || continue
+			if grep -q -v -x -e 'inet autoconf' -e 'inet6 autoconf' -e 'up' "$file"; then
+				echo "HOSTLINE ${file#.}"
+			fi
+		done
+		find "$@" ! -type d ! -type f ! -type l ! -type s | sed 's/^\./ODD /'
+		find "$@" ! -type d -flags -schg | sed 's/^\./FIXED /'
+		find "$@" ! -type d ! -user root | sed 's/^\./OWNER /'
 	)
 }
 
@@ -85,17 +108,22 @@ check)
 	root=${2:-}
 	loose=${3:-}
 	[ -z "$loose" ] || [ "$loose" = loose ] || die "usage: rc.etc check [ROOT [loose]]"
-	[ -s $table ] || die "$table is missing: /etc cannot be checked"
+	for name in $tables; do
+	table=/etc/pukara/$name.manifest
+	case $name in etc) what=/etc ;; *) what=$name ;; esac
+	[ -s $table ] || die "$table is missing: $what cannot be checked"
 	signify -V -q -p $key -x $table.sig -m $table ||
-		die "THE TABLE OF /etc DOES NOT VERIFY"
+		die "THE TABLE $table DOES NOT VERIFY"
+	dirs=$(sed -n 's/^ROOT \(\/[A-Za-z0-9._/-]*\).*/.\1/p' $table)
+	[ -n "$dirs" ] || die "$table names no directory to check"
 	# A name with a character the table cannot hold (a space, a newline,
 	# a parenthesis) is refused before anything is read: the facts below
 	# are lines of text, and such a name could write a line of its own.
-	odd=$(cd "${root:-/}" && find ./etc -name '*[!A-Za-z0-9._+@,-]*' | sed 5q | tr -c 'A-Za-z0-9._+@,/\n-' '?')
-	[ -z "$odd" ] || die "/etc holds a name the table cannot hold:" $odd
+	odd=$(cd "${root:-/}" && find $dirs -name '*[!A-Za-z0-9._+@,-]*' | sed 5q | tr -c 'A-Za-z0-9._+@,/\n-' '?')
+	[ -z "$odd" ] || die "$what holds a name the table cannot hold:" $odd
 	tmp=$(mktemp /tmp/pkr-etc.XXXXXXXXXX) || die "cannot make a temporary file"
-	facts "$root" >$tmp || { rm -f $tmp; die "cannot read ${root}/etc"; }
-	awk -v loose="$loose" '
+	facts "$root" $dirs >$tmp || { rm -f $tmp; die "cannot read all of $what under '${root:-/}'"; }
+	awk -v loose="$loose" -v what="$what" '
 	function class(path,    i) {
 		for (i = 1; i <= nclass; i++) {
 			if (path == pattern[i])
@@ -108,7 +136,7 @@ check)
 		}
 		return ""
 	}
-	function bad(text) { print "pukara: /etc: " text; failed++ }
+	function bad(text) { print "pukara: " what ": " text; failed++ }
 	# The table first (FNR == NR), then the facts.
 	FNR == NR && $1 == "CLASS" {
 		nclass++
@@ -118,6 +146,7 @@ check)
 			star[nclass] = 1
 		next
 	}
+	FNR == NR && $1 == "ROOT" { next }
 	FNR == NR && $1 == "SHA256" { want[substr($2, 2, length($2) - 2)] = $4; next }
 	FNR == NR && $1 == "LINK" { wantlink[substr($2, 2, length($2) - 2)] = $4; next }
 	FNR == NR { bad("a line of the table that cannot be read: " $0); next }
@@ -126,6 +155,8 @@ check)
 	$1 == "ODD" { bad($2 " is neither a file, a link nor a directory"); next }
 	$1 == "FILE" { isfile[$2] = 1; next }
 	$1 == "OPEN" { writable[$2] = 1; next }
+	$1 == "SOCKET" { issocket[$2] = 1; next }
+	$1 == "HOSTLINE" { bad($2 " has a line that is not one of: inet autoconf, inet6 autoconf, up"); next }
 	$1 == "ODDLINK" { bad($2 " is a link to a name the table cannot hold"); next }
 	$1 == "SHA256" && NF == 4 {
 		path = substr($2, 2, length($2) - 2)
@@ -146,6 +177,13 @@ check)
 		for (path in isfile)
 			if (!(path in file))
 				bad(path " could not be read")
+		for (path in issocket) {
+			if (class(path) != "socket")
+				bad(path " is a socket, and the table has none there")
+			else if (path in notroot)
+				bad(path " is not owned by root")
+			seen++
+		}
 		for (path in file) {
 			c = class(path)
 			if (path in want) {
@@ -157,6 +195,8 @@ check)
 				bad(path " must not exist")
 			else if (c == "local-link")
 				bad(path " is a file; it may only be a link")
+			else if (c == "socket")
+				bad(path " is a file; it may only be a socket")
 			else if (c == "")
 				bad(path " is in no class of the table")
 			if (path in notroot)
@@ -194,45 +234,65 @@ check)
 			bad("nothing was found to check")
 		if (failed)
 			exit 1
-		print "pukara: /etc: " seen " files and links, each in its class"
+		print "pukara: " what ": " seen " files and links, each in its class"
 	}' $table $tmp
 	status=$?
 	rm -f $tmp
-	[ $status = 0 ] || die "/etc IS NOT AS THE RELEASE AND THIS MACHINE'S SETUP LEFT IT"
+	if [ $status != 0 ]; then
+		case $name in
+		etc) die "/etc IS NOT AS THE RELEASE AND THIS MACHINE'S SETUP LEFT IT" ;;
+		*) die "ROOT'S FILES OUTSIDE /etc ARE NOT AS THE RELEASE LEFT THEM" ;;
+		esac
+	fi
+	done
 	exit 0
 	;;
 flag)
 	[ "${2:-}" = files ] || [ "${2:-}" = all ] || die "usage: rc.etc flag files|all"
-	[ -s $table ] || die "$table is missing: nothing in /etc is made immutable"
-	signify -V -q -p $key -x $table.sig -m $table ||
-		die "THE TABLE OF /etc DOES NOT VERIFY: nothing in /etc is made immutable"
-	# The patterns of the runtime class; everything else is flagged.
+	status=0
 	set -f
-	runtime=$(sed -n 's/^CLASS runtime //p' $table)
-	# Only what is not immutable yet: above securelevel 0 the kernel
-	# refuses any change of flags on a file that has one of them, the
-	# setting of the same flag too.
-	find /etc ! -type d ! -flags -schg | {
-		failed=0
-		while IFS= read -r path; do
-			skip=
-			for pattern in $runtime; do
-				case $path in $pattern) skip=1 ;; esac
+	for name in $tables; do
+		table=/etc/pukara/$name.manifest
+		[ -s $table ] || die "$table is missing: nothing it covers is made immutable"
+		signify -V -q -p $key -x $table.sig -m $table ||
+			die "THE TABLE $table DOES NOT VERIFY: nothing it covers is made immutable"
+		dirs=$(sed -n 's/^ROOT \(\/[A-Za-z0-9._/-]*\).*/\1/p' $table)
+		# The patterns of the runtime class; everything else is flagged.
+		runtime=$(sed -n 's/^CLASS runtime //p' $table)
+		# Only what is not immutable yet: above securelevel 0 the
+		# kernel refuses any change of flags on a file that has one of
+		# them, the setting of the same flag too. A socket is left.
+		find $dirs ! -type d ! -type s ! -flags -schg | {
+			failed=0
+			while IFS= read -r path; do
+				skip=
+				for pattern in $runtime; do
+					case $path in $pattern) skip=1 ;; esac
+				done
+				[ -n "$skip" ] || chflags -h schg "$path" || {
+					echo "pukara: cannot make $path immutable"
+					failed=1
+				}
 			done
-			[ -n "$skip" ] || chflags -h schg "$path" || {
-				echo "pukara: cannot make $path immutable"
-				failed=1
-			}
-		done
-		exit $failed
-	}
-	status=$?
-	if [ "$2" = all ]; then
-		find /etc -mindepth 1 -type d ! -flags -schg -exec chflags schg {} + || {
-			echo "pukara: cannot make the directories below /etc immutable"
+			exit $failed
+		} || status=1
+		[ "$2" = all ] || continue
+		# Every directory below one the table names, so that none can
+		# be moved aside and made again; and the named directory
+		# itself where its ROOT line says "fixed". /etc is not:
+		# resolvd(8) makes resolv.conf anew there. Nor are cron's
+		# directories, where cron(8) makes its socket.
+		find $dirs -mindepth 1 -type d ! -flags -schg -exec chflags schg {} + || {
+			echo "pukara: cannot make the directories below $dirs immutable"
 			status=1
 		}
-	fi
+		for dir in $(sed -n 's/^ROOT \(\/[A-Za-z0-9._/-]*\) fixed$/\1/p' $table); do
+			[ -n "$(find $dir -prune -flags -schg)" ] || chflags schg $dir || {
+				echo "pukara: cannot make $dir immutable"
+				status=1
+			}
+		done
+	done
 	exit $status
 	;;
 *)
