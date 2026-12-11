@@ -135,8 +135,8 @@ usage(void)
 	    "       pukara-kctl vexec-status | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
 	    "           try-mmap-exec file\n"
-	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio cell|host uid gid command [arg ...]\n"
-	    "       pukara-kctl try-pending fork|kill|nokill uid gid\n"
+	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio|ktrace=pid:file:wait cell|host uid gid command [arg ...]\n"
+	    "       pukara-kctl try-pending fork|kill|nokill|renew|renew-nokill|thread uid gid\n"
 	    "       pukara-kctl self\n"
 	    "       pukara-kctl try-mount-update path noexec|nosuid|nodev|rdonly\n"
 	    "           (for tests only: enter a cell while holding a host process)\n"
@@ -579,15 +579,21 @@ self(void)
  * in its parent's session (that one the kernel refuses). "fds" starts a
  * session, and keeps /dev/null open as descriptor 5 and event queues, each
  * with a filter on the parent process, as descriptors 6 and 0. "sigio"
- * makes descriptor 0 a socket whose SIGIO goes to the parent process. For
- * these, "host" in the place of "cell" means: ask for no cell, which is
- * the control.
+ * makes descriptor 0 a socket whose SIGIO goes to the parent process.
+ * "ktrace=pid:file:wait" sets a trace of system calls, which children
+ * inherit, on the host process pid, into the new file, and goes on once a
+ * file named wait exists (decision GE: the kernel ends that trace as the
+ * process enters). For these, "host" in the place of "cell" means: ask for
+ * no cell, which is the control.
  */
 static __dead void
 cell_exec_holding(int argc, char **argv)
 {
 	int cell, child, own, status, tracee;
 	int session = 1, leader = 0, fds = 0, sigio = 0, kq, sv[2];
+	char *ktfile = NULL, *ktwait = NULL;
+	pid_t ktpid = -1;
+	struct stat sb;
 	struct kevent kev;
 	uid_t uid;
 	gid_t gid;
@@ -612,7 +618,16 @@ cell_exec_holding(int argc, char **argv)
 		child = 0, tracee = 0, fds = 1;
 	else if (strcmp(argv[1], "sigio") == 0)
 		child = 0, tracee = 0, sigio = 1;
-	else
+	else if (strncmp(argv[1], "ktrace=", 7) == 0) {
+		child = 0, tracee = 0;
+		if ((ktfile = strchr(argv[1] + 7, ':')) == NULL)
+			usage();
+		*ktfile++ = '\0';
+		if ((ktwait = strchr(ktfile, ':')) == NULL)
+			usage();
+		*ktwait++ = '\0';
+		ktpid = number(argv[1] + 7, 2, INT_MAX, "pid");
+	} else
 		usage();
 	if (strcmp(argv[2], "cell") == 0)
 		cell = 1;
@@ -643,6 +658,19 @@ cell_exec_holding(int argc, char **argv)
 			err(1, "dup2");
 		close(sv[0]);
 		close(sv[1]);
+	}
+	if (ktfile != NULL) {
+		if ((kq = open(ktfile, O_WRONLY | O_CREAT | O_EXCL, 0600)) == -1)
+			err(1, "%s", ktfile);
+		close(kq);
+		if (ktrace(ktfile, KTROP_SET, KTRFAC_SYSCALL | KTRFAC_INHERIT,
+		    ktpid) == -1)
+			err(1, "ktrace of process %d", (int)ktpid);
+		for (own = 0; stat(ktwait, &sb) == -1; own++) {
+			if (own >= 1200)
+				errx(1, "%s did not appear", ktwait);
+			usleep(100000);
+		}
 	}
 	if (session)
 		new_session();
@@ -709,14 +737,56 @@ cell_exec_holding(int argc, char **argv)
  * Just before the exec the child says that it got that far, so that a
  * kernel that killed it at once, while it waited, does not pass for one
  * that kills it at the entry. "nokill" is the control: no kill, and the
- * command prints the number.
+ * command prints the number. "renew": as "kill", but the child then asks
+ * for another cell, which the kernel must refuse (the mark of the kill
+ * stays); "renew-nokill" is its control, and the second number is higher.
+ * "thread": a process with a second thread asks, and is refused, since
+ * that thread could be in the middle of a fork; a child with one thread
+ * asks first, the control.
  */
+static void *
+only_sleep(void *arg)
+{
+	(void)arg;
+	for (;;)
+		pause();
+	return (NULL);
+}
+
 static int
 try_pending(const char *how, uid_t uid, gid_t gid, const char *self_path)
 {
-	int cell, signalled, status, reached, up[2], down[2];
+	int cell, again[2], signalled, status, reached, up[2], down[2];
+	int renew = strncmp(how, "renew", 5) == 0;
+	pthread_t thread;
 	pid_t pid;
 	char c = 0;
+
+	if (strcmp(how, "thread") == 0) {
+		switch (pid = fork()) {
+		case -1:
+			err(1, "fork");
+		case 0:
+			printf("asking with one thread: cell %d given\n",
+			    cell_new());
+			fflush(stdout);
+			_exit(0);
+		}
+		while (waitpid(pid, &status, 0) == -1)
+			if (errno != EINTR)
+				err(1, "waitpid");
+		if ((errno = pthread_create(&thread, NULL, only_sleep,
+		    NULL)) != 0)
+			err(1, "pthread_create");
+		if (get_int(KERN_PUKARA_CELLNEW, 0, 0, &cell) == -1)
+			printf("asking with two threads: %s\n",
+			    strerror(errno));
+		else
+			printf("asking with two threads: cell %d given\n",
+			    cell);
+		fflush(stdout);
+		_exit(0);
+	}
 
 	if (strcmp(how, "fork") == 0) {
 		switch (pid = fork()) {
@@ -746,7 +816,8 @@ try_pending(const char *how, uid_t uid, gid_t gid, const char *self_path)
 				err(1, "waitpid");
 		return (1);
 	}
-	if (strcmp(how, "kill") != 0 && strcmp(how, "nokill") != 0)
+	if (strcmp(how, "kill") != 0 && strcmp(how, "nokill") != 0 &&
+	    strcmp(how, "renew") != 0 && strcmp(how, "renew-nokill") != 0)
 		usage();
 	if (self_path[0] != '/')
 		errx(2, "try-pending needs this tool called by its full path");
@@ -765,6 +836,14 @@ try_pending(const char *how, uid_t uid, gid_t gid, const char *self_path)
 			err(1, "write");
 		if (read(down[0], &c, 1) != 1)
 			errx(1, "the host did not say to go on");
+		if (renew) {
+			again[0] = 0;
+			if (get_int(KERN_PUKARA_CELLNEW, 0, 0, &again[1]) == -1)
+				again[0] = errno;
+			if (write(up[1], again, sizeof(again)) != sizeof(again))
+				err(1, "write");
+			_exit(0);
+		}
 		drop_to(uid, gid);
 		if (write(up[1], &c, 1) != 1)
 			err(1, "write");
@@ -775,7 +854,7 @@ try_pending(const char *how, uid_t uid, gid_t gid, const char *self_path)
 	close(down[0]);
 	if (read(up[0], &cell, sizeof(cell)) != sizeof(cell))
 		errx(1, "the child did not say which cell it was given");
-	if (strcmp(how, "kill") == 0) {
+	if (strcmp(how, "kill") == 0 || strcmp(how, "renew") == 0) {
 		if (set_int(KERN_PUKARA_CELLKILL, cell, &signalled) == -1)
 			err(1, "cannot kill cell %d", cell);
 		printf("cell %d killed before the entry, %d signalled\n",
@@ -785,6 +864,18 @@ try_pending(const char *how, uid_t uid, gid_t gid, const char *self_path)
 	fflush(stdout);
 	if (write(down[1], &c, 1) != 1)
 		err(1, "write");
+	if (renew) {
+		if (read(up[0], again, sizeof(again)) != sizeof(again))
+			errx(1, "the child did not say what it was answered");
+		if (again[0] != 0)
+			printf("asking again: %s\n", strerror(again[0]));
+		else
+			printf("asking again: cell %d given\n", again[1]);
+		while (waitpid(pid, &status, 0) == -1)
+			if (errno != EINTR)
+				err(1, "waitpid");
+		return (0);
+	}
 	reached = read(up[0], &c, 1) == 1;
 	while (waitpid(pid, &status, 0) == -1)
 		if (errno != EINTR)

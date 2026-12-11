@@ -574,6 +574,60 @@ got=$($K cell-exec-holding sigio cell $U $U $K self 2>&1)
 incell "$(field cell "$got")" && [ "$(field owner0 "$got")" = none ] && [ "$(field fds "$got")" = 0,1,2 ] &&
     ok "at entry the kernel clears a socket's owner for SIGIO and keeps the socket ($got)" ||
     bad "entering a cell with a socket whose SIGIO goes to a host process: '$got'"
+# 5. A trace on a host process (decision GE). The launcher sets a trace,
+# which children inherit, on a host shell, and waits. The shell then starts
+# a child, which inherits the trace. Then the launcher goes on. Without a
+# cell the shell and its child stay traced; as the launcher enters a cell
+# the kernel ends both traces. In both runs a trace that another process
+# set, on a third host process, stays: the kernel ends the launcher's own.
+traced() {
+	case $(ps -o ktrace= -p "$1" 2>/dev/null | tr -d ' ') in
+	'' | 0) return 1 ;;
+	esac
+}
+yn() { "$@" && echo yes || echo no; }
+ge=/tmp/pukara-cells-test.ge
+rm -rf $ge
+# trace_trial cell|host: prints what was seen, one word a fact.
+trace_trial() {
+	d=$ge/$1
+	mkdir -p $d
+	sh -c "while [ ! -e $d/go ]; do sleep 1; done; sleep 300 & echo \$! > $d/kid; wait" >/dev/null 2>&1 &
+	th=$!
+	sleep 300 >/dev/null 2>&1 &
+	to=$!
+	ktrace -f $d/other.out -p $to
+	$K cell-exec-holding "ktrace=$th:$d/trace.out:$d/enter" $1 $U $U $K cell-self >$d/launch.out 2>&1 &
+	tl=$!
+	i=0
+	while ! traced $th && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+	set=$(yn traced $th)
+	touch $d/go
+	i=0
+	while [ ! -s $d/kid ] && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+	tk=$(cat $d/kid 2>/dev/null)
+	inherited=$(yn traced "${tk:-0}")
+	touch $d/enter
+	wait $tl
+	echo "set=$set inherited=$inherited launcher=$? command=$(tr '\n' ' ' <$d/launch.out)" \
+	    "alive=$(yn alive $th),$(yn alive "${tk:-0}"),$(yn alive $to)" \
+	    "shell=$(yn traced $th) child=$(yn traced "${tk:-0}") other=$(yn traced $to)"
+	kill $th $tk $to 2>/dev/null
+}
+got=$(trace_trial host)
+case $got in
+"set=yes inherited=yes launcher=0 command=0  alive=yes,yes,yes shell=yes child=yes other=yes")
+	ok "control: without a cell, the trace the launcher set on a host shell, the one its child inherited and another process's trace all stay ($got)" ;;
+*)	bad "control: a launcher that traces a host process, without a cell: '$got': the next check shows nothing" ;;
+esac
+got=$(trace_trial cell)
+n=$(field command "$got")
+if incell "$n" && [ "$got" = "set=yes inherited=yes launcher=0 command=$n  alive=yes,yes,yes shell=no child=no other=yes" ]; then
+	ok "at entry the kernel ends the trace the process set on a host shell and the one that shell's child inherited; another process's trace stays ($got)"
+else
+	bad "entering a cell after setting a trace on a host process: '$got'"
+fi
+rm -rf $ge
 
 # ---- a cell's number is given once -------------------------------------------
 # Decision GB. No process names a cell: the kernel gives the number to the
@@ -610,6 +664,26 @@ incell "$n" && [ "$got" = "cell $n killed before the entry, 0 signalled;the proc
     bad "a cell killed before its process entered: '$got'"
 incell "$n" && [ "$($K cell-count $n 2>&1)" = 0 ] && ok "and cell $n holds nothing" ||
     bad "cell '$n', killed before the entry, holds $($K cell-count "$n" 2>&1) processes"
+# The mark of that kill stays on the process: it is given no other cell.
+# The control: without the kill, asking again gives a higher number.
+got=$($K try-pending renew-nokill $U $U 2>&1 | tr '\n' ';')
+n=$(echo "$got" | sed -n 's/^cell \([0-9]*\) given;.*/\1/p')
+m=$(echo "$got" | sed -n 's/.*;asking again: cell \([0-9]*\) given;$/\1/p')
+incell "$n" && incell "$m" && [ "$m" -gt "$n" ] && [ "$got" = "cell $n given;asking again: cell $m given;" ] &&
+    ok "control: a process that was given cell $n and asks again is given cell $m" ||
+    bad "control: asking for a cell twice: '$got': the next check shows nothing"
+got=$($K try-pending renew $U $U 2>&1 | tr '\n' ';')
+n=$(echo "$got" | sed -n 's/^cell \([0-9]*\) killed.*/\1/p')
+incell "$n" && [ "$got" = "cell $n killed before the entry, 0 signalled;asking again: Operation canceled;" ] &&
+    ok "a process whose cell was killed before it entered is given no other cell (cell $n; Operation canceled)" ||
+    bad "asking for another cell after the kill of the first: '$got'"
+# Only a process with one thread is given a cell: a second thread could be
+# in the middle of a fork that began before the request.
+got=$($K try-pending thread $U $U 2>&1 | tr '\n' ';')
+n=$(echo "$got" | sed -n 's/^asking with one thread: cell \([0-9]*\) given;.*/\1/p')
+incell "$n" && [ "$got" = "asking with one thread: cell $n given;asking with two threads: Device busy;" ] &&
+    ok "control: a process with one thread is given a cell ($n); one with two threads is not (Device busy)" ||
+    bad "a process with two threads asking for a cell: '$got'"
 # A number the kernel has not given out names no cell.
 refused "a number the kernel has not given out cannot be killed" "No such process" $K cell-kill 2000000000
 

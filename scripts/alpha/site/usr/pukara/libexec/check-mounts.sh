@@ -1,10 +1,13 @@
 #!/bin/sh
-# Gate (decisions CN and FQ): no file system of the host is mounted
+# Gate (decisions CN, FQ and GC): no file system of the host is mounted
 # wxallowed, /etc/fstab asks for it nowhere, and at securelevel 2 root can
 # neither add it to a mounted file system nor mount a new one with it. A
 # program marked WXNEEDED then gets no memory that is writable and
 # executable at once anywhere on the host. Nor can root, at securelevel 2,
-# take noexec, nosuid, nodev or rdonly off a mounted file system.
+# take noexec, nosuid, nodev or rdonly off a mounted file system (FQ), nor
+# get the same by another way (GC): unmount a file system that was mounted
+# before the securelevel rose, or mount a new one without noexec, nosuid
+# and nodev.
 # install.site takes wxallowed off every line of /etc/fstab; the kernel
 # refuses the rest (patch 0102). Run as root on a booted system.
 # Prints one line per check; exits 1 if a check fails, 2 if the script
@@ -185,10 +188,65 @@ else
 	echo "WRONG: control: a file system of memory cannot be mounted read-only on $work ($out; $(options "$work")): the trials on it are not made"
 	status=1
 fi
-umount "$work" 2>/dev/null
-# A new mount with wxallowed.
+# Decision GC. What was mounted at securelevel 2 can be unmounted: the
+# control of the refusals below.
+mounted_on() { mount | awk -v mp="$1" '$3 == mp' | grep -q .; }
+if mounted_on "$work"; then
+	if out=$(umount "$work" 2>&1) && ! mounted_on "$work"; then
+		echo "ok: control: the file system mounted at securelevel $level is unmounted again"
+	else
+		echo "WRONG: control: the file system mounted at securelevel $level cannot be unmounted: $out"
+		status=1
+	fi
+fi
+# A file system of the host, mounted before the securelevel rose, is not
+# unmounted, forced or not. The refusal comes before the kernel looks
+# whether the file system is in use, so EPERM is this rule's.
+sysfs=$mp
+mounted_on /home && sysfs=/home
+for how in "" -f; do
+	before=$(options "$sysfs")
+	mark
+	out=$(umount $how "$sysfs" 2>&1)
+	st=$?
+	if mounted_on "$sysfs"; then
+		case $out in
+		*"Operation not permitted"*)
+			echo "ok: umount${how:+ $how} $sysfs is refused (EPERM); it stays mounted: $(options "$sysfs")"
+			logged "^unmount: refused for $sysfs by " ;;
+		*)	echo "WRONG: umount${how:+ $how} $sysfs failed, but not with EPERM: exit $st: $out"
+			status=1 ;;
+		esac
+	else
+		echo "WRONG: umount${how:+ $how} $sysfs unmounted a file system of the host at securelevel $level (it had: $before)"
+		status=1
+		mount "$sysfs" >/dev/null 2>&1
+	fi
+done
+# A new mount without one of the three options, each in turn.
+for on in noexec nosuid nodev; do
+	opts=$(echo rdonly,noexec,nosuid,nodev | sed "s/,$on//")
+	mark
+	out=$(mount_mfs -s 4m -o "$opts" swap "$work" 2>&1)
+	st=$?
+	if mounted_on "$work"; then
+		echo "WRONG: a new file system was mounted without $on at securelevel $level: $(options "$work")"
+		status=1
+		umount "$work" 2>/dev/null
+	else
+		case $out in
+		*"Operation not permitted"*)
+			echo "ok: a new mount without $on (-o $opts) is refused (EPERM)"
+			logged "^mount: refused a new mount on $work without $on by " ;;
+		*)	echo "WRONG: the new mount without $on failed, but not with EPERM: exit $st: $out"
+			status=1 ;;
+		esac
+	fi
+done
+# A new mount with wxallowed. It names the three options, so that only the
+# rule for wxallowed can be what refuses it.
 mark
-out=$(mount_mfs -s 4m -o wxallowed,nodev,nosuid swap "$work" 2>&1)
+out=$(mount_mfs -s 4m -o wxallowed,noexec,nodev,nosuid swap "$work" 2>&1)
 st=$?
 if mount | awk -v mp="$work" '$3 == mp' | grep -q .; then
 	echo "WRONG: a new file system was mounted with -o wxallowed at securelevel $level: $(options "$work")"

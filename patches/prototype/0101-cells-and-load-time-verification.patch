@@ -20,8 +20,10 @@ Cells (decision S), the smallest form:
   exists: one process enters each cell, and everything else in it
   descends from that process. Until it enters, the process that was given
   a cell makes no child and no thread (a child would not inherit the
-  number, and would run outside every cell). A process that is in a cell
-  can never change or drop it.
+  number, and would run outside every cell; decision GF). So that no
+  fork or thread that began before the request ends after it, only a
+  process with one thread is given a cell (EBUSY otherwise). A process
+  that is in a cell can never change or drop it.
 - exec into or in a cell refuses user ID 0 (real, effective or saved) and
   every group ID below 1000, where OpenBSD's privileged groups are (real,
   effective, saved or supplementary), tested once the process has one
@@ -48,7 +50,9 @@ Cells (decision S), the smallest form:
   while the kill ran, and the process whose exec enters the cell after
   the kill, get SIGKILL before they run. Nothing is kept about a killed
   cell: its number is never given again, so nothing can enter it later.
-  A number that was never given out cannot be killed (ESRCH).
+  A number that was never given out cannot be killed (ESRCH). A process
+  whose cell was killed before it entered stays marked: it is given no
+  other cell (ECANCELED), and its next exec kills it.
 - One cap, which can only be lowered, bounds the threads of a cell (a
   process has at least one). fork and thread creation keep it: what each
   of them allows is counted from its test on, so those running at the
@@ -121,10 +125,14 @@ Decision FS (2026-12-10), at the exec that enters a cell:
   too.
 - Every descriptor from 3 up is closed. Of 0 to 2, an event queue is
   closed, and the SIGIO owner of a socket or a pipe is cleared.
+- Every trace (ktrace) that the process set on another process ends
+  (decision GE). The kernel keeps, with a trace, who set it: a process
+  ID and that process's start time, since an ID is used again; a child
+  that inherits a trace inherits that too. A request that adds to a
+  trace into the same file leaves the first name on it. The trace of
+  the entering process itself stays: it is no hold on another process.
 - Not done: the SIGIO owner of a terminal or another device stays (for a
-  terminal that request sets the foreground group); a ktrace that the
-  process started on a host process goes on, as the kernel does not
-  record who started a trace.
+  terminal that request sets the foreground group).
 - ktrace(2) with KTROP_CLEARFILE passes over processes outside the
   caller's cell without an error.
 
@@ -289,7 +297,7 @@ index 3f5c946..9991ff2 100644
  		p->p_pledge = pr->ps_execpledge;
  		pr->ps_pledge = pr->ps_execpledge;
 diff --git a/sys/kern/kern_fork.c b/sys/kern/kern_fork.c
-index de3d888..9121ff1 100644
+index de3d888..34b5eac 100644
 --- a/sys/kern/kern_fork.c
 +++ b/sys/kern/kern_fork.c
 @@ -45,6 +45,7 @@
@@ -324,7 +332,22 @@ index de3d888..9121ff1 100644
  		(void)chgproccnt(uid, -1);
  		nprocesses--;
  		atomic_dec_int(&nthreads);
-@@ -481,6 +497,14 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
+@@ -421,9 +437,13 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
+ 	 * Copy traceflag and tracefile if enabled.
+ 	 * If not inherited, these were zeroed above.
+ 	 */
+-	if (curpr->ps_traceflag & KTRFAC_INHERIT)
++	if (curpr->ps_traceflag & KTRFAC_INHERIT) {
+ 		ktrsettrace(pr, curpr->ps_traceflag, curpr->ps_tracevp,
+ 		    curpr->ps_tracecred);
++		/* PukaraBSD: and who set it (ktrclearstarted()). */
++		pr->ps_traceby = curpr->ps_traceby;
++		pr->ps_tracebystart = curpr->ps_tracebystart;
++	}
+ #endif
+ 
+ 	/*
+@@ -481,6 +501,14 @@ fork1(struct proc *curp, int flags, void (*func)(void *), void *arg,
  	pr->ps_acflag = AFORK;
  	atomic_clearbits_int(&pr->ps_flags, PS_EMBRYO);
  
@@ -339,7 +362,7 @@ index de3d888..9121ff1 100644
  	/*
  	 * Idle threads are just assigned to the CPU but not added
  	 * to any runqueue.
-@@ -553,8 +577,18 @@ thread_fork(struct proc *curp, void *stack, void *tcb, pid_t *tidptr,
+@@ -553,8 +581,18 @@ thread_fork(struct proc *curp, void *stack, void *tcb, pid_t *tidptr,
  	if ((error = fork_check_maxthread(curp->p_ucred->cr_ruid)))
  		return error;
  
@@ -358,7 +381,7 @@ index de3d888..9121ff1 100644
  		atomic_dec_int(&nthreads);
  		return ENOMEM;
  	}
-@@ -602,6 +636,9 @@ thread_fork(struct proc *curp, void *stack, void *tcb, pid_t *tidptr,
+@@ -602,6 +640,9 @@ thread_fork(struct proc *curp, void *stack, void *tcb, pid_t *tidptr,
  	}
  	mtx_leave(&pr->ps_mtx);
  
@@ -369,7 +392,7 @@ index de3d888..9121ff1 100644
  	 * Return tid to parent thread and copy it out to userspace
  	 */
 diff --git a/sys/kern/kern_ktrace.c b/sys/kern/kern_ktrace.c
-index 084d48c..2a76ed1 100644
+index 084d48c..399e5cc 100644
 --- a/sys/kern/kern_ktrace.c
 +++ b/sys/kern/kern_ktrace.c
 @@ -45,6 +45,7 @@
@@ -380,7 +403,47 @@ index 084d48c..2a76ed1 100644
  
  #include <sys/mount.h>
  #include <sys/syscall.h>
-@@ -463,6 +464,13 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
+@@ -80,6 +81,7 @@ ktrcleartrace(struct process *pr)
+ 		pr->ps_traceflag = 0;
+ 		pr->ps_tracevp = NULL;
+ 		pr->ps_tracecred = NULL;
++		pr->ps_traceby = 0;
+ 
+ 		vp->v_writecount--;
+ 		vrele(vp);
+@@ -87,6 +89,31 @@ ktrcleartrace(struct process *pr)
+ 	}
+ }
+ 
++/*
++ * PukaraBSD: end every trace that `starter' set on another process, and
++ * that a child of such a process inherited. Called with the kernel lock
++ * held when `starter' enters a cell: a trace of a host process is a hold
++ * on the host, and its file tells what that process does. The trace of
++ * `starter' itself stays. Who set a trace is kept as a process ID and
++ * that process's start time (ktrops()), since an ID is used again.
++ * Clearing a trace may sleep, so the walk starts again after each.
++ */
++void
++ktrclearstarted(struct process *starter)
++{
++	struct process *pr;
++
++again:
++	LIST_FOREACH(pr, &allprocess, ps_list) {
++		if (pr == starter || pr->ps_tracevp == NULL ||
++		    pr->ps_traceby != starter->ps_pid ||
++		    !timespeccmp(&pr->ps_tracebystart, &starter->ps_start, ==))
++			continue;
++		ktrcleartrace(pr);
++		goto again;
++	}
++}
++
+ /*
+  * Change the trace setting in a correct way (to avoid races).
+  */
+@@ -463,6 +490,13 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
  	 */
  	if (ops == KTROP_CLEARFILE) {
  		LIST_FOREACH(pr, &allprocess, ps_list) {
@@ -394,7 +457,7 @@ index 084d48c..2a76ed1 100644
  			if (pr->ps_tracevp == vp) {
  				if (ktrcanset(p, pr))
  					ktrcleartrace(pr);
-@@ -498,6 +506,14 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
+@@ -498,6 +532,14 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
  			error = ESRCH;
  			goto done;
  		}
@@ -409,7 +472,7 @@ index 084d48c..2a76ed1 100644
  		LIST_FOREACH(pr, &pg->pg_members, ps_pglist) {
  			if (descend)
  				ret |= ktrsetchildren(p, pr, ops, facs, vp,
-@@ -514,6 +530,14 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
+@@ -514,6 +556,14 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
  			error = ESRCH;
  			goto done;
  		}
@@ -424,7 +487,30 @@ index 084d48c..2a76ed1 100644
  		if (descend)
  			ret |= ktrsetchildren(p, pr, ops, facs, vp, cred);
  		else
-@@ -727,6 +751,10 @@ ktrcanset(struct proc *callp, struct process *targetpr)
+@@ -570,9 +620,20 @@ ktrops(struct proc *curp, struct process *pr, int ops, int facs,
+ {
+ 	if (!ktrcanset(curp, pr))
+ 		return (0);
+-	if (ops == KTROP_SET)
++	if (ops == KTROP_SET) {
++		struct vnode *oldvp = pr->ps_tracevp;
++
+ 		ktrsettrace(pr, facs, vp, cred);
+-	else {
++		/*
++		 * PukaraBSD: who set the trace (ktrclearstarted()). A
++		 * request that adds to a trace into the same file leaves
++		 * the first one's name on it.
++		 */
++		if (oldvp != vp) {
++			pr->ps_traceby = curp->p_p->ps_pid;
++			pr->ps_tracebystart = curp->p_p->ps_start;
++		}
++	} else {
+ 		/* KTROP_CLEAR */
+ 		pr->ps_traceflag &= ~facs;
+ 		if ((pr->ps_traceflag & KTRFAC_MASK) == 0) {
+@@ -727,6 +788,10 @@ ktrcanset(struct proc *callp, struct process *targetpr)
  	struct ucred *caller = callp->p_ucred;
  	struct ucred *target = targetpr->ps_ucred;
  
@@ -501,10 +587,10 @@ index 39298a6..8f7385a 100644
  	return (EPERM);
 diff --git a/sys/kern/kern_pukara.c b/sys/kern/kern_pukara.c
 new file mode 100644
-index 0000000..28281a9
+index 0000000..04495d3
 --- /dev/null
 +++ b/sys/kern/kern_pukara.c
-@@ -0,0 +1,1116 @@
+@@ -0,0 +1,1135 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for, and
@@ -548,6 +634,9 @@ index 0000000..28281a9
 +#include <sys/mplock.h>
 +#include <sys/vnode.h>
 +#include <sys/ucred.h>
++#ifdef KTRACE
++#include <sys/ktrace.h>
++#endif
 +#include <sys/pukara.h>
 +
 +#include <crypto/sha2.h>
@@ -894,6 +983,13 @@ index 0000000..28281a9
 +	long none = 0;
 +	int fd;
 +
++#ifdef KTRACE
++	/*
++	 * A trace it set on another process is a hold on the host, and
++	 * its file tells what that process does: those traces end here.
++	 */
++	ktrclearstarted(pr);
++#endif
 +	newsess = pool_get(&session_pool, PR_WAITOK);
 +	newpgrp = pool_get(&pgrp_pool, PR_WAITOK);
 +	if (pr->ps_pgid != pr->ps_pid && pgfind(pr->ps_pid) == NULL) {
@@ -1470,6 +1566,12 @@ index 0000000..28281a9
 +		 * before reboot, so no process can name a cell that exists
 +		 * and join it. A question about the size alone gives out
 +		 * nothing.
++		 *
++		 * The caller is the only thread of its process: another
++		 * thread could be in the middle of a fork, or of making a
++		 * thread, that passed cell_fork_allowed() before the number
++		 * was there. And a process whose cell was killed before it
++		 * entered stays marked: it is given no other.
 +		 */
 +		if (namelen != 1)
 +			return (ENOTDIR);
@@ -1483,12 +1585,15 @@ index 0000000..28281a9
 +			return (ENOMEM);
 +		error = 0;
 +		KERNEL_LOCK();
-+		if (cell_last >= INT_MAX)
++		if (pr->ps_threadcnt > 1)
++			error = EBUSY;
++		else if (pr->ps_celldying)
++			error = ECANCELED;
++		else if (cell_last >= INT_MAX)
 +			error = ENOSPC;	/* until reboot */
 +		else {
 +			val = ++cell_last;
 +			pr->ps_cellnext = val;
-+			pr->ps_celldying = 0;
 +		}
 +		KERNEL_UNLOCK();
 +		if (error)
@@ -1948,11 +2053,33 @@ index 265843a..52584ca 100644
  	if ((tr->ps_ucred->cr_ruid != p->p_ucred->cr_ruid ||
  	    ISSET(tr->ps_flags, PS_SUGIDEXEC | PS_SUGID)) &&
  	    (error = suser(p)) != 0)
+diff --git a/sys/sys/ktrace.h b/sys/sys/ktrace.h
+index fa667c8..b88c4f7 100644
+--- a/sys/sys/ktrace.h
++++ b/sys/sys/ktrace.h
+@@ -227,6 +227,7 @@ void ktrpinsyscall(struct proc *, int, int, vaddr_t);
+ 
+ void ktrcleartrace(struct process *);
+ void ktrsettrace(struct process *, int, struct vnode *, struct ucred *);
++void ktrclearstarted(struct process *);
+ 
+ void    ktrstruct(struct proc *, const char *, const void *, size_t);
+ 
 diff --git a/sys/sys/proc.h b/sys/sys/proc.h
-index 34f4bcd..2f8a174 100644
+index 34f4bcd..94935ea 100644
 --- a/sys/sys/proc.h
 +++ b/sys/sys/proc.h
-@@ -227,6 +227,13 @@ struct process {
+@@ -202,6 +202,9 @@ struct process {
+ 	int	ps_traceflag;		/* Kernel trace points. */
+ 	struct	vnode *ps_tracevp;	/* Trace to vnode. */
+ 	struct	ucred *ps_tracecred;	/* Creds for writing trace */
++	pid_t	ps_traceby;		/* [K] PukaraBSD: the process that set
++					   the trace, and when it started */
++	struct	timespec ps_tracebystart;	/* [K] */
+ 
+ 	u_int	ps_xexit;		/* Exit status for wait */
+ 	int	ps_xsig;		/* Stopping or killing signal */
+@@ -227,6 +230,13 @@ struct process {
  	size_t	ps_uvncount;		/* count of unveil names allocated */
  	int	ps_uvdone;		/* no more unveil is permitted */
  
@@ -1966,7 +2093,7 @@ index 34f4bcd..2f8a174 100644
  /* End area that is zeroed on creation. */
  #define	ps_endzero	ps_startcopy
  
-@@ -268,6 +275,9 @@ struct process {
+@@ -268,6 +278,9 @@ struct process {
  	uint64_t ps_pledge;		/* [m] pledge promises */
  	uint64_t ps_execpledge;		/* [m] execpledge promises */
  

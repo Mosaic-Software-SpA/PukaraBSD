@@ -9,7 +9,10 @@
 # bytes changed. Three writers that the kernel does not see as writes to the
 # file: the store of a read-only file system rewritten while it is unmounted;
 # the same while it is mounted, then a reload; and a shared writable mapping
-# made before the file became immutable. Each is checked by its outcome:
+# made before the file became immutable. The first two cannot be tried any
+# more: at securelevel 2 no file system that allows programs is mounted
+# (decision GC), which is checked here instead. The third is checked by its
+# outcome:
 # EPERM, the kernel's count up by exactly one, and its log line with the
 # reason. Each has its control beside it: the listed copy runs from the same
 # place before the change, or an exact copy without the writer runs.
@@ -94,50 +97,71 @@ esac
 
 # ---- read-only images on vnd(4) ---------------------------------------------
 # An image is a regular file: root can rewrite it at securelevel 2, where no
-# disk device can be opened for writing. Mounted read-only, its files pass
-# the "cannot change" test, and its inodes carry the system immutable flag
-# too (makefs copies the flags of the files it packs).
+# disk device can be opened for writing. Until decision GC this part mounted
+# such images read-only, ran a listed program from one, rewrote the image
+# (while unmounted; while mounted, then a reload) and saw the copy refused.
+# Since GC the kernel mounts nothing at securelevel 2 without noexec, so no
+# program runs from a file system that can be mounted, unmounted or rewritten
+# there, and those two writers cannot reach an exec. What is checked now is
+# that: the mount is refused, and with the options the program does not run
+# and verification is not asked. The kernel still forgets what it remembers
+# of a file system when it is unmounted or reloaded; nothing on a running
+# host can show it any more (last shown by the gate run of 2026-12-11 on
+# commit 8f3cd9a).
 w=/tmp/vexec-cache.$$
 m=/mnt/vexec-cache.$$
-mkdir -p $w/a $w/b $w/c $m || { bad "cannot make $w and $m"; finish; }
-for x in a b c; do cp /usr/bin/basename $w/$x/prog || { bad "cp"; finish; }; done
-$K try-swap $w/b/prog "$FIND" "$REPL" >/dev/null || { bad "cannot make the changed copy"; finish; }
-chflags schg $w/a/prog $w/b/prog $w/c/prog
-for x in a b c; do
-	makefs -t ffs -s 8m $w/$x.img $w/$x >/dev/null || { bad "makefs $x"; finish; }
-done
-va=$(vnconfig $w/a.img) && vb=$(vnconfig $w/b.img) && vc=$(vnconfig $w/c.img) ||
-    { bad "vnconfig failed"; finish; }
-mnt() { mount -r /dev/${1}a $m 2>/dev/null || mount -r /dev/${1}c $m; }
+mkdir -p $w/a $m || { bad "cannot make $w and $m"; finish; }
+cp /usr/bin/basename $w/a/prog || { bad "cp"; finish; }
+chflags schg $w/a/prog
+makefs -t ffs -s 8m $w/a.img $w/a >/dev/null || { bad "makefs"; finish; }
+va=$(vnconfig $w/a.img) || { bad "vnconfig failed"; finish; }
+mnt() { mount -r "$@" /dev/${va}a $m 2>&1 || mount -r "$@" /dev/${va}c $m 2>&1; }
+ismounted() { mount | awk -v mp="$m" '$3 == mp' | grep -q .; }
 
-# The changed copy on an image nothing has seen: its hash is checked.
-mnt $vb || { bad "cannot mount $vb"; finish; }
-refused "a changed copy on a new read-only image is refused" \
-    "exec of $m/prog by .*: not listed" $m/prog
-umount $m
-
-# Unmount, rewrite the file's bytes in the image (no inode changes), mount.
-mnt $va || { bad "cannot mount $va"; finish; }
-runs_listed "control: the listed copy runs from a read-only image" $m/prog
-umount $m
-$K try-swap $w/a.img "$FIND" "$REPL" >/dev/null || bad "cannot rewrite image a"
-mnt $va || { bad "cannot mount $va again"; finish; }
-refused "after the image was rewritten while unmounted, the copy is refused" \
-    "exec of $m/prog by .*: not listed" $m/prog
-umount $m
-
-# The same without unmounting: rewrite under the mount, then a reload.
-mnt $vc || { bad "cannot mount $vc"; finish; }
-runs_listed "control: the listed copy runs from a second read-only image" $m/prog
-$K try-swap $w/c.img "$FIND" "$REPL" >/dev/null || bad "cannot rewrite image c"
-if out=$(mount -u -o reload $m 2>&1) || out=$(mount -u -r -o reload $m 2>&1); then
-	refused "after the image was rewritten while mounted and reloaded, the copy is refused" \
-	    "exec of $m/prog by .*: not listed" $m/prog
+lmark=$(dmesg | wc -l)
+out=$(mnt)
+if ismounted; then
+	bad "a read-only image is mounted at securelevel 2 without noexec, nosuid and nodev: $(mount | awk -v mp="$m" '$3 == mp')"
+	umount $m
 else
-	bad "mount -u -o reload was refused, so the reload case did not run: $out"
+	case $out in
+	*"Operation not permitted"*)
+		if dmesg | sed -n "$((lmark + 1)),\$p" |
+		    grep -q "^mount: refused a new mount on $m without noexec nosuid nodev by "; then
+			ok "an image whose programs could run is not mounted at securelevel 2 (EPERM; logged)"
+		else
+			bad "the mount of the image was refused, but the kernel's log has no line for it"
+		fi ;;
+	*)	bad "the mount of the image failed, but not with EPERM: $out" ;;
+	esac
 fi
-umount $m
-for v in $va $vb $vc; do vnconfig -u $v; done
+out=$(mnt -o noexec,nosuid,nodev)
+if ismounted; then
+	n0=$(count)
+	got=$($m/prog 2>&1)
+	st=$?
+	n1=$(count)
+	case $st:$got in
+	0:*)	bad "a program on an image mounted noexec ran: $got" ;;
+	*"Permission denied"*)
+		if [ "$n0" = "$n1" ]; then
+			ok "mounted with noexec, nosuid and nodev, the image's program does not run (EACCES), and verification is not asked (count stays $n0)"
+		else
+			bad "the program on the noexec image did not run, but the kernel's count went from $n0 to $n1"
+		fi ;;
+	*)	bad "the program on the noexec image: exit $st: $got" ;;
+	esac
+	if umount $m 2>/dev/null && ! ismounted; then
+		ok "a file system mounted at securelevel 2 is unmounted again"
+	else
+		bad "the image, mounted at securelevel 2, cannot be unmounted"
+	fi
+else
+	bad "control: the image cannot be mounted with noexec, nosuid and nodev: $out"
+fi
+vnconfig -u $va
+echo "untested: an image rewritten while unmounted, then mounted: no program runs from a file system mounted at securelevel 2 (decision GC)"
+echo "untested: an image rewritten while mounted, then reloaded: the same"
 
 # ---- a writable shared mapping ----------------------------------------------
 # A process in a cell maps a file of its own shared and writable and closes

@@ -242,6 +242,19 @@ else
 	echo "install.site: $flagged boot files made immutable, $failed failures"
 fi
 
+# Decision GD: the boot loader obeys /etc/boot.conf before any check runs,
+# and the installer writes one only for a serial console. Where it wrote
+# none, an empty one is made here: it becomes immutable with the rest of
+# /etc just below, so that none can be made later on a running system. The
+# check at boot wants the file there (NEED in the table).
+if [ ! -e /etc/boot.conf ] && [ ! -h /etc/boot.conf ]; then
+	if (umask 022 && : >/etc/boot.conf); then
+		echo "install.site: an empty /etc/boot.conf made"
+	else
+		echo "install.site: ERROR: cannot make /etc/boot.conf"
+	fi
+fi
+
 # Decision CV: every file and link in /etc that the table does not call
 # runtime becomes immutable too. The first boot checks /etc against the
 # table before anything else runs, and stops if a file is not as it must be.

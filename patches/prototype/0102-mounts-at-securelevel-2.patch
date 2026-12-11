@@ -1,7 +1,7 @@
 PukaraBSD PROTOTYPE patch 0102: what mount(2) refuses at securelevel 2
 
 Status: PROTOTYPE of the alpha pass (decision CN, second half, and
-decision FQ). Not reviewed.
+decisions FQ and GC). Not reviewed.
 Applies to: OpenBSD 8.0 with kernel errata and patches 0001-0003 and 0101
 (patch -p1 in /usr/src).
 
@@ -14,15 +14,22 @@ At securelevel 2 or more mount(2) refuses (EPERM), and logs:
 - an update that takes off noexec, nosuid, nodev or rdonly (FQ). An
   update sets these options anew from its flags, so one that does not
   name an option the file system has would take it off;
-- a new mount with wxallowed (FQ).
+- a new mount with wxallowed (FQ);
+- a new mount without noexec, nosuid and nodev, all three (GC).
 
-Not covered: a new mount without noexec, nosuid or nodev (removable disks
-are mounted by decision H's rules); unmounting a file system and mounting
-it again with other options, which is a new mount and is refused only
-for wxallowed.
+And unmount(2) refuses (EPERM), and logs, a file system that was mounted
+below securelevel 2 (GC): struct mount gets a mark for those mounted at
+securelevel 2 or more, which are the only ones let go. Without this,
+root unmounted /home and mounted it again without the options (tried on
+the image of 2026-12-11). The unmount at shutdown does not come through
+the system call.
+
+What this costs: on a running host nothing of the system is unmounted,
+and no file system that allows programs, set-ID files or devices is
+mounted, a removable disk included.
 
 diff --git a/sys/kern/vfs_syscalls.c b/sys/kern/vfs_syscalls.c
-index 7a9637f..ea32d32 100644
+index 7a9637f..66ecdfd 100644
 --- a/sys/kern/vfs_syscalls.c
 +++ b/sys/kern/vfs_syscalls.c
 @@ -58,6 +58,7 @@
@@ -82,7 +89,7 @@ index 7a9637f..ea32d32 100644
  		/*
  		 * We only allow the filesystem to be reloaded if it
  		 * is currently mounted read-only.
-@@ -166,6 +209,20 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+@@ -166,6 +209,44 @@ sys_mount(struct proc *p, void *v, register_t *retval)
  		mp->mnt_flag |= flags & (MNT_RELOAD | MNT_UPDATE);
  		goto update;
  	}
@@ -100,6 +107,76 @@ index 7a9637f..ea32d32 100644
 +		error = EPERM;
 +		goto fail;
 +	}
++	/*
++	 * PukaraBSD (decision GC): and nothing is mounted there without
++	 * noexec, nosuid and nodev. An update cannot take them off a
++	 * file system, and sys_unmount() does not let go of what was
++	 * mounted before; a new mount without them, over a directory or
++	 * in place of what was unmounted, would be the way round both.
++	 */
++	if (securelevel >= 2) {
++		int missing = ~flags & (MNT_NOEXEC | MNT_NOSUID | MNT_NODEV);
++
++		if (missing != 0) {
++			log(LOG_WARNING, "mount: refused a new mount on %s "
++			    "without%s%s%s by %s[%d] uid %u: securelevel "
++			    "%d\n", fspath,
++			    (missing & MNT_NOEXEC) ? " noexec" : "",
++			    (missing & MNT_NOSUID) ? " nosuid" : "",
++			    (missing & MNT_NODEV) ? " nodev" : "",
++			    p->p_p->ps_comm, p->p_p->ps_pid,
++			    p->p_ucred->cr_uid, securelevel);
++			vput(vp);
++			error = EPERM;
++			goto fail;
++		}
++	}
  	/*
  	 * Do not allow disabling of permission checks unless exec and access to
  	 * device files is disabled too.
+@@ -215,6 +296,8 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+ 	 */
+ 	mp = vfs_mount_alloc(vp, vfsp);
+ 	mp->mnt_stat.f_owner = p->p_ucred->cr_uid;
++	/* PukaraBSD: what sys_unmount() lets go of at securelevel 2. */
++	mp->mnt_pukara_late = (securelevel >= 2);
+ 
+ update:
+ 	/* Ensure that the parent mountpoint does not get unmounted. */
+@@ -390,6 +473,23 @@ sys_unmount(struct proc *p, void *v, register_t *retval)
+ 		vput(vp);
+ 		return (EINVAL);
+ 	}
++
++	/*
++	 * PukaraBSD (decision GC): at securelevel 2 or more a file system
++	 * that was mounted below it stays mounted. Unmounted, its
++	 * directory is part of the file system under it, with that one's
++	 * options, and it could be mounted again with others. What was
++	 * mounted at securelevel 2 (a removable disk) can be unmounted.
++	 * The unmount at shutdown does not come through here.
++	 */
++	if (securelevel >= 2 && !mp->mnt_pukara_late) {
++		log(LOG_WARNING, "unmount: refused for %s by %s[%d] uid %u: "
++		    "mounted below securelevel 2, and the securelevel is "
++		    "%d\n", mp->mnt_stat.f_mntonname, p->p_p->ps_comm,
++		    p->p_p->ps_pid, p->p_ucred->cr_uid, securelevel);
++		vput(vp);
++		return (EPERM);
++	}
+ 	vput(vp);
+ 
+ 	if (vfs_busy(mp, VB_WRITE|VB_WAIT))
+diff --git a/sys/sys/mount.h b/sys/sys/mount.h
+index e765164..dfc4b5b 100644
+--- a/sys/sys/mount.h
++++ b/sys/sys/mount.h
+@@ -344,6 +344,8 @@ struct mount {
+ 	int		mnt_flag;		/* flags */
+ 	struct statfs	mnt_stat;		/* cache of filesystem stats */
+ 	void		*mnt_data;		/* private data */
++	int		mnt_pukara_late;	/* PukaraBSD: mounted at
++						   securelevel 2 or more */
+ };
+ 
+ /*

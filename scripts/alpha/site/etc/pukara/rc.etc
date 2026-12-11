@@ -153,6 +153,7 @@ check)
 	FNR == NR && $1 == "SHA256" { want[substr($2, 2, length($2) - 2)] = $4; next }
 	FNR == NR && $1 == "LINK" { wantlink[substr($2, 2, length($2) - 2)] = $4; next }
 	FNR == NR && $1 == "DIR" && NF == 3 { wantdir[$2] = $3; next }
+	FNR == NR && $1 == "NEED" && NF == 2 { need[$2] = 1; next }
 	FNR == NR { bad("a line of the table that cannot be read: " $0); next }
 	$1 == "FIXED" { fixed[$2] = 1; next }
 	$1 == "OWNER" { notroot[$2] = 1; next }
@@ -242,6 +243,11 @@ check)
 		for (path in wantdir)
 			if (!(path in dir))
 				bad(path ", a directory of the release, is missing")
+		# A file of this machine that must be there, so that nobody
+		# can make it later (its class says what it may be).
+		for (path in need)
+			if (!(path in file))
+				bad(path " must be there, and is missing")
 		for (path in want)
 			if (!(path in file) && !(path in link))
 				bad(path " of the release is missing")

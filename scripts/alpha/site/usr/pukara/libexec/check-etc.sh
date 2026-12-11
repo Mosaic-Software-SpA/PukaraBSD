@@ -152,6 +152,10 @@ fresh; chmod 1777 "$scratch/var/cron/tabs"
 must_see "/var/cron/tabs is a directory with owner, group and mode 0:66:1777; the release has 0:66:1730" "the crontab directory made writable by everybody"
 fresh; chgrp 20007 "$scratch/var/cron/atjobs"
 must_see "/var/cron/atjobs is a directory with owner, group and mode 0:20007:1770; the release has 0:66:1770" "the directory of at(1) given to another group"
+# Decision GD: the file the boot loader obeys must be there, so that none
+# can be made on a running system.
+fresh; rm -f "$scratch/etc/boot.conf"
+must_see "/etc/boot.conf must be there, and is missing" "/etc/boot.conf removed"
 # Decision FR: the two files of this machine that run commands at boot.
 fresh; echo 'pkill_flags=NO; touch /tmp/planted' >>"$scratch/etc/rc.conf.local"
 must_see "/etc/rc.conf.local is not the file of the release" "a line added to rc.conf.local, which /etc/rc reads as shell"

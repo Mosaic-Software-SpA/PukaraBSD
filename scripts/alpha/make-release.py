@@ -587,25 +587,32 @@ ETC_KINDS = ("signed", "local", "runtime", "absent")
 def read_etc_classes(path):
     """The hand-made part of the table: [(class, pattern)], class one of
     ETC_KINDS or "local-link". A pattern is a path under /etc that may end
-    in "*"."""
+    in "*". A local entry marked "need" gets a second row, ("need", path),
+    after its own: the file must be there (decision GD)."""
     rows = []
     with open(path, encoding="utf-8") as handle:
         for number, line in enumerate(handle, 1):
             words = line.split("#", 1)[0].split()
             if not words:
                 continue
-            if len(words) not in (2, 3) or words[0] not in ETC_KINDS or (len(words) == 3 and words[2] != "link"):
-                die(f"{path}:{number}: not 'CLASS PATH [link]'")
+            if len(words) not in (2, 3) or words[0] not in ETC_KINDS or (len(words) == 3 and words[2] not in ("link", "need")):
+                die(f"{path}:{number}: not 'CLASS PATH [link|need]'")
             kind, pattern = words[0], words[1]
+            need = len(words) == 3 and words[2] == "need"
             if len(words) == 3:
                 if kind != "local":
-                    die(f"{path}:{number}: only a local entry can be a link")
-                kind = "local-link"
+                    die(f"{path}:{number}: only a local entry can be a link, or be needed")
+                if need and pattern.endswith("*"):
+                    die(f"{path}:{number}: a needed entry is one path, not a pattern")
+                if not need:
+                    kind = "local-link"
             if not re.fullmatch(r"/etc/[A-Za-z0-9._/+-]+\*?", pattern):
                 die(f"{path}:{number}: {pattern!r} is not a path under /etc (with '*' only at its end)")
             if any(pattern == other for _, other in rows):
                 die(f"{path}:{number}: {pattern} is named twice")
             rows.append((kind, pattern))
+            if need:
+                rows.append(("need", pattern))
     return rows
 
 
@@ -680,7 +687,8 @@ def etc_manifest(rows, files, links):
             lines.append(f"LINK ({path}) = {links[path]}\n")
         elif kind != "local-link":
             die(f"{path} is a link in the sets, and scripts/alpha/etc-classes.conf calls it {kind}, not 'local ... link'")
-    lines += [f"CLASS {kind} {pattern}\n" for kind, pattern in rows]
+    lines += [f"CLASS {kind} {pattern}\n" for kind, pattern in rows if kind != "need"]
+    lines += [f"NEED {pattern}\n" for kind, pattern in rows if kind == "need"]
     return "".join(lines)
 
 
