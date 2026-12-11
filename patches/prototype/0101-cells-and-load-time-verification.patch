@@ -117,6 +117,8 @@ Decision FS (2026-12-10), at the exec that enters a cell:
   login name. One that leads a process group cannot be given a session;
   it is refused unless it is already the leader of a session with no
   terminal and no other member.
+  In that session, which a launcher made, the login name is emptied
+  too.
 - Every descriptor from 3 up is closed. Of 0 to 2, an event queue is
   closed, and the SIGIO owner of a socket or a pipe is cleared.
 - Not done: the SIGIO owner of a terminal or another device stays (for a
@@ -499,10 +501,10 @@ index 39298a6..8f7385a 100644
  	return (EPERM);
 diff --git a/sys/kern/kern_pukara.c b/sys/kern/kern_pukara.c
 new file mode 100644
-index 0000000..69e24e9
+index 0000000..28281a9
 --- /dev/null
 +++ b/sys/kern/kern_pukara.c
-@@ -0,0 +1,1109 @@
+@@ -0,0 +1,1116 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for, and
@@ -913,6 +915,13 @@ index 0000000..69e24e9
 +			    "exec\n", pr->ps_comm, pr->ps_pid,
 +			    pr->ps_cellnext);
 +			prsignal(pr, SIGKILL);
++		} else {
++			/*
++			 * Its own session, where it is alone: the login
++			 * name it took over from the launcher's session
++			 * stays outside too.
++			 */
++			pr->ps_pgrp->pg_session->s_login[0] = '\0';
 +		}
 +	}
 +

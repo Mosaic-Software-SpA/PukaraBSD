@@ -530,6 +530,17 @@ incell "$(field cell "$got")" && [ "$(field session "$got")" = own ] && [ "$(fie
     [ "$(field login "$got")" = none ] &&
     ok "a process that enters a cell without a session of its own is given one, with no login name ($got)" ||
     bad "entering a cell without a session: '$got'"
+# The same from a session the launcher made for itself: the process keeps
+# it, and the login name that session took over from this shell's is
+# emptied.
+got=$($K cell-exec-holding none host $U $U $K self 2>&1)
+[ "$(field cell "$got")" = 0 ] && [ "$(field session "$got")" = own ] && [ "$(field login "$got")" != none ] &&
+    ok "control: without a cell, the session a launcher started has this shell's login name ($got)" ||
+    bad "control: a launcher that starts a session, without a cell: '$got': the next check shows nothing"
+got=$($K cell-exec-holding none cell $U $U $K self 2>&1)
+incell "$(field cell "$got")" && [ "$(field session "$got")" = own ] && [ "$(field login "$got")" = none ] &&
+    ok "a process that enters a cell from a session of its own has no login name there ($got)" ||
+    bad "entering a cell from a session the launcher started: '$got'"
 # 2. A process that leads a process group cannot be given a session: it is
 # refused, unless it is alone in a session of its own (cell-exec's way).
 got=$($K cell-exec-holding leader host $U $U $K self 2>&1)

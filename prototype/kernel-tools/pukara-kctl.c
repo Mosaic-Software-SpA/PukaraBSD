@@ -629,6 +629,21 @@ cell_exec_holding(int argc, char **argv)
 		err(1, "this kernel has no cells");
 	if (own != 0)
 		errx(1, "already in cell %d", own);
+	/*
+	 * First of all: OpenBSD lets a process name as the owner for SIGIO
+	 * only a process of its own session, and the session started next
+	 * leaves the parent's. And as root: the parent is root's.
+	 */
+	if (sigio) {
+		if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1)
+			err(1, "socketpair");
+		if (fcntl(sv[0], F_SETOWN, getppid()) == -1)
+			err(1, "F_SETOWN");
+		if (dup2(sv[0], 0) == -1)
+			err(1, "dup2");
+		close(sv[0]);
+		close(sv[1]);
+	}
 	if (session)
 		new_session();
 	if (leader && setpgid(0, 0) == -1)
@@ -656,17 +671,6 @@ cell_exec_holding(int argc, char **argv)
 	}
 	if (cell)
 		(void)cell_new();
-	/* As root: the parent, which gets the signal, is root's. */
-	if (sigio) {
-		if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1)
-			err(1, "socketpair");
-		if (fcntl(sv[0], F_SETOWN, getppid()) == -1)
-			err(1, "F_SETOWN");
-		if (dup2(sv[0], 0) == -1)
-			err(1, "dup2");
-		close(sv[0]);
-		close(sv[1]);
-	}
 	drop_to(uid, gid);
 	if (closefrom(3) == -1 && errno != EBADF)
 		warn("closefrom");
