@@ -1,0 +1,32 @@
+WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
+Picked up JAVA_TOOL_OPTIONS: 
+TLC2 Version 2026.12.01.201816 (rev: faafd17)
+Running breadth-first search Model-Checking with fp 80 and seed 3818329118076866368 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /model/MC.tla
+Parsing file /model/CellModel.tla
+Parsing file /tmp/tlc-16704393936233802029/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-16704393936233802029/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-16704393936233802029/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-16704393936233802029/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module CellModel
+Semantic processing of module MC
+Linting of module CellModel
+Linting of module MC
+Starting... (2026-12-11 14:15:24)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-11 14:15:24.
+Progress(6) at 2026-12-11 14:15:27: 86,134 states generated (86,134 s/min), 25,151 distinct states found (25,151 ds/min), 22,143 states left on queue.
+Progress(8) at 2026-12-11 14:16:27: 5,698,417 states generated (5,612,283 s/min), 991,480 distinct states found (966,329 ds/min), 827,810 states left on queue.
+Progress(9) at 2026-12-11 14:17:27: 11,519,170 states generated (5,820,753 s/min), 1,933,813 distinct states found (942,333 ds/min), 1,602,908 states left on queue.
+Progress(9) at 2026-12-11 14:18:27: 17,767,172 states generated (6,248,002 s/min), 2,816,647 distinct states found (882,834 ds/min), 2,311,633 states left on queue.
+Progress(9) at 2026-12-11 14:19:27: 23,842,910 states generated (6,075,738 s/min), 3,624,773 distinct states found (808,126 ds/min), 2,943,221 states left on queue.
+Progress(9) at 2026-12-11 14:20:27: 30,416,778 states generated (6,573,868 s/min), 4,350,724 distinct states found (725,951 ds/min), 3,478,453 states left on queue.
+Progress(10) at 2026-12-11 14:21:27: 36,253,234 states generated (5,836,456 s/min), 5,167,363 distinct states found (816,639 ds/min), 4,096,697 states left on queue.
+Progress(10) at 2026-12-11 14:22:27: 42,261,044 states generated (6,007,810 s/min), 5,990,636 distinct states found (823,273 ds/min), 4,742,739 states left on queue.
+Progress(10) at 2026-12-11 14:23:27: 48,558,716 states generated (6,297,672 s/min), 6,768,597 distinct states found (777,961 ds/min), 5,347,233 states left on queue.
+Progress(10) at 2026-12-11 14:24:27: 55,293,522 states generated (6,734,806 s/min), 7,455,319 distinct states found (686,722 ds/min), 5,849,643 states left on queue.
+run-tlc.sh: TLC exit status 130
