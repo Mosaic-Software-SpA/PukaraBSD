@@ -150,8 +150,7 @@ install -d -o root -g wheel -m 755 ${d%/*}
 mkdir -m 755 $d || { bad "cannot make $d"; finish; }
 cp /usr/bin/basename $d/prog && chown $U:$U $d/prog && chmod 755 $d/prog
 cp /usr/bin/basename $d/control && chmod 755 $d/control && chflags schg $d/control
-c=$((400000 + $$ % 100000))
-$K cell-exec $c $U $U $K try-mapwrite $d/prog "$FIND" "$REPL" >$w/mw.out 2>&1 &
+$K cell-exec $U $U $K try-mapwrite $d/prog "$FIND" "$REPL" >$w/mw.out 2>&1 &
 mw=$!
 i=0
 while ! grep -q mapped $w/mw.out 2>/dev/null && [ $i -lt 120 ]; do
@@ -175,8 +174,9 @@ if grep -q mapped $w/mw.out; then
 else
 	bad "the helper did not map the file: $(tr '\n' ' ' <$w/mw.out)"
 fi
+c=$($K cell-of $mw 2>/dev/null)
 kill -TERM $mw 2>/dev/null
-$K cell-kill $c >/dev/null 2>&1
+case $c in '' | 0 | *[!0-9]*) ;; *) $K cell-kill $c >/dev/null 2>&1 ;; esac
 wait $mw 2>/dev/null
 # With the writer gone the file holds the changed bytes. Whatever the reason
 # the kernel gives (still marked as mapped for writing, or not listed), the

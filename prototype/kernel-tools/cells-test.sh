@@ -22,17 +22,12 @@
 # SPDX-License-Identifier: ISC
 
 K=${1:-/usr/pukara/bin/pukara-kctl}
-U=20007		# an unprivileged user ID, the same in both cells on purpose
-# Two cells of this run. The test destroys both, and a destroyed cell stays
-# destroyed until reboot (the kernel never reuses a killed cell number), so
-# each run takes numbers of its own: a second run in the same boot must not
-# find its cells dead.
-A=$((1000 + 2 * ($$ % 100000)))
-B=$((A + 1))
-# A third cell, for the control of the cell-kill check only: if that control
-# were ever allowed, it must not destroy A or B. Apart from A and B, and from
-# vexec-test.sh's cells (300000 to 399999).
-C=$((500000 + $$ % 100000))
+U=20007		# an unprivileged user ID, the same in every cell on purpose
+# The kernel gives each cell its number (decision GB): a command started
+# with cell-exec is alone in a new cell, and whatever else is in that cell
+# descends from it. The test learns a cell's number from a process in it
+# (cell-of). incell N: N is the number of a cell.
+incell() { case $1 in '' | 0 | *[!0-9]*) return 1 ;; esac; }
 failed=0 passed=0 untested=0
 ok()  { echo "ok: $*"; passed=$((passed + 1)); }
 bad() { echo "FAIL: $*"; failed=1; }
@@ -65,64 +60,86 @@ else
 fi
 
 # ---- entering --------------------------------------------------------------
-got=$($K cell-exec $A $U $U $K cell-self 2>&1)
-[ "$got" = $A ] && ok "a command started in cell $A reports cell $A" ||
-    bad "a command started in cell $A reports '$got'"
-got=$($K cell-exec $A $U $U /bin/sh -c "$K cell-self" 2>&1)
-[ "$got" = $A ] && ok "its child inherits the cell" || bad "a child reports '$got'"
+one=$($K cell-exec $U $U $K cell-self 2>&1)
+incell "$one" && ok "a command started in a cell reports a cell ($one)" ||
+    bad "a command started in a cell reports '$one'"
+two=$($K cell-exec $U $U $K cell-self 2>&1)
+incell "$two" && incell "$one" && [ "$two" -gt "$one" ] &&
+    ok "the next command started is in a cell of its own, with a higher number ($two)" ||
+    bad "the next command started in a cell reports '$two', after '$one'"
+got=$($K cell-exec $U $U /bin/sh -c "$K cell-self; $K cell-self; /bin/sh -c '$K cell-self; :'; :" 2>&1)
+[ "$(echo "$got" | grep -c .)" = 3 ] && incell "$(echo "$got" | sort -u)" &&
+    ok "its children, and a child of a child, are in its cell ($(echo "$got" | sort -u))" ||
+    bad "the children of a command in a cell report '$got'"
+# Only root outside a cell is given a cell. The control is the first check.
+refused "outside a cell, a user who is not root is given no cell" \
+    "cannot ask for a new cell: Operation not permitted" \
+    $K as-user $U $U $K cell-exec $U $U /usr/bin/true
 # Rule 1. Inside a cell the tool refuses on its own, before the kernel is
-# asked, and the check is of that refusal. The kernel's rule (a write of the
-# next cell from a cell fails) cannot be reached: only root may write it, and
-# no process in a cell is root (rule 4).
-got=$($K cell-exec $A $U $U $K cell-exec $B $U $U /usr/bin/true 2>&1)
+# asked, and the check is of that refusal. The kernel's rule (no cell is
+# given to a process in a cell) cannot be reached: only root is given one,
+# and no process in a cell is root (rule 4).
+got=$($K cell-exec $U $U $K cell-exec $U $U /usr/bin/true 2>&1)
 case $got in
-*"already in cell $A"*) ok "inside a cell the tool refuses to name another cell (its own check, before the kernel)" ;;
-*) bad "inside a cell, naming another cell: '$got'" ;;
+*"already in cell "[1-9]*) ok "inside a cell the tool refuses to ask for another cell (its own check, before the kernel)" ;;
+*) bad "inside a cell, asking for another cell: '$got'" ;;
 esac
-untested "rule 1 in the kernel: only root may name a next cell (rule 7), and no process in a cell is root (rule 4)"
+untested "rule 1 in the kernel: only root is given a cell (rule 7), and no process in a cell is root (rule 4)"
 # The tool's own refusals; the control is the first check of this file.
-refused "the tool refuses user ID 0 in a cell" "uid is too small: 0" $K cell-exec $A 0 $U /usr/bin/true
-refused "the tool refuses group ID 0 in a cell" "gid is too small: 0" $K cell-exec $A $U 0 /usr/bin/true
+refused "the tool refuses user ID 0 in a cell" "uid is too small: 0" $K cell-exec 0 $U /usr/bin/true
+refused "the tool refuses group ID 0 in a cell" "gid is too small: 0" $K cell-exec $U 0 /usr/bin/true
 own=$($K session 2>&1)
-got=$($K cell-exec $A $U $U $K session 2>&1)
+got=$($K cell-exec $U $U $K session 2>&1)
 [ -n "$got" ] && [ "$got" != "$own" ] &&
     ok "a command started in a cell has a session of its own" ||
     bad "the cell's session is '$got', the launcher's '$own'"
 
-# ---- two cells, the same user ID -------------------------------------------
-$K cell-exec $A $U $U /bin/sleep 600 &
+# ---- three cells, the same user ID -----------------------------------------
+# A and B are the cells of the checks below. C is for the control of the
+# cell-kill check only: if that control were ever allowed, it must not
+# destroy A or B.
+$K cell-exec $U $U /bin/sleep 600 &
 pa=$!
-$K cell-exec $B $U $U /bin/sleep 600 &
+$K cell-exec $U $U /bin/sleep 600 &
 pb=$!
+$K cell-exec $U $U /bin/sleep 600 &
+pc=$!
 sleep 2
-[ "$($K cell-of $pa 2>&1)" = $A ] && [ "$($K cell-of $pb 2>&1)" = $B ] &&
-    ok "the host sees which cell each process is in" ||
-    bad "cell-of reports '$($K cell-of $pa 2>&1)' and '$($K cell-of $pb 2>&1)'"
+A=$($K cell-of $pa 2>&1) B=$($K cell-of $pb 2>&1) C=$($K cell-of $pc 2>&1)
+if incell "$A" && incell "$B" && incell "$C" && [ "$A" != "$B" ] && [ "$B" != "$C" ] && [ "$A" != "$C" ]; then
+	ok "the host sees which cell each process is in, and each is in its own ($A, $B, $C)"
+else
+	bad "cell-of reports '$A', '$B' and '$C' for three commands started in cells"
+	echo "cells: SOME CHECKS FAILED (the rest needs three cells)"
+	kill -9 $pa $pb $pc 2>/dev/null
+	exit 1
+fi
 
 # Without a cell the same user ID may signal: this shows that what stops the
 # next checks is the cell and not the ordinary rules.
 yes "outside a cell, the same user may signal the process" \
     $K as-user $U $U /bin/kill -0 $pa
-refused "from cell $B, the same user cannot signal a process of cell $A" "No such process" \
-    $K cell-exec $B $U $U /bin/kill -TERM $pa
+refused "from another cell, the same user cannot signal a process of cell $A" "No such process" \
+    $K cell-exec $U $U /bin/kill -TERM $pa
 alive $pa && ok "the process of cell $A is still alive" || bad "the process of cell $A died"
-yes "inside cell $B a process can signal its own cell" \
-    $K cell-exec $B $U $U /bin/kill -0 $pb
+got=$($K cell-exec $U $U /bin/sh -c '/bin/sleep 600 & kill -0 $! && echo signalled; kill $!' 2>&1)
+[ "$got" = signalled ] && ok "inside a cell a process can signal a process of its own cell" ||
+    bad "inside a cell, a signal to a process of the same cell: '$got'"
 
-got=$($K cell-exec $B $U $U /bin/ps -axo pid 2>/dev/null | grep -cx " *$pa")
-[ "$got" = 0 ] && ok "from cell $B, ps does not list the process of cell $A" ||
-    bad "from cell $B, ps lists the process of cell $A"
-got=$($K cell-exec $B $U $U /bin/ps -axo pid 2>/dev/null | grep -cx " *$pb")
-[ "$got" = 1 ] && ok "from cell $B, ps lists the process of cell $B" ||
-    bad "from cell $B, ps does not list its own cell"
-got=$($K cell-exec $B $U $U /bin/ps -axo pid 2>/dev/null | grep -cx " *1")
-[ "$got" = 0 ] && ok "from cell $B, ps does not list init" ||
-    bad "from cell $B, ps lists init"
+got=$($K cell-exec $U $U /bin/ps -axo pid 2>/dev/null | grep -cx " *$pa")
+[ "$got" = 0 ] && ok "from another cell, ps does not list the process of cell $A" ||
+    bad "from another cell, ps lists the process of cell $A"
+got=$($K cell-exec $U $U /bin/sh -c '/bin/sleep 600 & /bin/ps -axo pid | grep -cx " *$!"; kill $!' 2>&1)
+[ "$got" = 1 ] && ok "from a cell, ps lists a process of that cell" ||
+    bad "from a cell, ps does not list a process of its own cell: '$got'"
+got=$($K cell-exec $U $U /bin/ps -axo pid 2>/dev/null | grep -cx " *1")
+[ "$got" = 0 ] && ok "from another cell, ps does not list init" ||
+    bad "from another cell, ps lists init"
 [ "$($K as-user $U $U $K cell-of $pa 2>&1)" = $A ] &&
     ok "outside a cell, the same user may ask the cell of the process of cell $A" ||
     bad "outside a cell, the same user cannot ask the cell of the process of cell $A"
-refused "from cell $B, the cell of a process of cell $A cannot be asked" "No such process" \
-    $K cell-exec $B $U $U $K cell-of $pa
+refused "from another cell, the cell of a process of cell $A cannot be asked" "No such process" \
+    $K cell-exec $U $U $K cell-of $pa
 # While kern.global_ptrace is 0, OpenBSD's default, an unprivileged user may
 # trace only its own descendants: the ordinary rules would then refuse both
 # attaches below, and the first would show nothing about cells. Root may set
@@ -132,13 +149,14 @@ sysctl kern.global_ptrace=1 >/dev/null 2>&1 ||
     bad "kern.global_ptrace cannot be set to 1: the next two checks mean nothing"
 # The process attached to is one made for this: sleep(1) ends when a
 # tracer has stopped it and let it go ("nanosleep: Interrupted system
-# call"), and the later checks need the process of cell $A alive.
-$K cell-exec $A $U $U /bin/sleep 600 &
+# call"), and the later checks need the process of cell $A alive. It is
+# in a cell of its own.
+$K cell-exec $U $U /bin/sleep 600 &
 pt=$!
 sleep 1
-alive $pt || bad "the process to trace in cell $A did not start"
-refused "from cell $B, a process of cell $A cannot be traced" "attach refused: No such process" \
-    $K cell-exec $B $U $U $K try-attach $pt
+alive $pt || bad "the process to trace, in a cell of its own, did not start"
+refused "from another cell, a process of a cell cannot be traced" "attach refused: No such process" \
+    $K cell-exec $U $U $K try-attach $pt
 yes "outside a cell, the same user may trace it" \
     $K as-user $U $U $K try-attach $pt
 kill -9 $pt 2>/dev/null
@@ -185,17 +203,17 @@ if [ -n "$there" ] && [ "$there" != "$none" ] &&
 else
 	bad "control: outside a cell the answers do not tell a process from an unused ID: '$there' / '$none'"
 fi
-in_there=$($K cell-exec $B $U $U $K try-answers $ph 2>&1)
-in_none=$($K cell-exec $B $U $U $K try-answers $free 2>&1)
+in_there=$($K cell-exec $U $U $K try-answers $ph 2>&1)
+in_none=$($K cell-exec $U $U $K try-answers $free 2>&1)
 if [ -n "$in_there" ] && [ "$in_there" = "$in_none" ] && [ "$in_none" = "$none" ]; then
-	ok "from cell $B, every answer about a host process is the answer for an unused ID ($(echo "$in_there" | grep -c .) requests)"
+	ok "from another cell, every answer about a host process is the answer for an unused ID ($(echo "$in_there" | grep -c .) requests)"
 else
-	bad "from cell $B, the answers about a host process differ from those about an unused ID: '$in_there' / '$in_none'"
+	bad "from another cell, the answers about a host process differ from those about an unused ID: '$in_there' / '$in_none'"
 fi
-in_other=$($K cell-exec $B $U $U $K try-answers $pa 2>&1)
+in_other=$($K cell-exec $U $U $K try-answers $pa 2>&1)
 alive $pa && [ "$in_other" = "$in_none" ] &&
-    ok "from cell $B, the same holds for a process of cell $A" ||
-    bad "from cell $B, the answers about a process of cell $A differ from those about an unused ID: '$in_other'"
+    ok "from another cell, the same holds for a process of cell $A" ||
+    bad "from another cell, the answers about a process of cell $A differ from those about an unused ID: '$in_other'"
 
 # The parent. The first process of a cell has its parent outside: it is not
 # told that parent's ID (0, not the ID of a host process). Inside the cell a
@@ -206,26 +224,26 @@ case $got in
 ''|0|*[!0-9]*) bad "control: outside a cell a shell's parent ID is '$got'" ;;
 *) ok "control: outside a cell a shell is told its parent's ID" ;;
 esac
-got=$($K cell-exec $B $U $U /bin/sh -c 'echo $PPID; :' 2>&1)
+got=$($K cell-exec $U $U /bin/sh -c 'echo $PPID; :' 2>&1)
 [ "$got" = 0 ] && ok "the first process of a cell is not told its parent's ID (0)" ||
     bad "the first process of a cell is told the parent ID '$got'"
-got=$($K cell-exec $B $U $U /bin/sh -c 'ps -o ppid= -p $$; :' 2>&1 | tr -d ' ')
+got=$($K cell-exec $U $U /bin/sh -c 'ps -o ppid= -p $$; :' 2>&1 | tr -d ' ')
 [ "$got" = 0 ] && ok "nor does the process listing give it" ||
     bad "the process listing gives the first process of a cell the parent ID '$got'"
-got=$($K cell-exec $B $U $U /bin/sh -c 'echo $$; /bin/sh -c "echo \$PPID; :"; :' 2>&1 | tr '\n' ' ')
+got=$($K cell-exec $U $U /bin/sh -c 'echo $$; /bin/sh -c "echo \$PPID; :"; :' 2>&1 | tr '\n' ' ')
 set -- $got
 [ $# = 2 ] && [ "$1" = "$2" ] && [ "$1" != 0 ] &&
     ok "inside a cell a child is told its parent's ID" ||
     bad "inside a cell: the parent's ID and what its child is told: '$got'"
 yes "outside a cell, the same user may signal its own host process" $K as-user $U $U /bin/kill -0 $ph
-got=$($K cell-exec $B $U $U /bin/kill -0 $ph 2>&1)
+got=$($K cell-exec $U $U /bin/kill -0 $ph 2>&1)
 case $got in
-*"No such process"*) ok "from cell $B, a host process does not exist for kill" ;;
-*) bad "from cell $B, kill of a host process says '$got'" ;;
+*"No such process"*) ok "from another cell, a host process does not exist for kill" ;;
+*) bad "from another cell, kill of a host process says '$got'" ;;
 esac
 np=99998
 while kill -0 $np 2>/dev/null; do np=$((np - 1)); done
-got=$($K cell-exec $B $U $U /bin/kill -0 $np 2>&1)
+got=$($K cell-exec $U $U /bin/kill -0 $np 2>&1)
 case $got in
 *"No such process"*) ok "the same answer as for a process that does not exist" ;;
 *) bad "kill of a missing process says '$got'" ;;
@@ -234,23 +252,23 @@ kt=/tmp/pukara-cells-test.kt
 rm -rf $kt && mkdir -m 1777 $kt
 # "No such process", the answer for an ID that is not in use: "Operation
 # not permitted" would say that the process exists (decision CR).
-refused "from cell $B, a host process does not exist for ktrace" "No such process" \
-    $K cell-exec $B $U $U /usr/bin/ktrace -f $kt/cell -p $ph
+refused "from another cell, a host process does not exist for ktrace" "No such process" \
+    $K cell-exec $U $U /usr/bin/ktrace -f $kt/cell -p $ph
 refused "the same answer as for a process that does not exist" "No such process" \
-    $K cell-exec $B $U $U /usr/bin/ktrace -f $kt/cell -p $np
+    $K cell-exec $U $U /usr/bin/ktrace -f $kt/cell -p $np
 yes "outside a cell, the same user may ktrace it" \
     $K as-user $U $U /usr/bin/ktrace -f $kt/host -p $ph
 # The host process now traces to $kt/host. A cell that asks to end all
 # tracing to that file (ktrace -c -f) gets the answer it gets for a file nobody traces to,
 # and the host process's trace goes on (ps shows its trace flags).
 $K as-user $U $U /usr/bin/touch $kt/nobody
-got=$($K cell-exec $B $U $U /usr/bin/ktrace -c -f $kt/host 2>&1)
+got=$($K cell-exec $U $U /usr/bin/ktrace -c -f $kt/host 2>&1)
 st=$?
-want=$($K cell-exec $B $U $U /usr/bin/ktrace -c -f $kt/nobody 2>&1)
+want=$($K cell-exec $U $U /usr/bin/ktrace -c -f $kt/nobody 2>&1)
 stw=$?
 [ "$st:$got" = "$stw:$want" ] && [ $st = 0 ] &&
-    ok "from cell $B, ending all tracing to a file a host process traces to says what it says for a file nobody traces to" ||
-    bad "from cell $B, ktrace -c -f on the host process's trace file: exit $st '$got'; on a file nobody traces to: exit $stw '$want'"
+    ok "from another cell, ending all tracing to a file a host process traces to says what it says for a file nobody traces to" ||
+    bad "from another cell, ktrace -c -f on the host process's trace file: exit $st '$got'; on a file nobody traces to: exit $stw '$want'"
 flags=$(ps -o ktrace= -p $ph | tr -d ' ')
 case $flags in
 '' | 0) bad "the host process is no longer traced after the cell's request (ps says '$flags')" ;;
@@ -277,15 +295,21 @@ rm -rf $kt
 # Operation not permitted", not some other failure of the launcher.
 mark=pukara-cells-test-ran.$$
 probe="echo $mark cell=\$($K cell-self) uid=\$(id -u) gid=\$(id -g) groups=\$(id -G | tr ' ' ,)"
-got=$($K cell-exec-unchecked $A $U $U /bin/sh -c "$probe" 2>&1)
+# probe_ran GOT REST: the probe ran in a cell and printed REST after it.
+probe_ran() {
+	c=${1#"$mark cell="}
+	c=${c%% *}
+	incell "$c" && [ "$1" = "$mark cell=$c $2" ]
+}
+got=$($K cell-exec-unchecked $U $U /bin/sh -c "$probe" 2>&1)
 st=$?
-[ $st = 0 ] && [ "$got" = "$mark cell=$A uid=$U gid=$U groups=$U" ] &&
-    ok "the unchecked launcher starts a command in cell $A as user and group $U" ||
+[ $st = 0 ] && probe_ran "$got" "uid=$U gid=$U groups=$U" &&
+    ok "the unchecked launcher starts a command in a cell as user and group $U" ||
     bad "the unchecked launcher, user and group $U: exit $st, '$got'"
 refusal="126:pukara-kctl: exec /bin/sh: Operation not permitted"
 kernel_refuses() {
 	what=$1; shift
-	got=$($K cell-exec-unchecked $A "$@" /bin/sh -c "$probe" 2>&1)
+	got=$($K cell-exec-unchecked "$@" /bin/sh -c "$probe" 2>&1)
 	st=$?
 	case $st:$got in
 	*$mark*) bad "$what: the command ran (exit $st): '$got'" ;;
@@ -309,14 +333,14 @@ logged() {
 said="by pukara-kctl\[[0-9]*\]"
 quiet
 kernel_refuses "the kernel refuses user ID 0 in a cell" 0 $U
-logged "the kernel logs it" "cell: refused exec into cell $A $said uid 0: user ID 0\$"
+logged "the kernel logs it" "cell: refused exec into cell [0-9]* $said uid 0: user ID 0\$"
 quiet
 kernel_refuses "the kernel refuses group ID 0 in a cell" $U 0
-logged "the kernel logs it" "cell: refused exec into cell $A $said uid $U: group 0 is below 1000"
+logged "the kernel logs it" "cell: refused exec into cell [0-9]* $said uid $U: group 0 is below 1000"
 quiet
 kernel_refuses "the kernel refuses supplementary group 0 in a cell" $U $U,0
 logged "the kernel logs it" \
-    "cell: refused exec into cell $A $said uid $U: supplementary group 0 is below 1000"
+    "cell: refused exec into cell [0-9]* $said uid $U: supplementary group 0 is below 1000"
 
 # ---- no privileged group in a cell -----------------------------------------
 # Every group ID below 1000 is refused too, as the group (real, effective and
@@ -325,11 +349,11 @@ logged "the kernel logs it" \
 # there: operator reads every disk, kmem the kernel's symbols, tty writes to
 # terminals, _shadow reads the password hashes, utmp rewrites the login
 # records. The rule is by number, so groups added later are covered.
-# outcome GIDS: start the probe in cell $A as user $U with the groups GIDS
+# outcome GIDS: start the probe in a cell as user $U with the groups GIDS
 # (cell-exec-unchecked's form: the group, then supplementary groups) and say
 # what happened: "refused" (the exec's EPERM), "ran", or "other STATUS".
 outcome() {
-	got=$($K cell-exec-unchecked $A $U "$1" /bin/sh -c "$probe" 2>&1)
+	got=$($K cell-exec-unchecked $U "$1" /bin/sh -c "$probe" 2>&1)
 	st=$?
 	case $st:$got in
 	*$mark*) echo ran ;;
@@ -358,10 +382,10 @@ o1=$(outcome 999) o2=$(outcome $U,$U,999)
     bad "group 999: as the group $o1, as a supplementary group $o2"
 # The controls: the first group allowed, and the groups of /etc/group from
 # 1000 up (nogroup and nobody on OpenBSD), enter.
-got=$($K cell-exec-unchecked $A $U 1000,1000,$U /bin/sh -c "$probe" 2>&1)
+got=$($K cell-exec-unchecked $U 1000,1000,$U /bin/sh -c "$probe" 2>&1)
 st=$?
-[ $st = 0 ] && [ "$got" = "$mark cell=$A uid=$U gid=1000 groups=1000,$U" ] &&
-    ok "group 1000, with supplementary groups 1000 and $U, enters cell $A" ||
+[ $st = 0 ] && probe_ran "$got" "uid=$U gid=1000 groups=1000,$U" &&
+    ok "group 1000, with supplementary groups 1000 and $U, enters a cell" ||
     bad "group 1000: exit $st, '$got'"
 n=0 primary=''
 for e in $(awk -F: '$3 >= 1000 { print $3 ":" $1 }' /etc/group); do
@@ -375,16 +399,16 @@ done
 quiet
 outcome 5 >/dev/null
 logged "the kernel logs the refusal of group 5 (operator)" \
-    "cell: refused exec into cell $A $said uid $U: group 5 is below 1000"
+    "cell: refused exec into cell [0-9]* $said uid $U: group 5 is below 1000"
 quiet
 outcome $U,$U,2 >/dev/null
 logged "the kernel logs the refusal of supplementary group 2 (kmem)" \
-    "cell: refused exec into cell $A $said uid $U: supplementary group 2 is below 1000"
+    "cell: refused exec into cell [0-9]* $said uid $U: supplementary group 2 is below 1000"
 # The ordinary launcher refuses only ID 0 itself; the kernel refuses the rest.
-got=$($K cell-exec $A $U 5 /bin/sh -c "$probe" 2>&1)
+got=$($K cell-exec $U 5 /bin/sh -c "$probe" 2>&1)
 st=$?
 case $st:$got in
-*$mark*) bad "the ordinary launcher started a command in cell $A as group 5: '$got'" ;;
+*$mark*) bad "the ordinary launcher started a command in a cell as group 5: '$got'" ;;
 "$refusal") ok "the kernel refuses group 5 to the ordinary launcher too" ;;
 *) bad "the ordinary launcher with group 5: not the exec's refusal (exit $st): '$got'" ;;
 esac
@@ -408,12 +432,12 @@ power() {
 	*POWER*) ok "control: with group $g, outside a cell, a process can $what" ;;
 	*) bad "control: with group $g, outside a cell, a process cannot $what, so the next two lines show nothing: '$got'" ;;
 	esac
-	got=$($K cell-exec-unchecked $A $U $U /bin/sh -c "$cmd" 2>&1)
+	got=$($K cell-exec-unchecked $U $U /bin/sh -c "$cmd" 2>&1)
 	case $got in
 	*POWER*) bad "without group $g, a process in a cell can $what: '$got'" ;;
 	*) ok "without group $g, a process in a cell cannot $what" ;;
 	esac
-	got=$($K cell-exec-unchecked $A $U $U,$U,$g /bin/sh -c "$cmd" 2>&1)
+	got=$($K cell-exec-unchecked $U $U,$U,$g /bin/sh -c "$cmd" 2>&1)
 	st=$?
 	case $st:$got in
 	*POWER*) bad "with group $g, a process in a cell can $what: '$got'" ;;
@@ -432,26 +456,24 @@ power "read the password hashes, /etc/spwd.db" 65 \
 # ("info" above), so a check of it would show nothing.
 power "rewrite the login records, /var/run/utmp" 45 "test -w /var/run/utmp && echo POWER"
 
-# The log's rate limit: 40 refusals started at once into a cell number of
-# their own, then one more after a quiet second, which brings the count of
+# The log's rate limit: 40 refusals started at once, then one more after a quiet second, which brings the count of
 # the lines left out. Each refusal is either logged or counted, and no more
 # than ten lines a second are logged.
-D=$((A + 2))
 sleep 1
 outcome 5 >/dev/null	# prints any count still pending from earlier
 sleep 1
 before=$(dmesg | wc -l)
 t0=$(date +%s) pids='' i=0
 while [ $i -lt 40 ]; do
-	$K cell-exec-unchecked $D $U 5 /usr/bin/true >/dev/null 2>&1 &
+	$K cell-exec-unchecked $U 5 /usr/bin/true >/dev/null 2>&1 &
 	pids="$pids $!" i=$((i + 1))
 done
 wait $pids
 t1=$(date +%s)
 sleep 1
-$K cell-exec-unchecked $D $U 5 /usr/bin/true >/dev/null 2>&1
+$K cell-exec-unchecked $U 5 /usr/bin/true >/dev/null 2>&1
 new=$(dmesg | sed -n "$((before + 1)),\$p")
-lines=$(echo "$new" | grep -c "cell: refused exec into cell $D ")
+lines=$(echo "$new" | grep -c "^cell: refused exec into cell [0-9]* ")
 left=$(echo "$new" | sed -n 's/^cell: \([0-9]*\) lines not logged$/\1/p' | awk '{ s += $1 } END { print s + 0 }')
 secs=$((t1 - t0 + 1))
 [ $((lines + left)) = 41 ] && [ $lines -le $((10 * secs + 1)) ] &&
@@ -465,10 +487,10 @@ secs=$((t1 - t0 + 1))
 # not a child and is traced (root may attach to it), which is the case the
 # rule is for. The control: the same launcher by the same steps, holding
 # nothing, runs the command in the cell.
-got=$($K cell-exec-holding none $A $U $U $K cell-self 2>&1)
+got=$($K cell-exec-holding none cell $U $U $K cell-self 2>&1)
 st=$?
-[ "$st:$got" = "0:$A" ] &&
-    ok "control: the launcher of the next checks, holding nothing, runs a command in cell $A" ||
+[ $st = 0 ] && incell "$got" &&
+    ok "control: the launcher of the next checks, holding nothing, runs a command in a cell ($got)" ||
     bad "control: the launcher that holds nothing: exit $st: '$got': the refusals below show nothing"
 $K as-user $U $U /bin/sleep 600 &
 held=$!
@@ -476,7 +498,7 @@ sleep 1
 alive $held || bad "the host process to be traced did not start"
 for how in child tracee attach=$held; do
 	quiet
-	got=$($K cell-exec-holding $how $A $U $U $K cell-self 2>&1)
+	got=$($K cell-exec-holding $how cell $U $U $K cell-self 2>&1)
 	st=$?
 	case $st:$got in
 	"126:pukara-kctl: exec $K: Operation not permitted")
@@ -484,7 +506,7 @@ for how in child tracee attach=$held; do
 	*) bad "entering a cell while holding a host process (${how%%=*}): exit $st: '$got'" ;;
 	esac
 	logged "the kernel logs why" \
-	    "cell: refused exec into cell $A $said uid $U: it has child processes, or traces a process\$"
+	    "cell: refused exec into cell [0-9]* $said uid $U: it has child processes, or traces a process\$"
 done
 kill -9 $held 2>/dev/null
 wait $held 2>/dev/null
@@ -493,75 +515,92 @@ wait $held 2>/dev/null
 # Decision FS. cell-exec starts a session and closes descriptors itself;
 # these launchers do not, so what the command finds is the kernel's work.
 # "self" says what a process was given. Each trial has its control: the
-# same launcher with cell 0, which asks for no cell.
+# same launcher with "host", which asks for no cell.
 field() { echo "$2" | tr ' ' '\n' | sed -n "s/^$1=//p"; }
 # 1. A session: a launcher that starts none. Outside a cell the command is
 # in the session and group of this shell; in the cell it leads its own,
 # and the session's login name is not the host's.
-got=$($K cell-exec-holding nosession 0 $U $U $K self 2>&1)
+got=$($K cell-exec-holding nosession host $U $U $K self 2>&1)
 [ "$(field cell "$got")" = 0 ] && [ "$(field session "$got")" = other ] && [ "$(field group "$got")" = other ] &&
     [ "$(field login "$got")" != none ] &&
     ok "control: without a cell, a launcher that starts no session leaves the command in this shell's ($got)" ||
     bad "control: a launcher that starts no session, without a cell: '$got': the next check shows nothing"
-got=$($K cell-exec-holding nosession $A $U $U $K self 2>&1)
-[ "$(field cell "$got")" = $A ] && [ "$(field session "$got")" = own ] && [ "$(field group "$got")" = own ] &&
+got=$($K cell-exec-holding nosession cell $U $U $K self 2>&1)
+incell "$(field cell "$got")" && [ "$(field session "$got")" = own ] && [ "$(field group "$got")" = own ] &&
     [ "$(field login "$got")" = none ] &&
     ok "a process that enters a cell without a session of its own is given one, with no login name ($got)" ||
     bad "entering a cell without a session: '$got'"
 # 2. A process that leads a process group cannot be given a session: it is
 # refused, unless it is alone in a session of its own (cell-exec's way).
-got=$($K cell-exec-holding leader 0 $U $U $K self 2>&1)
+got=$($K cell-exec-holding leader host $U $U $K self 2>&1)
 [ "$(field session "$got")" = other ] && [ "$(field group "$got")" = own ] &&
     ok "control: without a cell, the launcher that leads a group in this shell's session runs the command ($got)" ||
     bad "control: the launcher that leads a group, without a cell: '$got': the next check shows nothing"
 quiet
-got=$($K cell-exec-holding leader $A $U $U $K self 2>&1)
+got=$($K cell-exec-holding leader cell $U $U $K self 2>&1)
 st=$?
 [ "$st:$got" = "126:pukara-kctl: exec $K: Operation not permitted" ] &&
     ok "a process that leads a process group in a session of the host does not enter a cell" ||
     bad "entering a cell as the leader of a group in a host session: exit $st: '$got'"
 logged "the kernel logs why" \
-    "cell: refused exec into cell $A $said uid $U: it leads a process group, or a session it is not alone in\$"
+    "cell: refused exec into cell [0-9]* $said uid $U: it leads a process group, or a session it is not alone in\$"
 # 3. Descriptors: /dev/null as 5, and event queues that watch this shell
 # as 6 and as 0.
-got=$($K cell-exec-holding fds 0 $U $U $K self 2>&1)
+got=$($K cell-exec-holding fds host $U $U $K self 2>&1)
 [ "$(field fds "$got")" = 0,1,2,5,6 ] &&
     ok "control: without a cell, descriptors 5, 6 and an event queue as 0 stay open across exec ($got)" ||
     bad "control: the launcher that keeps descriptors, without a cell: '$got': the next check shows nothing"
-got=$($K cell-exec-holding fds $A $U $U $K self 2>&1)
-[ "$(field cell "$got")" = $A ] && [ "$(field fds "$got")" = 1,2 ] &&
+got=$($K cell-exec-holding fds cell $U $U $K self 2>&1)
+incell "$(field cell "$got")" && [ "$(field fds "$got")" = 1,2 ] &&
     ok "at entry the kernel closes descriptors from 3 up, and an event queue among 0 to 2 ($got)" ||
     bad "entering a cell with descriptors 5, 6 and an event queue as 0: '$got'"
 # 4. A socket as descriptor 0 whose SIGIO goes to this shell.
-got=$($K cell-exec-holding sigio 0 $U $U $K self 2>&1)
+got=$($K cell-exec-holding sigio host $U $U $K self 2>&1)
 [ "$(field owner0 "$got")" = set ] &&
     ok "control: without a cell, the socket's owner for SIGIO stays across exec ($got)" ||
     bad "control: the launcher that sets an owner for SIGIO, without a cell: '$got': the next check shows nothing"
-got=$($K cell-exec-holding sigio $A $U $U $K self 2>&1)
-[ "$(field cell "$got")" = $A ] && [ "$(field owner0 "$got")" = none ] && [ "$(field fds "$got")" = 0,1,2 ] &&
+got=$($K cell-exec-holding sigio cell $U $U $K self 2>&1)
+incell "$(field cell "$got")" && [ "$(field owner0 "$got")" = none ] && [ "$(field fds "$got")" = 0,1,2 ] &&
     ok "at entry the kernel clears a socket's owner for SIGIO and keeps the socket ($got)" ||
     bad "entering a cell with a socket whose SIGIO goes to a host process: '$got'"
 
-# ---- the table of dying cells ------------------------------------------------
-# More cells are killed than the table once held (64): every kill succeeds,
-# each killed cell stays closed, and a cell that was not killed still opens.
-Z=$((700000 + ($$ % 1000) * 100))
-i=0 notkilled=''
-while [ $i -lt 70 ]; do
-	$K cell-kill $((Z + i)) >/dev/null 2>&1 || notkilled="$notkilled $((Z + i))"
+# ---- a cell's number is given once -------------------------------------------
+# Decision GB. No process names a cell: the kernel gives the number to the
+# process that asks, and gives none twice before reboot. So nothing has to
+# be remembered about a killed cell: nothing can enter it afterwards.
+last=$two wrong='' i=0
+while [ $i -lt 5 ]; do
+	n=$($K cell-exec $U $U $K cell-self 2>&1)
+	if incell "$n" && [ "$n" -gt "$last" ]; then last=$n; else wrong="$wrong '$n' after $last;"; fi
 	i=$((i + 1))
 done
-[ -z "$notkilled" ] && ok "70 cells are killed one after the other" ||
-    bad "cells that could not be killed:$notkilled"
-closed=0
-for i in 0 1 33 64 69; do
-	got=$($K cell-exec $((Z + i)) $U $U /usr/bin/true 2>&1)
-	case $got in *"Device busy"*) closed=$((closed + 1)) ;; esac
-done
-[ $closed = 5 ] && ok "the killed cells stay closed (5 of them tried)" ||
-    bad "only $closed of 5 killed cells refuse entry"
-yes "control: a cell beside them that was not killed opens" \
-    $K cell-exec $((Z + 70)) $U $U /usr/bin/true
+[ -z "$wrong" ] && ok "five cells started one after the other: each number is higher than the last (now $last)" ||
+    bad "cell numbers that are not higher than the one before:$wrong"
+# A process that was given a cell and has not entered it makes no child:
+# the number is not inherited, and the child would run outside every cell.
+got=$($K try-pending fork $U $U 2>&1)
+[ "$got" = "fork after asking: Resource temporarily unavailable" ] &&
+    ok "control: a process forks; once it is given a cell, it cannot fork before it enters ($got)" ||
+    bad "a fork between being given a cell and entering it: '$got'"
+# A cell killed before its process entered: the process enters and dies
+# before the command runs. The control: without the kill the command runs
+# and reports the number the kernel gave.
+got=$($K try-pending nokill $U $U 2>&1 | tr '\n' ';')
+n=${got#cell }
+n=${n%% *}
+incell "$n" && [ "$got" = "cell $n given;$n;the process: exit 0;" ] &&
+    ok "control: a process that is given cell $n and enters runs its command there" ||
+    bad "control: a process given a cell, entering it: '$got': the next check shows nothing"
+got=$($K try-pending kill $U $U 2>&1 | tr '\n' ';')
+n=${got#cell }
+n=${n%% *}
+incell "$n" && [ "$got" = "cell $n killed before the entry, 0 signalled;the process: killed by signal 9;" ] &&
+    ok "a cell killed before its process entered: the process is killed at the entry, before its command runs (cell $n)" ||
+    bad "a cell killed before its process entered: '$got'"
+incell "$n" && [ "$($K cell-count $n 2>&1)" = 0 ] && ok "and cell $n holds nothing" ||
+    bad "cell '$n', killed before the entry, holds $($K cell-count "$n" 2>&1) processes"
+# A number the kernel has not given out names no cell.
+refused "a number the kernel has not given out cannot be killed" "No such process" $K cell-kill 2000000000
 
 # The set-user-ID copy of id also runs outside a cell, where load-time
 # verification in enforce mode (as on the image) runs only a listed file that
@@ -584,7 +623,7 @@ cp /usr/bin/id $suid && chown root:wheel $suid && chmod 4755 $suid &&
 got=$($K as-user $U $U $suid -u 2>&1)
 [ "$got" = 0 ] && ok "outside a cell a set-user-ID program runs as its owner" ||
     bad "outside a cell the set-user-ID copy of id prints '$got' (is /usr nosuid?)"
-got=$($K cell-exec $A $U $U $suid -u 2>&1)
+got=$($K cell-exec $U $U $suid -u 2>&1)
 [ "$got" = $U ] && ok "inside a cell the set-user-ID bit is ignored" ||
     bad "inside a cell the set-user-ID copy of id prints '$got'"
 # Rules 6 and 7: what only host root may do. Each action is refused in the
@@ -610,7 +649,7 @@ ordinary() {
 # sysctl(8) exits 0 when the kernel refuses a write: the outcome is the value
 # and the message, not the exit status.
 hn=$(sysctl -n kern.hostname)
-got=$($K cell-exec $A $U $U /sbin/sysctl kern.hostname=pukara-cells-test 2>&1)
+got=$($K cell-exec $U $U /sbin/sysctl kern.hostname=pukara-cells-test 2>&1)
 now=$(sysctl -n kern.hostname)
 ctl=$($K as-user $U $U /sbin/sysctl kern.hostname=pukara-cells-test 2>&1)
 after=$(sysctl -n kern.hostname)
@@ -618,12 +657,12 @@ after=$(sysctl -n kern.hostname)
 [ "$after" != "$hn" ] && ctl="exit 0: kern.hostname became '$after'" || ctl="exit 1: $ctl"
 [ "$(sysctl -n kern.hostname)" = "$hn" ] || hostname "$hn"
 ordinary "rule 6: inside a cell a privileged sysctl is refused" "$got" "$ctl"
-got=$($K cell-exec $A $U $U $K vexec-mode enforce 2>&1)
+got=$($K cell-exec $U $U $K vexec-mode enforce 2>&1)
 got="exit $?: $got"
 ctl=$($K as-user $U $U $K vexec-mode enforce 2>&1)
 ctl="exit $?: $ctl"
 ordinary "rule 7: inside a cell the mode of load-time verification cannot be set" "$got" "$ctl"
-got=$($K cell-exec $A $U $U $K cell-kill $B 2>&1)
+got=$($K cell-exec $U $U $K cell-kill $B 2>&1)
 got="exit $?: $got"
 alive $pb || got="exit 0: the process of cell $B died ($got)"
 ctl=$($K as-user $U $U $K cell-kill $C 2>&1)
@@ -635,51 +674,52 @@ ordinary "rule 7: inside a cell another cell cannot be killed" "$got" "$ctl"
 # it is refused stops at the cap; outside a cell the same process is not
 # stopped there (the control).
 cap=$($K cell-maxproc)
-E=$((A + 4))
 got=$($K as-user $U $U $K try-threads $((cap + 20)) 2>&1)
 [ "$got" = "threads made: $((cap + 20)) of $((cap + 20))" ] &&
     ok "control: outside a cell a process makes $((cap + 20)) threads" ||
     bad "control: outside a cell: '$got'"
-got=$($K cell-exec $E $U $U $K try-threads $((cap + 20)) 2>&1)
+got=$($K cell-exec $U $U $K try-threads $((cap + 20)) 2>&1)
 [ "$got" = "threads made: $((cap - 1)) of $((cap + 20)), then: Resource temporarily unavailable" ] &&
     ok "in a cell a process is refused its thread number $((cap + 1)) (cap $cap)" ||
     bad "in a cell, with the cap at $cap: '$got'"
 
 # ---- destroying a cell -----------------------------------------------------
-# Four loops in cell A fork as fast as they can, at the same time. The cell
-# fills to the cap and never passes it; a process from outside is refused
-# entry while it is full; and killing the cell must still end.
-i=0
-while [ $i -lt 4 ]; do
-	$K cell-exec $A $U $U /bin/sh -c 'while :; do /bin/sleep 600 & done' >/dev/null 2>&1 &
-	i=$((i + 1))
-done
+# Four loops in one cell fork as fast as they can, at the same time. The
+# cell fills to the cap and never passes it, and killing the cell must
+# still end.
+$K cell-exec $U $U /bin/sh -c 'for i in 1 2 3 4; do (while :; do /bin/sleep 600 & done) & done; wait' >/dev/null 2>&1 &
+pf=$!
+sleep 2
+F=$($K cell-of $pf 2>&1)
+incell "$F" || bad "the fork loops did not start in a cell: cell-of says '$F'"
 most=0 i=0
 while [ $i -lt 20 ]; do
 	sleep 1
-	n=$($K cell-count $A)
+	n=$($K cell-count "$F")
 	[ "$n" -gt $most ] && most=$n
 	i=$((i + 1))
 done
-before=$($K cell-count $A)
-[ "$most" = "$cap" ] && ok "four fork loops fill cell $A to the cap of $cap, and none of 20 counts a second apart is above it" ||
-    bad "four fork loops in cell $A: the most processes counted was $most, the cap is $cap"
-quiet
-got=$($K cell-exec $A $U $U /usr/bin/true 2>&1)
-case $got in
-*"Resource temporarily unavailable"*) ok "a full cell takes no process from outside" ;;
-*) bad "entering the full cell $A: '$got'" ;;
-esac
-logged "the kernel logs why" "cell: refused exec into cell $A $said uid $U: the cell is full\$"
-[ "$before" -gt 2 ] && ok "cell $A now has $before processes" ||
-    bad "the fork loop did not start ($before processes)"
+before=$($K cell-count "$F")
+[ "$most" = "$cap" ] && ok "four fork loops fill cell $F to the cap of $cap, and none of 20 counts a second apart is above it" ||
+    bad "four fork loops in cell $F: the most processes counted was $most, the cap is $cap"
+[ "$before" -gt 2 ] && ok "cell $F now has $before processes" ||
+    bad "the fork loops did not start ($before processes)"
+yes "the host kills cell $F" $K cell-kill "$F"
+[ "$($K cell-count "$F")" = 0 ] && ok "cell $F has no process left" ||
+    bad "cell $F still has $($K cell-count "$F") processes"
+alive $pa && alive $pb && alive $pc && ok "the other cells were not touched" ||
+    bad "a process of another cell died too"
+got=$($K cell-exec $U $U $K cell-self 2>&1)
+incell "$got" && incell "$F" && [ "$got" -gt "$F" ] &&
+    ok "a command started after the kill is in a new cell ($got), not in the killed one" ||
+    bad "a command started after cell $F was killed reports cell '$got'"
+yes "the host kills an empty cell that was killed before, and nothing happens" $K cell-kill "$F"
 yes "the host kills cell $A" $K cell-kill $A
-[ "$($K cell-count $A)" = 0 ] && ok "cell $A has no process left" ||
-    bad "cell $A still has $($K cell-count $A) processes"
-alive $pb && ok "cell $B was not touched" || bad "the process of cell $B died too"
-refused "a destroyed cell cannot be entered again" "Device busy" $K cell-exec $A $U $U /usr/bin/true
 yes "the host kills cell $B" $K cell-kill $B
+yes "the host kills cell $C" $K cell-kill $C
 wait 2>/dev/null
+alive $pa || alive $pb || alive $pc && bad "a process of a killed cell is alive" ||
+    ok "their processes are gone"
 
 [ $failed = 0 ] && echo "cells: all $passed checks passed; $untested untested (no test is possible here)" ||
     echo "cells: SOME CHECKS FAILED"

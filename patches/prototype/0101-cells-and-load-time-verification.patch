@@ -11,11 +11,17 @@ What it adds, all in the new sys/kern/kern_pukara.c and sys/sys/pukara.h,
 with small hooks elsewhere:
 
 Cells (decision S), the smallest form:
-- struct process gets ps_cell and ps_cellnext, both copied at fork, and
-  ps_cellpending, which is not.
-- Root outside every cell names, through sysctl kern.pukara, the cell that
-  its process enters at the next exec. A process that is in a cell can
-  never change or drop it.
+- struct process gets ps_cell, copied at fork, and ps_cellnext,
+  ps_celldying and ps_cellpending, which are not.
+- Root outside every cell asks, through sysctl kern.pukara, for a new
+  cell, which its process enters at the next exec. The kernel gives the
+  number: a counter that goes up and gives no number twice before reboot
+  (decision GB). No process names a cell, so none joins a cell that
+  exists: one process enters each cell, and everything else in it
+  descends from that process. Until it enters, the process that was given
+  a cell makes no child and no thread (a child would not inherit the
+  number, and would run outside every cell). A process that is in a cell
+  can never change or drop it.
 - exec into or in a cell refuses user ID 0 (real, effective or saved) and
   every group ID below 1000, where OpenBSD's privileged groups are (real,
   effective, saved or supplementary), tested once the process has one
@@ -25,8 +31,7 @@ Cells (decision S), the smallest form:
 - The exec that enters a cell is also refused, and logged, while the
   process has a child, or once was the parent of a process that another
   now traces, or traces a process itself (a traced process is a child of
-  its tracer): it takes no hold on a host process in with it. And it is
-  refused while the cell is full.
+  its tracer): it takes no hold on a host process in with it.
 - A process outside the caller's cell does not exist for it: kill(2) and
   cansignal(), getpgid, getsid, getpriority and setpriority, every ptrace
   request, ktrace, EVFILT_PROC, F_SETOWN (SIGIO), the kern.proc listing,
@@ -37,18 +42,18 @@ Cells (decision S), the smallest form:
   getppid and the kern.proc listing give 0 for a parent outside the cell
   (the ID of init is given as it is: every orphan has it). The host
   (cell 0) sees every cell.
-- One sysctl kills every process of a cell and marks the cell as dying, so
-  that fork and thread creation fail there and the killing ends. A child
-  that fork made while the kill ran, and a process whose exec enters the
-  cell, get SIGKILL before they run. The table of dying cells grows as
-  needed (four bytes for each cell ever killed), so a kill is not refused
-  for want of room.
+- One sysctl kills every process of a cell and marks each of them, and the
+  process that was given the cell and has not entered it, so that fork and
+  thread creation fail there and the killing ends. A child that fork made
+  while the kill ran, and the process whose exec enters the cell after
+  the kill, get SIGKILL before they run. Nothing is kept about a killed
+  cell: its number is never given again, so nothing can enter it later.
+  A number that was never given out cannot be killed (ESRCH).
 - One cap, which can only be lowered, bounds the threads of a cell (a
-  process has at least one). fork, thread creation and the exec that
-  enters a cell keep it: what each of them allows is counted from its
-  test on, so those running at the same time see each other. No step
-  that adds to a cell leaves it above the cap; lowering the cap below
-  what a cell holds removes nothing.
+  process has at least one). fork and thread creation keep it: what each
+  of them allows is counted from its test on, so those running at the
+  same time see each other. No step that adds to a cell leaves it above
+  the cap; lowering the cap below what a cell holds removes nothing.
 
 Load-time verification (decision K), the smallest form:
 - A table of SHA-256 values is filled through sysctl while the mode is
@@ -78,13 +83,15 @@ BR); nothing is relinked, because a relinked file would not match a list
 made at release time (decision U needs a TPM driver).
 
 Known limits, left as they are in this prototype:
-- The table of dying cells never shrinks, and a killed cell number is
-  never used again.
-- The cap is counted by walking the process list at every fork, thread
-  creation and entry. Two that race for the last place may both be
-  refused (EAGAIN).
-- A process that enters a cell keeps its session, process group and open
-  descriptors, as before.
+- Cell numbers are a 32-bit counter, where the specification of decision
+  GB says 64 bits: sysctl carries an int here. After 2147483647 cells no
+  new cell is given until reboot (ENOSPC); at a thousand cells a second
+  that is 24 days.
+- A process that was given a cell and whose exec fails keeps the number
+  and can make no child: it can only try the exec again, or exit.
+- The cap is counted by walking the process list at every fork and thread
+  creation. Two that race for the last place may both be refused
+  (EAGAIN).
 - Files are hashed when opened or mapped, not at page-in: whoever can
   write the raw disk, remount a file system read-write, or rewrite the
   store under a read-only file system (a vnd(4) image's file) changes
@@ -492,10 +499,10 @@ index 39298a6..8f7385a 100644
  	return (EPERM);
 diff --git a/sys/kern/kern_pukara.c b/sys/kern/kern_pukara.c
 new file mode 100644
-index 0000000..eb9e6fb
+index 0000000..69e24e9
 --- /dev/null
 +++ b/sys/kern/kern_pukara.c
-@@ -0,0 +1,1148 @@
+@@ -0,0 +1,1109 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for, and
@@ -552,16 +559,18 @@ index 0000000..eb9e6fb
 + * Locking: ps_cell is written once, by the process itself, at the commit
 + * point of exec, when it has one thread; ps_cellnext is written by the
 + * process itself through sysctl. Other processes only read ps_cell, and a
-+ * reader that races the single write sees 0 or the final value. The list
-+ * of dying cells, the process list and ps_cellpending are used under the
-+ * kernel lock; exec, fork and thread creation hold it where they call in
-+ * here.
++ * reader that races the single write sees 0 or the final value. The
++ * counter of cell numbers (cell_last), ps_celldying, the process list and
++ * ps_cellpending are used under the kernel lock; exec, fork and thread
++ * creation hold it where they call in here.
++ *
++ * A cell's number is given out once, to the process that asks for a new
++ * cell, and is not inherited at fork: one process enters each cell, and
++ * everything else in it descends from that process.
 + */
 +
 +int	cell_maxproc = 256;		/* [K] most threads in one cell */
-+u_int	*cell_dying;			/* [K] cells being destroyed, sorted */
-+size_t	cell_ndying;			/* [K] entries used */
-+size_t	cell_dyingsize;			/* [K] entries allocated */
++u_int	cell_last;			/* [K] the last cell number given out */
 +
 +/*
 + * May a process in the cell of `from' see, signal or trace `to'?
@@ -615,77 +624,15 @@ index 0000000..eb9e6fb
 +	return (0);
 +}
 +
-+/* The dying cells are kept sorted. */
-+static int
-+cell_is_dying(u_int cell)
-+{
-+	size_t low = 0, high = cell_ndying, mid;
-+
-+	while (low < high) {
-+		mid = low + (high - low) / 2;
-+		if (cell_dying[mid] == cell)
-+			return (1);
-+		if (cell_dying[mid] < cell)
-+			low = mid + 1;
-+		else
-+			high = mid;
-+	}
-+	return (0);
-+}
-+
-+/*
-+ * Put `cell' among the dying cells, for good. The table grows as needed
-+ * (four bytes for each cell ever killed), so a kill is not refused for
-+ * want of room; ENOMEM only if the kernel cannot give that memory.
-+ * Called with the kernel lock held; malloc may sleep, so the table is
-+ * looked at again afterwards.
-+ */
-+static int
-+cell_dying_add(u_int cell)
-+{
-+	u_int *new, *old;
-+	size_t i, newsize, oldsize;
-+
-+	KERNEL_ASSERT_LOCKED();
-+	while (!cell_is_dying(cell) && cell_ndying >= cell_dyingsize) {
-+		oldsize = cell_dyingsize;
-+		newsize = oldsize != 0 ? oldsize * 2 : PUKARA_CELL_DYINGSTEP;
-+		new = mallocarray(newsize, sizeof(*new), M_DEVBUF,
-+		    M_WAITOK | M_CANFAIL);
-+		if (new == NULL)
-+			return (ENOMEM);
-+		if (cell_dyingsize != oldsize) {
-+			/* Another kill made it grow while this one slept. */
-+			free(new, M_DEVBUF, newsize * sizeof(*new));
-+			continue;
-+		}
-+		if (cell_ndying != 0)
-+			memcpy(new, cell_dying, cell_ndying * sizeof(*new));
-+		old = cell_dying;
-+		cell_dying = new;
-+		cell_dyingsize = newsize;
-+		free(old, M_DEVBUF, oldsize * sizeof(*old));
-+	}
-+	if (cell_is_dying(cell))
-+		return (0);
-+	for (i = cell_ndying; i > 0 && cell_dying[i - 1] > cell; i--)
-+		cell_dying[i] = cell_dying[i - 1];
-+	cell_dying[i] = cell;
-+	cell_ndying++;
-+	return (0);
-+}
-+
 +/*
 + * How many threads `cell' holds or is about to hold: the threads of its
-+ * processes, the children and threads being made there (ps_cellpending:
-+ * counted from the test until they are on the lists, since making them
-+ * sleeps), and each process outside that is in the middle of an exec
-+ * that enters the cell. `self' is not counted as entering: it is the one
-+ * asking. Called with the kernel lock held. A walk of the process list,
-+ * slow and enough for a prototype.
++ * processes, and the children and threads being made there
++ * (ps_cellpending: counted from the test until they are on the lists,
++ * since making them sleeps). Called with the kernel lock held. A walk of
++ * the process list, slow and enough for a prototype.
 + */
 +static u_int
-+cell_population(u_int cell, struct process *self)
++cell_population(u_int cell)
 +{
 +	struct process *pr;
 +	u_int count = 0;
@@ -694,17 +641,14 @@ index 0000000..eb9e6fb
 +	LIST_FOREACH(pr, &allprocess, ps_list) {
 +		if (pr->ps_cell == cell)
 +			count += pr->ps_threadcnt + pr->ps_cellpending;
-+		else if (pr != self && pr->ps_cell == 0 &&
-+		    pr->ps_cellnext == cell && (pr->ps_flags & PS_INEXEC))
-+			count++;
 +	}
 +	return (count);
 +}
 +
 +/*
 + * Called by fork and by thread creation with the kernel lock held, at the
-+ * point after which neither can fail. A cell that is being destroyed gets
-+ * no new process or thread, so that killing it ends; and a cell has a cap
++ * point after which neither can fail. A process of a cell that was killed
++ * makes no new process or thread, so that killing it ends; and a cell has a cap
 + * on its threads. What is allowed here is counted in ps_cellpending from
 + * now on, so that others forking at the same time, while this one sleeps,
 + * see it: the caller gives it back with cell_fork_child() once the child
@@ -718,12 +662,18 @@ index 0000000..eb9e6fb
 +{
 +	u_int cell = parent->ps_cell;
 +
++	/*
++	 * A process that was given a cell and is not in it yet makes no
++	 * child and no thread: the number is not inherited, so a child
++	 * would run outside every cell, where its maker meant it to be in
++	 * one. The process reads its own field.
++	 */
 +	if (cell == 0)
-+		return (0);
++		return (parent->ps_cellnext != 0 ? EAGAIN : 0);
 +	KERNEL_ASSERT_LOCKED();
-+	if (cell_is_dying(cell))
++	if (parent->ps_celldying)
 +		return (EAGAIN);
-+	if (cell_population(cell, NULL) >= (u_int)cell_maxproc)
++	if (cell_population(cell) >= (u_int)cell_maxproc)
 +		return (EAGAIN);
 +	parent->ps_cellpending++;
 +	return (0);
@@ -746,8 +696,10 @@ index 0000000..eb9e6fb
 +	KERNEL_ASSERT_LOCKED();
 +	KASSERT(parent->ps_cellpending > 0);
 +	parent->ps_cellpending--;
-+	if (cell_is_dying(pr->ps_cell))
++	if (parent->ps_celldying) {
++		pr->ps_celldying = 1;
 +		prsignal(pr, SIGKILL);
++	}
 +}
 +
 +/*
@@ -916,14 +868,6 @@ index 0000000..eb9e6fb
 +	    !cell_session_alone(pr))
 +		return (cell_refuse(p, "it leads a process group, or a "
 +		    "session it is not alone in", EPERM, -1));
-+	/*
-+	 * A cell that is full takes no process from outside. Others that
-+	 * are entering at this moment are counted (cell_population()), so
-+	 * two that race for the last place may both be refused, never both
-+	 * let in.
-+	 */
-+	if (cell_population(pr->ps_cellnext, pr) >= (u_int)cell_maxproc)
-+		return (cell_refuse(p, "the cell is full", EAGAIN, -1));
 +	return (0);
 +}
 +
@@ -1013,35 +957,42 @@ index 0000000..eb9e6fb
 +		KERNEL_ASSERT_LOCKED();
 +		cell_exec_shed(curproc);
 +		pr->ps_cell = pr->ps_cellnext;
-+		if (cell_is_dying(pr->ps_cell))
++		if (pr->ps_celldying)
 +			prsignal(pr, SIGKILL);
 +	}
 +	pr->ps_cellnext = 0;
 +}
 +
++/*
++ * Kill a cell: every process in it, and the process that was given its
++ * number and has not entered yet, which is killed when it does. A process
++ * that is marked makes no child (cell_fork_allowed()), and a child whose
++ * making was under way is killed as it appears (cell_fork_child()), so
++ * the kill ends. Nothing has to be remembered afterwards: a number is
++ * given out once (KERN_PUKARA_CELLNEW), to one process, and a child does
++ * not inherit it, so nothing can enter the cell later.
++ */
 +static int
 +cell_kill(u_int cell, int *signalled)
 +{
 +	struct process *pr;
-+	int error, n = 0;
++	int n = 0;
 +
 +	KERNEL_ASSERT_LOCKED();
 +	if (cell == 0)
 +		return (EINVAL);
-+	/*
-+	 * Even if the cell cannot be marked (no memory), every process in
-+	 * it now is killed; the error then says that one being made at this
-+	 * moment may have been missed.
-+	 */
-+	error = cell_dying_add(cell);
++	if (cell > cell_last)
++		return (ESRCH);
 +	LIST_FOREACH(pr, &allprocess, ps_list) {
 +		if (pr->ps_cell == cell) {
++			pr->ps_celldying = 1;
 +			prsignal(pr, SIGKILL);
 +			n++;
-+		}
++		} else if (pr->ps_cell == 0 && pr->ps_cellnext == cell)
++			pr->ps_celldying = 1;
 +	}
 +	*signalled = n;
-+	return (error);
++	return (0);
 +}
 +
 +/*
@@ -1501,22 +1452,39 @@ index 0000000..eb9e6fb
 +	case KERN_PUKARA_CELL:
 +		if (namelen != 1)
 +			return (ENOTDIR);
-+		if (newp == NULL)
-+			return (sysctl_rdint(oldp, oldlenp, NULL,
-+			    (int)pr->ps_cell));
++		return (sysctl_rdint(oldp, oldlenp, newp, (int)pr->ps_cell));
++
++	case KERN_PUKARA_CELLNEW:
++		/*
++		 * A new cell: its number, which the caller enters at its
++		 * next exec. Numbers count up and none is given out twice
++		 * before reboot, so no process can name a cell that exists
++		 * and join it. A question about the size alone gives out
++		 * nothing.
++		 */
++		if (namelen != 1)
++			return (ENOTDIR);
++		if (newp != NULL)
++			return (EPERM);
 +		if ((error = pukara_privileged(p)) != 0)
 +			return (error);
-+		if ((error = pukara_newint(newp, newlen, &val)) != 0)
-+			return (error);
-+		if (val < 0)
-+			return (EINVAL);
++		if (oldp == NULL)
++			return (sysctl_rdint(oldp, oldlenp, NULL, 0));
++		if (*oldlenp < sizeof(int))
++			return (ENOMEM);
++		error = 0;
 +		KERNEL_LOCK();
-+		if (val != 0 && cell_is_dying(val))
-+			error = EBUSY;	/* a destroyed cell stays destroyed */
-+		else
++		if (cell_last >= INT_MAX)
++			error = ENOSPC;	/* until reboot */
++		else {
++			val = ++cell_last;
 +			pr->ps_cellnext = val;
++			pr->ps_celldying = 0;
++		}
 +		KERNEL_UNLOCK();
-+		return (error);
++		if (error)
++			return (error);
++		return (sysctl_rdint(oldp, oldlenp, NULL, val));
 +
 +	case KERN_PUKARA_CELLOF:
 +		if (namelen != 2)
@@ -1972,37 +1940,39 @@ index 265843a..52584ca 100644
  	    ISSET(tr->ps_flags, PS_SUGIDEXEC | PS_SUGID)) &&
  	    (error = suser(p)) != 0)
 diff --git a/sys/sys/proc.h b/sys/sys/proc.h
-index 34f4bcd..8ebd347 100644
+index 34f4bcd..2f8a174 100644
 --- a/sys/sys/proc.h
 +++ b/sys/sys/proc.h
-@@ -227,6 +227,10 @@ struct process {
+@@ -227,6 +227,13 @@ struct process {
  	size_t	ps_uvncount;		/* count of unveil names allocated */
  	int	ps_uvdone;		/* no more unveil is permitted */
  
 +	/* PukaraBSD prototype (sys/pukara.h): not inherited at fork. */
 +	u_int	ps_cellpending;		/* [K] children and threads of this
 +					   process that are being made */
++	u_int	ps_cellnext;		/* [K] cell entered at the next exec */
++	u_int	ps_celldying;		/* [K] its cell, or the one it is to
++					   enter, was killed */
 +
  /* End area that is zeroed on creation. */
  #define	ps_endzero	ps_startcopy
  
-@@ -268,6 +272,10 @@ struct process {
+@@ -268,6 +275,9 @@ struct process {
  	uint64_t ps_pledge;		/* [m] pledge promises */
  	uint64_t ps_execpledge;		/* [m] execpledge promises */
  
-+	/* PukaraBSD prototype (sys/pukara.h): both are inherited at fork. */
++	/* PukaraBSD prototype (sys/pukara.h): inherited at fork. */
 +	u_int	ps_cell;		/* cell of this process, 0 = host */
-+	u_int	ps_cellnext;		/* cell entered at the next exec */
 +
  	int64_t ps_kbind_cookie;	/* [m] */
  	u_long  ps_kbind_addr;		/* [m] */
  /* an address that can't be in userspace or kernelspace */
 diff --git a/sys/sys/pukara.h b/sys/sys/pukara.h
 new file mode 100644
-index 0000000..a7acb22
+index 0000000..9fa1a83
 --- /dev/null
 +++ b/sys/sys/pukara.h
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,113 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for.
@@ -2046,13 +2016,12 @@ index 0000000..a7acb22
 + * Both are driven through sysctl(2), under kern.pukara, so that no system
 + * call number and no libc stub is added:
 + */
-+#define	KERN_PUKARA_CELL	1	/* int: own cell; root outside a cell
-+					   writes the cell to enter at the
-+					   next exec */
++#define	KERN_PUKARA_CELL	1	/* int, read only: own cell */
 +#define	KERN_PUKARA_CELLOF	2	/* node: .pid, int: that process's cell */
 +#define	KERN_PUKARA_CELLKILL	3	/* int, write: kill every process of
-+					   that cell, for good; old value:
-+					   how many were signalled */
++					   that cell, and the one about to
++					   enter it; old value: how many
++					   were signalled */
 +#define	KERN_PUKARA_CELLMAXPROC	4	/* int: most threads in one cell
 +					   (a process has at least one);
 +					   can only be lowered */
@@ -2062,7 +2031,11 @@ index 0000000..a7acb22
 +#define	KERN_PUKARA_VEXEC_DENIED 8	/* u_int, read only: files refused,
 +					   or reported in report mode; stops
 +					   at UINT_MAX */
-+#define	KERN_PUKARA_MAXID	9
++#define	KERN_PUKARA_CELLNEW	9	/* int, read only: for root outside a
++					   cell, a cell number never given
++					   out before, which the caller
++					   enters at its next exec */
++#define	KERN_PUKARA_MAXID	10
 +
 +#define	PUKARA_VEXEC_OFF	0	/* no check; hashes may be added */
 +#define	PUKARA_VEXEC_REPORT	1	/* check and log, refuse nothing */
@@ -2070,8 +2043,6 @@ index 0000000..a7acb22
 +
 +#define	PUKARA_VEXEC_MAXHASHES	65536
 +#define	PUKARA_VEXEC_MAXFILE	(1024LL * 1024 * 1024)	/* bytes hashed */
-+#define	PUKARA_CELL_DYINGSTEP	64	/* the table of dying cells grows
-+					   by doubling from this */
 +
 +/*
 + * The smallest group ID a process in a cell may hold, as its real,

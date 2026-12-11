@@ -95,11 +95,8 @@ rm -rf $d && mkdir -m 755 $d
 # are cleared at securelevel 0 (single-user) and removed.
 imm=/usr/pukara/test-immutable/vexec.$$
 install -d -o root -g wheel -m 755 ${imm%/*} $imm
-# The cell of this run's in-cell checks: a destroyed cell stays destroyed
-# until reboot, so each run takes a number of its own, apart from those of
-# cells-test.sh (below 201000 and from 500000): a second run in the same boot
-# must not find it dead.
-c=$((300000 + $$ % 100000))
+# The in-cell checks below start each command in a cell of its own: the
+# kernel gives the numbers.
 
 # Only code that cannot change runs: a listed hash is not enough.
 cp /bin/echo $d/same
@@ -157,7 +154,7 @@ mprotect_refused() {
 	out=$($K try-mprotect-exec $file 2>&1)
 	st=$?
 	n1=$(count)
-	ctl=$($K cell-exec $c $U $U $K try-mprotect-exec $file 2>&1)
+	ctl=$($K cell-exec $U $U $K try-mprotect-exec $file 2>&1)
 	if [ "$ctl" != "mprotect allowed" ]; then
 		bad "$what: control: in a cell the same call says '$ctl', so the refusal shows nothing"
 	elif [ $st = 0 ]; then
@@ -188,10 +185,9 @@ esac
 # is killed afterwards.
 cp /bin/echo $d/changed && echo >>$d/changed && chmod 755 $d/changed
 n0=$(count)
-yes "inside a cell an unlisted program runs" $K cell-exec $c $U $U $d/changed hello
+yes "inside a cell an unlisted program runs" $K cell-exec $U $U $d/changed hello
 [ "$(count)" = "$n0" ] && ok "and nothing was counted" ||
     bad "the kernel counted a refusal for the program run in a cell"
-$K cell-kill $c >/dev/null 2>&1
 
 # Every refusal above, and nothing else, is in the kernel's count.
 total=$(($(count) - start))

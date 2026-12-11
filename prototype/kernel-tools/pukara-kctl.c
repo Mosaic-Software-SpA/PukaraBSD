@@ -57,6 +57,7 @@
 #define KERN_PUKARA_VEXEC_MODE		6
 #define KERN_PUKARA_VEXEC_COUNT		7
 #define KERN_PUKARA_VEXEC_DENIED	8
+#define KERN_PUKARA_CELLNEW		9
 
 /*
  * OpenBSD's headers name no largest uid or gid. Both are 32-bit unsigned
@@ -93,6 +94,21 @@ set_int(int id, int value, int *old)
 	    sizeof(value)));
 }
 
+/*
+ * Ask the kernel for a new cell: this process enters it at its next exec.
+ * The kernel gives each number out once; nothing else can enter the cell.
+ * Until the exec, this process can make no child.
+ */
+static int
+cell_new(void)
+{
+	int cell;
+
+	if (get_int(KERN_PUKARA_CELLNEW, 0, 0, &cell) == -1)
+		err(1, "cannot ask for a new cell");
+	return (cell);
+}
+
 static long
 number(const char *text, long low, long high, const char *what)
 {
@@ -109,8 +125,8 @@ static __dead void
 usage(void)
 {
 	fprintf(stderr,
-	    "usage: pukara-kctl cell-exec [-d dir] [-p promises] cell uid gid command [arg ...]\n"
-	    "       pukara-kctl cell-exec-unchecked cell uid gid[,group ...] command [arg ...]\n"
+	    "usage: pukara-kctl cell-exec [-d dir] [-p promises] uid gid command [arg ...]\n"
+	    "       pukara-kctl cell-exec-unchecked uid gid[,group ...] command [arg ...]\n"
 	    "           (for tests only: the kernel must refuse what this lets through)\n"
 	    "       pukara-kctl as-user uid gid[,group ...] command [arg ...]\n"
 	    "       pukara-kctl cell-self | cell-of pid | cell-count cell\n"
@@ -119,7 +135,8 @@ usage(void)
 	    "       pukara-kctl vexec-status | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
 	    "           try-mmap-exec file\n"
-	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio cell uid gid command [arg ...]\n"
+	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio cell|host uid gid command [arg ...]\n"
+	    "       pukara-kctl try-pending fork|kill|nokill uid gid\n"
 	    "       pukara-kctl self\n"
 	    "       pukara-kctl try-mount-update path noexec|nosuid|nodev|rdonly\n"
 	    "           (for tests only: enter a cell while holding a host process)\n"
@@ -204,15 +221,16 @@ new_session(void)
 }
 
 /*
- * Enter a cell: a session of its own, name the cell (it takes effect at
- * exec), give up root, exec. If anything fails nothing runs: there is no
+ * Enter a new cell: a session of its own, ask the kernel for the cell (it
+ * takes effect at exec), give up root, exec. The host learns the cell's
+ * number from the process (cell-of). If anything fails nothing runs: there is no
  * fallback outside a cell (decision R, "fail closed").
  */
 static __dead void
 cell_exec(int argc, char **argv)
 {
 	const char *dir = NULL, *promises = NULL;
-	int ch, cell, own;
+	int ch, own;
 	uid_t uid;
 	gid_t gid;
 
@@ -230,12 +248,11 @@ cell_exec(int argc, char **argv)
 	}
 	argc -= optind;
 	argv += optind;
-	if (argc < 4)
+	if (argc < 3)
 		usage();
-	cell = number(argv[0], 1, INT_MAX, "cell");
-	uid = number(argv[1], 1, UID_MAX - 1, "uid");
-	gid = number(argv[2], 1, GID_MAX - 1, "gid");
-	if (argv[3][0] != '/')
+	uid = number(argv[0], 1, UID_MAX - 1, "uid");
+	gid = number(argv[1], 1, GID_MAX - 1, "gid");
+	if (argv[2][0] != '/')
 		errx(2, "the command must be an absolute path");
 
 	if (get_int(KERN_PUKARA_CELL, 0, 0, &own) == -1)
@@ -243,13 +260,12 @@ cell_exec(int argc, char **argv)
 	if (own != 0)
 		errx(1, "already in cell %d", own);
 	new_session();
-	if (set_int(KERN_PUKARA_CELL, cell, NULL) == -1)
-		err(1, "cannot ask for cell %d", cell);
+	(void)cell_new();
 	drop_to(uid, gid);
 	/* A ceiling on what the command and its descendants may pledge. */
 	if (promises != NULL && pledge(NULL, promises) == -1)
 		err(1, "pledge ceiling");
-	run(argv + 3, dir);
+	run(argv + 2, dir);
 }
 
 /*
@@ -267,13 +283,12 @@ cell_exec_unchecked(int argc, char **argv)
 	gid_t groups[NGROUPS_MAX], have[NGROUPS_MAX], gid, rgid, egid, sgid;
 	uid_t uid, ruid, euid, suid;
 	char *list, *word;
-	int cell, own, ngroups = 0, n, i;
+	int own, ngroups = 0, n, i;
 
-	if (argc < 5)
+	if (argc < 4)
 		usage();
-	cell = number(argv[1], 1, INT_MAX, "cell");
-	uid = number(argv[2], 0, UID_MAX - 1, "uid");
-	if ((list = strdup(argv[3])) == NULL)
+	uid = number(argv[1], 0, UID_MAX - 1, "uid");
+	if ((list = strdup(argv[2])) == NULL)
 		err(1, NULL);
 	gid = number(strsep(&list, ","), 0, GID_MAX - 1, "gid");
 	while ((word = strsep(&list, ",")) != NULL) {
@@ -282,7 +297,7 @@ cell_exec_unchecked(int argc, char **argv)
 			    NGROUPS_MAX);
 		groups[ngroups++] = number(word, 0, GID_MAX - 1, "group");
 	}
-	if (argv[4][0] != '/')
+	if (argv[3][0] != '/')
 		errx(2, "the command must be an absolute path");
 
 	if (get_int(KERN_PUKARA_CELL, 0, 0, &own) == -1)
@@ -290,8 +305,7 @@ cell_exec_unchecked(int argc, char **argv)
 	if (own != 0)
 		errx(1, "already in cell %d", own);
 	new_session();
-	if (set_int(KERN_PUKARA_CELL, cell, NULL) == -1)
-		err(1, "cannot ask for cell %d", cell);
+	(void)cell_new();
 	if (setgroups(ngroups, groups) == -1)
 		err(1, "setgroups");
 	if (setresgid(gid, gid, gid) == -1)
@@ -309,7 +323,7 @@ cell_exec_unchecked(int argc, char **argv)
 	for (i = 0; i < n; i++)
 		if (have[i] != groups[i])
 			errx(1, "the groups are not those asked for");
-	run(argv + 4, NULL);
+	run(argv + 3, NULL);
 }
 
 static __dead void
@@ -566,7 +580,8 @@ self(void)
  * session, and keeps /dev/null open as descriptor 5 and event queues, each
  * with a filter on the parent process, as descriptors 6 and 0. "sigio"
  * makes descriptor 0 a socket whose SIGIO goes to the parent process. For
- * these, cell 0 means: ask for no cell, which is the control.
+ * these, "host" in the place of "cell" means: ask for no cell, which is
+ * the control.
  */
 static __dead void
 cell_exec_holding(int argc, char **argv)
@@ -599,7 +614,12 @@ cell_exec_holding(int argc, char **argv)
 		child = 0, tracee = 0, sigio = 1;
 	else
 		usage();
-	cell = number(argv[2], 0, INT_MAX, "cell");
+	if (strcmp(argv[2], "cell") == 0)
+		cell = 1;
+	else if (strcmp(argv[2], "host") == 0)
+		cell = 0;
+	else
+		usage();
 	uid = number(argv[3], 1, UID_MAX - 1, "uid");
 	gid = number(argv[4], 1, GID_MAX - 1, "gid");
 	if (argv[5][0] != '/')
@@ -634,8 +654,8 @@ cell_exec_holding(int argc, char **argv)
 		if (waitpid(pid, &status, 0) == -1)
 			err(1, "waitpid");
 	}
-	if (cell != 0 && set_int(KERN_PUKARA_CELL, cell, NULL) == -1)
-		err(1, "cannot ask for cell %d", cell);
+	if (cell)
+		(void)cell_new();
 	/* As root: the parent, which gets the signal, is root's. */
 	if (sigio) {
 		if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1)
@@ -673,6 +693,97 @@ cell_exec_holding(int argc, char **argv)
 		kill(pid, SIGKILL);
 	errno = status;
 	err(126, "exec %s", argv[5]);
+}
+
+/*
+ * For tests only: a process that was given a cell and has not entered it.
+ * "fork": it asks for a cell and then forks, which the kernel must refuse;
+ * a fork before it asks is the control. "kill": a child asks for a cell
+ * and says which; this process, the host, kills that cell; then the child
+ * goes on to the exec that enters, as user uid and group gid. It must
+ * enter and die of SIGKILL before the command, cell-self, prints anything.
+ * "nokill" is the control: no kill, and the command prints the number.
+ */
+static int
+try_pending(const char *how, uid_t uid, gid_t gid, const char *self_path)
+{
+	int cell, signalled, status, up[2], down[2];
+	pid_t pid;
+	char c = 0;
+
+	if (strcmp(how, "fork") == 0) {
+		switch (pid = fork()) {
+		case -1:
+			err(1, "control: fork before asking");
+		case 0:
+			_exit(0);
+		}
+		while (waitpid(pid, &status, 0) == -1)
+			if (errno != EINTR)
+				err(1, "waitpid");
+		cell = cell_new();
+		switch (pid = fork()) {
+		case -1:
+			printf("fork after asking: %s\n", strerror(errno));
+			return (0);
+		case 0:
+			if (get_int(KERN_PUKARA_CELL, 0, 0, &cell) == -1)
+				cell = -1;
+			printf("fork after asking: a child, in cell %d\n",
+			    cell);
+			fflush(stdout);
+			_exit(0);
+		}
+		while (waitpid(pid, &status, 0) == -1)
+			if (errno != EINTR)
+				err(1, "waitpid");
+		return (1);
+	}
+	if (strcmp(how, "kill") != 0 && strcmp(how, "nokill") != 0)
+		usage();
+	if (self_path[0] != '/')
+		errx(2, "try-pending needs this tool called by its full path");
+	if (pipe(up) == -1 || pipe(down) == -1)
+		err(1, "pipe");
+	switch (pid = fork()) {
+	case -1:
+		err(1, "fork");
+	case 0:
+		close(up[0]);
+		close(down[1]);
+		if (setsid() == -1)
+			err(1, "setsid");
+		cell = cell_new();
+		if (write(up[1], &cell, sizeof(cell)) != sizeof(cell))
+			err(1, "write");
+		if (read(down[0], &c, 1) != 1)
+			errx(1, "the host did not say to go on");
+		drop_to(uid, gid);
+		execl(self_path, "pukara-kctl", "cell-self", (char *)NULL);
+		err(126, "exec %s", self_path);
+	}
+	close(up[1]);
+	close(down[0]);
+	if (read(up[0], &cell, sizeof(cell)) != sizeof(cell))
+		errx(1, "the child did not say which cell it was given");
+	if (strcmp(how, "kill") == 0) {
+		if (set_int(KERN_PUKARA_CELLKILL, cell, &signalled) == -1)
+			err(1, "cannot kill cell %d", cell);
+		printf("cell %d killed before the entry, %d signalled\n",
+		    cell, signalled);
+	} else
+		printf("cell %d given\n", cell);
+	fflush(stdout);
+	if (write(down[1], &c, 1) != 1)
+		err(1, "write");
+	while (waitpid(pid, &status, 0) == -1)
+		if (errno != EINTR)
+			err(1, "waitpid");
+	if (WIFSIGNALED(status))
+		printf("the process: killed by signal %d\n", WTERMSIG(status));
+	else
+		printf("the process: exit %d\n", WEXITSTATUS(status));
+	return (0);
 }
 
 /*
@@ -937,6 +1048,13 @@ main(int argc, char **argv)
 		cell_exec_holding(argc - 1, argv + 1);
 	if (strcmp(cmd, "self") == 0)
 		return (self());
+	if (strcmp(cmd, "try-pending") == 0) {
+		if (argc != 5)
+			usage();
+		return (try_pending(argv[2],
+		    number(argv[3], 1, UID_MAX - 1, "uid"),
+		    number(argv[4], 1, GID_MAX - 1, "gid"), argv[0]));
+	}
 	if (strcmp(cmd, "try-mount-update") == 0) {
 		if (argc != 4)
 			usage();
