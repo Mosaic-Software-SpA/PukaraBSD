@@ -75,4 +75,4 @@ When they end (decision CU, 2026-12-08: option 1). Options considered.
 2. **Provisional numbers now, set by the maintainer:** hours a week for this system, and the most architectures, manual steps and carried lines. They are revised when measurements exist. For: the rule can reject an option for its cost at once. Against: they are guesses, and a number is what makes a choice less strict (CT).
 3. **No numbers.** For: nothing to set. Against: the fitness test of BZ never has a cost side.
 
-The daily-work list is the maintainer's to correct and has no options: the question is whether its seven tasks are the business's real work.
+The daily-work list is the maintainer's to correct and has no options: the question was whether its seven tasks are the business's real work. **Revision of 2026-12-11:** the maintainer confirmed the seven tasks; the list stands unchanged. Two of today's decisions touch tasks on it, and no test on a named machine has been made of either: a USB disk (task 5) is mounted on a directory in `/mnt` with `noexec`, `nosuid` and `nodev` (GC, GK), and the kernel has no wireless drivers (FK), so joining Wi-Fi (task 4) is not possible on it as it is.
