@@ -139,6 +139,7 @@ usage(void)
 	    "       pukara-kctl try-pending fork|kill|nokill|renew|renew-nokill|thread uid gid\n"
 	    "       pukara-kctl self\n"
 	    "       pukara-kctl try-mount-update path noexec|nosuid|nodev|rdonly\n"
+	    "       pukara-kctl try-mount-new path [root]\n"
 	    "           (for tests only: enter a cell while holding a host process)\n"
 	    "       pukara-kctl try-answers pid | try-threads n\n"
 	    "       pukara-kctl try-swap file find replace |\n"
@@ -532,6 +533,32 @@ try_mount_update(const char *path, const char *option)
 		return (1);
 	}
 	printf("updated\n");
+	return (0);
+}
+
+/*
+ * For tests: ask the kernel for a new mount on path, read-only and with
+ * noexec, nosuid and nodev, after a chroot to root if one is given (path
+ * is then a path inside it). The file system's own arguments are zeros,
+ * so nothing is ever mounted: what the test reads is which error comes.
+ * EPERM is the kernel's refusal of the place; another error means that
+ * the place was accepted and the file system's code then refused its
+ * arguments.
+ */
+static int
+try_mount_new(const char *path, const char *root)
+{
+	static char data[8192];
+
+	if (root != NULL && (chroot(root) == -1 || chdir("/") == -1))
+		err(1, "chroot %s", root);
+	if (mount(MOUNT_FFS, path, MNT_RDONLY | MNT_NOEXEC | MNT_NOSUID |
+	    MNT_NODEV, data) == -1) {
+		printf("new mount refused: %s\n", strerror(errno));
+		return (1);
+	}
+	printf("mounted\n");
+	(void)unmount(path, MNT_FORCE);
 	return (0);
 }
 
@@ -1189,6 +1216,11 @@ main(int argc, char **argv)
 		return (try_pending(argv[2],
 		    number(argv[3], 1, UID_MAX - 1, "uid"),
 		    number(argv[4], 1, GID_MAX - 1, "gid"), argv[0]));
+	}
+	if (strcmp(cmd, "try-mount-new") == 0) {
+		if (argc != 3 && argc != 4)
+			usage();
+		return (try_mount_new(argv[2], argc == 4 ? argv[3] : NULL));
 	}
 	if (strcmp(cmd, "try-mount-update") == 0) {
 		if (argc != 4)

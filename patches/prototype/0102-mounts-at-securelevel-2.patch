@@ -19,7 +19,10 @@ At securelevel 2 or more mount(2) refuses (EPERM), and logs:
 - a new mount anywhere but on a directory that is directly in /mnt, and
   one on top of a mounted file system (GK). Over /etc or /usr/local a new
   file system, even with the three options, would put its own files
-  where the running system reads immutable ones.
+  where the running system reads immutable ones. A process with a root
+  directory of its own (chroot) mounts nothing: its "/mnt" is another
+  directory, which root can make anywhere and move afterwards (found by
+  a review).
 
 And unmount(2) refuses (EPERM), and logs, a file system that was mounted
 below securelevel 2 (GC): struct mount gets a mark for those mounted at
@@ -33,7 +36,7 @@ and no file system that allows programs, set-ID files or devices is
 mounted, a removable disk included; and what is mounted goes into /mnt.
 
 diff --git a/sys/kern/vfs_syscalls.c b/sys/kern/vfs_syscalls.c
-index 7a9637f..a263c83 100644
+index 7a9637f..ee4b940 100644
 --- a/sys/kern/vfs_syscalls.c
 +++ b/sys/kern/vfs_syscalls.c
 @@ -58,6 +58,7 @@
@@ -56,7 +59,7 @@ index 7a9637f..a263c83 100644
  	char fstypename[MFSNAMELEN];
  	char fspath[MNAMELEN];
  	struct nameidata nd;
-@@ -124,13 +125,43 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+@@ -124,13 +125,58 @@ sys_mount(struct proc *p, void *v, register_t *retval)
  	if (error)
  		return(error);
  
@@ -72,6 +75,21 @@ index 7a9637f..a263c83 100644
 +	 * /mnt at this call.
 +	 */
 +	if (securelevel >= 2 && (flags & MNT_UPDATE) == 0) {
++		/*
++		 * A process with a root directory of its own (chroot)
++		 * means another directory by "/mnt": one that root can
++		 * make anywhere, and move afterwards with what is mounted
++		 * in it. Such a process mounts nothing.
++		 */
++		if (p->p_fd->fd_rdir != NULL) {
++			log(LOG_WARNING, "mount: refused a new mount on %s "
++			    "by %s[%d] uid %u: the process has a root "
++			    "directory of its own, and the securelevel is "
++			    "%d\n", fspath, p->p_p->ps_comm, p->p_p->ps_pid,
++			    p->p_ucred->cr_uid, securelevel);
++			error = EPERM;
++			goto fail;
++		}
 +		NDINIT(&nd, LOOKUP, FOLLOW, UIO_SYSSPACE, "/mnt", p);
 +		if ((error = namei(&nd)) != 0)
 +			goto fail;
@@ -102,7 +120,7 @@ index 7a9637f..a263c83 100644
  	if (flags & MNT_UPDATE) {
  		if ((vp->v_flag & VROOT) == 0) {
  			vput(vp);
-@@ -148,6 +179,48 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+@@ -148,6 +194,48 @@ sys_mount(struct proc *p, void *v, register_t *retval)
  		}
  
  		mntflag = mp->mnt_flag;
@@ -151,7 +169,7 @@ index 7a9637f..a263c83 100644
  		/*
  		 * We only allow the filesystem to be reloaded if it
  		 * is currently mounted read-only.
-@@ -166,6 +239,54 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+@@ -166,6 +254,54 @@ sys_mount(struct proc *p, void *v, register_t *retval)
  		mp->mnt_flag |= flags & (MNT_RELOAD | MNT_UPDATE);
  		goto update;
  	}
@@ -206,7 +224,7 @@ index 7a9637f..a263c83 100644
  	/*
  	 * Do not allow disabling of permission checks unless exec and access to
  	 * device files is disabled too.
-@@ -215,6 +336,8 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+@@ -215,6 +351,8 @@ sys_mount(struct proc *p, void *v, register_t *retval)
  	 */
  	mp = vfs_mount_alloc(vp, vfsp);
  	mp->mnt_stat.f_owner = p->p_ucred->cr_uid;
@@ -215,7 +233,7 @@ index 7a9637f..a263c83 100644
  
  update:
  	/* Ensure that the parent mountpoint does not get unmounted. */
-@@ -390,6 +513,23 @@ sys_unmount(struct proc *p, void *v, register_t *retval)
+@@ -390,6 +528,23 @@ sys_unmount(struct proc *p, void *v, register_t *retval)
  		vput(vp);
  		return (EINVAL);
  	}
