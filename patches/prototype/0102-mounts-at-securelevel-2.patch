@@ -1,7 +1,7 @@
 PukaraBSD PROTOTYPE patch 0102: what mount(2) refuses at securelevel 2
 
 Status: PROTOTYPE of the alpha pass (decision CN, second half, and
-decisions FQ and GC). Not reviewed.
+decisions FQ, GC and GK). Not reviewed.
 Applies to: OpenBSD 8.0 with kernel errata and patches 0001-0003 and 0101
 (patch -p1 in /usr/src).
 
@@ -15,7 +15,11 @@ At securelevel 2 or more mount(2) refuses (EPERM), and logs:
   update sets these options anew from its flags, so one that does not
   name an option the file system has would take it off;
 - a new mount with wxallowed (FQ);
-- a new mount without noexec, nosuid and nodev, all three (GC).
+- a new mount without noexec, nosuid and nodev, all three (GC);
+- a new mount anywhere but on a directory that is directly in /mnt, and
+  one on top of a mounted file system (GK). Over /etc or /usr/local a new
+  file system, even with the three options, would put its own files
+  where the running system reads immutable ones.
 
 And unmount(2) refuses (EPERM), and logs, a file system that was mounted
 below securelevel 2 (GC): struct mount gets a mark for those mounted at
@@ -26,10 +30,10 @@ the system call.
 
 What this costs: on a running host nothing of the system is unmounted,
 and no file system that allows programs, set-ID files or devices is
-mounted, a removable disk included.
+mounted, a removable disk included; and what is mounted goes into /mnt.
 
 diff --git a/sys/kern/vfs_syscalls.c b/sys/kern/vfs_syscalls.c
-index 7a9637f..66ecdfd 100644
+index 7a9637f..a263c83 100644
 --- a/sys/kern/vfs_syscalls.c
 +++ b/sys/kern/vfs_syscalls.c
 @@ -58,6 +58,7 @@
@@ -40,7 +44,65 @@ index 7a9637f..66ecdfd 100644
  
  #include <sys/syscallargs.h>
  
-@@ -148,6 +149,48 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+@@ -104,9 +105,9 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+ 		syscallarg(int) flags;
+ 		syscallarg(void *) data;
+ 	} */ *uap = v;
+-	struct vnode *vp;
++	struct vnode *vp, *mntvp = NULL;
+ 	struct mount *mp;
+-	int error, mntflag = 0;
++	int error, mntflag = 0, placed = 1;
+ 	char fstypename[MFSNAMELEN];
+ 	char fspath[MNAMELEN];
+ 	struct nameidata nd;
+@@ -124,13 +125,43 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+ 	if (error)
+ 		return(error);
+ 
++	/*
++	 * PukaraBSD (decision GK): at securelevel 2 or more a new file
++	 * system is mounted only on a directory that is directly in /mnt,
++	 * so that it covers nothing of the system: over /etc or
++	 * /usr/local it would put its own files where the running system
++	 * reads immutable ones. /mnt is looked up first, with no vnode
++	 * locked; the directory to cover is then looked up with its
++	 * parent, and the parent must be that vnode. Whatever root moves
++	 * about meanwhile, what gets covered is a directory in what was
++	 * /mnt at this call.
++	 */
++	if (securelevel >= 2 && (flags & MNT_UPDATE) == 0) {
++		NDINIT(&nd, LOOKUP, FOLLOW, UIO_SYSSPACE, "/mnt", p);
++		if ((error = namei(&nd)) != 0)
++			goto fail;
++		mntvp = nd.ni_vp;
++	}
++
+ 	/*
+ 	 * Get vnode to be covered
+ 	 */
+-	NDINIT(&nd, LOOKUP, FOLLOW | LOCKLEAF, UIO_SYSSPACE, fspath, p);
+-	if ((error = namei(&nd)) != 0)
++	NDINIT(&nd, LOOKUP, FOLLOW | LOCKLEAF | (mntvp != NULL ?
++	    WANTPARENT : 0), UIO_SYSSPACE, fspath, p);
++	if ((error = namei(&nd)) != 0) {
++		if (mntvp != NULL)
++			vrele(mntvp);
+ 		goto fail;
++	}
+ 	vp = nd.ni_vp;
++	if (mntvp != NULL) {
++		/* Not /mnt itself, and not on top of a mounted file system. */
++		placed = (nd.ni_dvp == mntvp && vp != mntvp &&
++		    (vp->v_flag & VROOT) == 0);
++		if (nd.ni_dvp != NULL)
++			vrele(nd.ni_dvp);
++		vrele(mntvp);
++	}
+ 	if (flags & MNT_UPDATE) {
+ 		if ((vp->v_flag & VROOT) == 0) {
+ 			vput(vp);
+@@ -148,6 +179,48 @@ sys_mount(struct proc *p, void *v, register_t *retval)
  		}
  
  		mntflag = mp->mnt_flag;
@@ -89,7 +151,7 @@ index 7a9637f..66ecdfd 100644
  		/*
  		 * We only allow the filesystem to be reloaded if it
  		 * is currently mounted read-only.
-@@ -166,6 +209,44 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+@@ -166,6 +239,54 @@ sys_mount(struct proc *p, void *v, register_t *retval)
  		mp->mnt_flag |= flags & (MNT_RELOAD | MNT_UPDATE);
  		goto update;
  	}
@@ -131,10 +193,20 @@ index 7a9637f..66ecdfd 100644
 +			goto fail;
 +		}
 +	}
++	/* PukaraBSD (decision GK): the place, looked at above. */
++	if (!placed) {
++		log(LOG_WARNING, "mount: refused a new mount on %s by %s[%d] "
++		    "uid %u: not a directory directly in /mnt, and the "
++		    "securelevel is %d\n", fspath, p->p_p->ps_comm,
++		    p->p_p->ps_pid, p->p_ucred->cr_uid, securelevel);
++		vput(vp);
++		error = EPERM;
++		goto fail;
++	}
  	/*
  	 * Do not allow disabling of permission checks unless exec and access to
  	 * device files is disabled too.
-@@ -215,6 +296,8 @@ sys_mount(struct proc *p, void *v, register_t *retval)
+@@ -215,6 +336,8 @@ sys_mount(struct proc *p, void *v, register_t *retval)
  	 */
  	mp = vfs_mount_alloc(vp, vfsp);
  	mp->mnt_stat.f_owner = p->p_ucred->cr_uid;
@@ -143,7 +215,7 @@ index 7a9637f..66ecdfd 100644
  
  update:
  	/* Ensure that the parent mountpoint does not get unmounted. */
-@@ -390,6 +473,23 @@ sys_unmount(struct proc *p, void *v, register_t *retval)
+@@ -390,6 +513,23 @@ sys_unmount(struct proc *p, void *v, register_t *retval)
  		vput(vp);
  		return (EINVAL);
  	}

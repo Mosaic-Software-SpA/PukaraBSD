@@ -131,6 +131,9 @@ Decision FS (2026-12-10), at the exec that enters a cell:
   that inherits a trace inherits that too. A request that adds to a
   trace into the same file leaves the first name on it. The trace of
   the entering process itself stays: it is no hold on another process.
+- And every trace that goes into a file the process keeps as descriptor
+  0, 1 or 2 ends, whoever set it (decision GL): a helper could have set
+  the trace for it.
 - Not done: the SIGIO owner of a terminal or another device stays (for a
   terminal that request sets the foreground group).
 - ktrace(2) with KTROP_CLEARFILE passes over processes outside the
@@ -392,7 +395,7 @@ index de3d888..34b5eac 100644
  	 * Return tid to parent thread and copy it out to userspace
  	 */
 diff --git a/sys/kern/kern_ktrace.c b/sys/kern/kern_ktrace.c
-index 084d48c..399e5cc 100644
+index 084d48c..cd57853 100644
 --- a/sys/kern/kern_ktrace.c
 +++ b/sys/kern/kern_ktrace.c
 @@ -45,6 +45,7 @@
@@ -411,7 +414,7 @@ index 084d48c..399e5cc 100644
  
  		vp->v_writecount--;
  		vrele(vp);
-@@ -87,6 +89,31 @@ ktrcleartrace(struct process *pr)
+@@ -87,6 +89,51 @@ ktrcleartrace(struct process *pr)
  	}
  }
  
@@ -440,10 +443,30 @@ index 084d48c..399e5cc 100644
 +	}
 +}
 +
++/*
++ * PukaraBSD (decision GL): end every trace that goes into the file `vp',
++ * whoever set it. Called with the kernel lock held for a file that a
++ * process keeps open as it enters a cell: it could read there what the
++ * traced processes do.
++ */
++void
++ktrclearvnode(struct vnode *vp)
++{
++	struct process *pr;
++
++again:
++	LIST_FOREACH(pr, &allprocess, ps_list) {
++		if (pr->ps_tracevp != vp)
++			continue;
++		ktrcleartrace(pr);
++		goto again;
++	}
++}
++
  /*
   * Change the trace setting in a correct way (to avoid races).
   */
-@@ -463,6 +490,13 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
+@@ -463,6 +510,13 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
  	 */
  	if (ops == KTROP_CLEARFILE) {
  		LIST_FOREACH(pr, &allprocess, ps_list) {
@@ -457,7 +480,7 @@ index 084d48c..399e5cc 100644
  			if (pr->ps_tracevp == vp) {
  				if (ktrcanset(p, pr))
  					ktrcleartrace(pr);
-@@ -498,6 +532,14 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
+@@ -498,6 +552,14 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
  			error = ESRCH;
  			goto done;
  		}
@@ -472,7 +495,7 @@ index 084d48c..399e5cc 100644
  		LIST_FOREACH(pr, &pg->pg_members, ps_pglist) {
  			if (descend)
  				ret |= ktrsetchildren(p, pr, ops, facs, vp,
-@@ -514,6 +556,14 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
+@@ -514,6 +576,14 @@ doktrace(struct vnode *vp, int ops, int facs, pid_t pid, struct proc *p)
  			error = ESRCH;
  			goto done;
  		}
@@ -487,7 +510,7 @@ index 084d48c..399e5cc 100644
  		if (descend)
  			ret |= ktrsetchildren(p, pr, ops, facs, vp, cred);
  		else
-@@ -570,9 +620,20 @@ ktrops(struct proc *curp, struct process *pr, int ops, int facs,
+@@ -570,9 +640,20 @@ ktrops(struct proc *curp, struct process *pr, int ops, int facs,
  {
  	if (!ktrcanset(curp, pr))
  		return (0);
@@ -510,7 +533,7 @@ index 084d48c..399e5cc 100644
  		/* KTROP_CLEAR */
  		pr->ps_traceflag &= ~facs;
  		if ((pr->ps_traceflag & KTRFAC_MASK) == 0) {
-@@ -727,6 +788,10 @@ ktrcanset(struct proc *callp, struct process *targetpr)
+@@ -727,6 +808,10 @@ ktrcanset(struct proc *callp, struct process *targetpr)
  	struct ucred *caller = callp->p_ucred;
  	struct ucred *target = targetpr->ps_ucred;
  
@@ -587,10 +610,10 @@ index 39298a6..8f7385a 100644
  	return (EPERM);
 diff --git a/sys/kern/kern_pukara.c b/sys/kern/kern_pukara.c
 new file mode 100644
-index 0000000..04495d3
+index 0000000..2f4a866
 --- /dev/null
 +++ b/sys/kern/kern_pukara.c
-@@ -0,0 +1,1135 @@
+@@ -0,0 +1,1147 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for, and
@@ -1034,6 +1057,18 @@ index 0000000..04495d3
 +					    FIOSETOWN, (caddr_t)&none, p);
 +					fdplock(fdp);
 +				}
++#ifdef KTRACE
++				/*
++				 * A file it keeps may be one that a trace
++				 * of a host process goes into, set by
++				 * another process for it: those end too.
++				 */
++				if (fp->f_type == DTYPE_VNODE) {
++					fdpunlock(fdp);
++					ktrclearvnode(fp->f_data);
++					fdplock(fdp);
++				}
++#endif
 +				FRELE(fp, p);
 +				continue;
 +			}
@@ -2054,14 +2089,15 @@ index 265843a..52584ca 100644
  	    ISSET(tr->ps_flags, PS_SUGIDEXEC | PS_SUGID)) &&
  	    (error = suser(p)) != 0)
 diff --git a/sys/sys/ktrace.h b/sys/sys/ktrace.h
-index fa667c8..b88c4f7 100644
+index fa667c8..b4488d7 100644
 --- a/sys/sys/ktrace.h
 +++ b/sys/sys/ktrace.h
-@@ -227,6 +227,7 @@ void ktrpinsyscall(struct proc *, int, int, vaddr_t);
+@@ -227,6 +227,8 @@ void ktrpinsyscall(struct proc *, int, int, vaddr_t);
  
  void ktrcleartrace(struct process *);
  void ktrsettrace(struct process *, int, struct vnode *, struct ucred *);
 +void ktrclearstarted(struct process *);
++void ktrclearvnode(struct vnode *);
  
  void    ktrstruct(struct proc *, const char *, const void *, size_t);
  

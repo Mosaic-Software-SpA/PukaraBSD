@@ -28,6 +28,16 @@
 	[ -s /var/run/syslog.pid ] && kill -HUP $(cat /var/run/syslog.pid)
 ) 2>&1 | sed 's/^/pukara: /'
 
+# Decision GM: the root directory is immutable, so that no name in it is
+# renamed, removed or added on a running system: /etc (which must itself
+# take new files) cannot be moved away and another put in its place, and no
+# kernel can be planted beside /bsd for the boot loader. The flag stays
+# over reboots; it is set here, not by the installer, which still writes
+# into / after the site script ran. An upgrade clears it from the install
+# kernel, where the securelevel allows that.
+[ -n "$(find / -prune -flags -schg)" ] || chflags schg / ||
+	echo "pukara: could not make / immutable"
+
 # Decision CV: what the boot wrote into /etc (the keys it makes once) and
 # the directories below /etc become immutable, as the rest already is. The
 # securelevel is 1 here, so nothing can take a flag off again.

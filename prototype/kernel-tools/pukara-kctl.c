@@ -135,7 +135,7 @@ usage(void)
 	    "       pukara-kctl vexec-status | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
 	    "           try-mmap-exec file\n"
-	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio|ktrace=pid:file:wait cell|host uid gid command [arg ...]\n"
+	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio|ktrace=pid:file:wait|ktracefd=pid:file:wait cell|host uid gid command [arg ...]\n"
 	    "       pukara-kctl try-pending fork|kill|nokill|renew|renew-nokill|thread uid gid\n"
 	    "       pukara-kctl self\n"
 	    "       pukara-kctl try-mount-update path noexec|nosuid|nodev|rdonly\n"
@@ -583,16 +583,20 @@ self(void)
  * "ktrace=pid:file:wait" sets a trace of system calls, which children
  * inherit, on the host process pid, into the new file, and goes on once a
  * file named wait exists (decision GE: the kernel ends that trace as the
- * process enters). For these, "host" in the place of "cell" means: ask for
- * no cell, which is the control.
+ * process enters). "ktracefd=pid:file:wait" has a helper process set that
+ * trace, waits for the helper's end, and keeps the file open for reading
+ * as descriptor 0 (decision GL: the kernel ends every trace into a file
+ * the process keeps). For these, "host" in the place of "cell" means: ask
+ * for no cell, which is the control.
  */
 static __dead void
 cell_exec_holding(int argc, char **argv)
 {
 	int cell, child, own, status, tracee;
 	int session = 1, leader = 0, fds = 0, sigio = 0, kq, sv[2];
-	char *ktfile = NULL, *ktwait = NULL;
-	pid_t ktpid = -1;
+	char *ktfile = NULL, *ktwait = NULL, *ktspec = NULL;
+	pid_t ktpid = -1, helper;
+	int kthelper = 0;
 	struct stat sb;
 	struct kevent kev;
 	uid_t uid;
@@ -618,15 +622,18 @@ cell_exec_holding(int argc, char **argv)
 		child = 0, tracee = 0, fds = 1;
 	else if (strcmp(argv[1], "sigio") == 0)
 		child = 0, tracee = 0, sigio = 1;
-	else if (strncmp(argv[1], "ktrace=", 7) == 0) {
+	else if (strncmp(argv[1], "ktrace=", 7) == 0 ||
+	    strncmp(argv[1], "ktracefd=", 9) == 0) {
 		child = 0, tracee = 0;
-		if ((ktfile = strchr(argv[1] + 7, ':')) == NULL)
+		kthelper = argv[1][6] == 'f';
+		ktspec = strchr(argv[1], '=') + 1;
+		if ((ktfile = strchr(ktspec, ':')) == NULL)
 			usage();
 		*ktfile++ = '\0';
 		if ((ktwait = strchr(ktfile, ':')) == NULL)
 			usage();
 		*ktwait++ = '\0';
-		ktpid = number(argv[1] + 7, 2, INT_MAX, "pid");
+		ktpid = number(ktspec, 2, INT_MAX, "pid");
 	} else
 		usage();
 	if (strcmp(argv[2], "cell") == 0)
@@ -663,8 +670,33 @@ cell_exec_holding(int argc, char **argv)
 		if ((kq = open(ktfile, O_WRONLY | O_CREAT | O_EXCL, 0600)) == -1)
 			err(1, "%s", ktfile);
 		close(kq);
-		if (ktrace(ktfile, KTROP_SET, KTRFAC_SYSCALL | KTRFAC_INHERIT,
-		    ktpid) == -1)
+		if (kthelper) {
+			/*
+			 * Another process sets the trace and is gone before
+			 * this one enters (a process with a child does not
+			 * enter); this one only keeps the file.
+			 */
+			switch (helper = fork()) {
+			case -1:
+				err(1, "fork");
+			case 0:
+				if (ktrace(ktfile, KTROP_SET, KTRFAC_SYSCALL |
+				    KTRFAC_INHERIT, ktpid) == -1)
+					err(1, "ktrace of process %d",
+					    (int)ktpid);
+				_exit(0);
+			}
+			while (waitpid(helper, &status, 0) == -1)
+				if (errno != EINTR)
+					err(1, "waitpid");
+			if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+				errx(1, "the helper could not set the trace");
+			if ((kq = open(ktfile, O_RDONLY)) == -1 ||
+			    dup2(kq, 0) == -1)
+				err(1, "%s as descriptor 0", ktfile);
+			close(kq);
+		} else if (ktrace(ktfile, KTROP_SET, KTRFAC_SYSCALL |
+		    KTRFAC_INHERIT, ktpid) == -1)
 			err(1, "ktrace of process %d", (int)ktpid);
 		for (own = 0; stat(ktwait, &sb) == -1; own++) {
 			if (own >= 1200)

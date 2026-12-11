@@ -580,6 +580,9 @@ incell "$(field cell "$got")" && [ "$(field owner0 "$got")" = none ] && [ "$(fie
 # cell the shell and its child stay traced; as the launcher enters a cell
 # the kernel ends both traces. In both runs a trace that another process
 # set, on a third host process, stays: the kernel ends the launcher's own.
+# The same with "ktracefd" (decision GL): a helper of the launcher sets the
+# trace and ends, and the launcher keeps the trace file as descriptor 0.
+# The kernel ends every trace into a file the process keeps.
 traced() {
 	case $(ps -o ktrace= -p "$1" 2>/dev/null | tr -d ' ') in
 	'' | 0) return 1 ;;
@@ -588,16 +591,16 @@ traced() {
 yn() { "$@" && echo yes || echo no; }
 ge=/tmp/pukara-cells-test.ge
 rm -rf $ge
-# trace_trial cell|host: prints what was seen, one word a fact.
+# trace_trial ktrace|ktracefd cell|host: prints what was seen, one word a fact.
 trace_trial() {
-	d=$ge/$1
+	d=$ge/$1.$2
 	mkdir -p $d
 	sh -c "while [ ! -e $d/go ]; do sleep 1; done; sleep 300 & echo \$! > $d/kid; wait" >/dev/null 2>&1 &
 	th=$!
 	sleep 300 >/dev/null 2>&1 &
 	to=$!
 	ktrace -f $d/other.out -p $to
-	$K cell-exec-holding "ktrace=$th:$d/trace.out:$d/enter" $1 $U $U $K cell-self >$d/launch.out 2>&1 &
+	$K cell-exec-holding "$1=$th:$d/trace.out:$d/enter" $2 $U $U $K cell-self >$d/launch.out 2>&1 &
 	tl=$!
 	i=0
 	while ! traced $th && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
@@ -614,18 +617,31 @@ trace_trial() {
 	    "shell=$(yn traced $th) child=$(yn traced "${tk:-0}") other=$(yn traced $to)"
 	kill $th $tk $to 2>/dev/null
 }
-got=$(trace_trial host)
+got=$(trace_trial ktrace host)
 case $got in
 "set=yes inherited=yes launcher=0 command=0  alive=yes,yes,yes shell=yes child=yes other=yes")
 	ok "control: without a cell, the trace the launcher set on a host shell, the one its child inherited and another process's trace all stay ($got)" ;;
 *)	bad "control: a launcher that traces a host process, without a cell: '$got': the next check shows nothing" ;;
 esac
-got=$(trace_trial cell)
+got=$(trace_trial ktrace cell)
 n=$(field command "$got")
 if incell "$n" && [ "$got" = "set=yes inherited=yes launcher=0 command=$n  alive=yes,yes,yes shell=no child=no other=yes" ]; then
 	ok "at entry the kernel ends the trace the process set on a host shell and the one that shell's child inherited; another process's trace stays ($got)"
 else
 	bad "entering a cell after setting a trace on a host process: '$got'"
+fi
+got=$(trace_trial ktracefd host)
+case $got in
+"set=yes inherited=yes launcher=0 command=0  alive=yes,yes,yes shell=yes child=yes other=yes")
+	ok "control: without a cell, a trace that a helper set, into a file the launcher keeps as descriptor 0, stays ($got)" ;;
+*)	bad "control: a launcher whose helper traces a host process, without a cell: '$got': the next check shows nothing" ;;
+esac
+got=$(trace_trial ktracefd cell)
+n=$(field command "$got")
+if incell "$n" && [ "$got" = "set=yes inherited=yes launcher=0 command=$n  alive=yes,yes,yes shell=no child=no other=yes" ]; then
+	ok "at entry the kernel ends a trace that another process set, into a file the entering process keeps as descriptor 0; a trace into another file stays ($got)"
+else
+	bad "entering a cell with a helper's trace file as descriptor 0: '$got'"
 fi
 rm -rf $ge
 

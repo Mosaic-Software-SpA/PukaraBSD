@@ -211,6 +211,20 @@ else
 	refused "a new file in /etc/rc.d" touch /etc/rc.d/planted
 	refused "renaming the directory /etc/pukara" mv /etc/pukara /etc/pukara.x
 	refused "replacing the table" sh -c 'echo x >/etc/pukara/etc.manifest'
+	# Decision GM: the root directory is immutable, so no name in it is
+	# renamed, removed or added. /etc cannot be moved away and another
+	# put in its place; no kernel can be planted for the boot loader.
+	# Whatever is allowed here is undone at once.
+	[ "$(find / -prune -flags -schg)" = / ] && ok "the root directory is immutable" ||
+	    wrong "the root directory is not immutable"
+	refused "renaming /etc" mv /etc /etc.pkr-x
+	[ -d /etc.pkr-x ] && mv /etc.pkr-x /etc
+	refused "renaming /sbin" mv /sbin /sbin.pkr-x
+	[ -d /sbin.pkr-x ] && mv /sbin.pkr-x /sbin
+	refused "a new file /bsd.upgrade" touch /bsd.upgrade
+	rm -f /bsd.upgrade
+	refused "a new directory in /" mkdir /pkr-x
+	rmdir /pkr-x 2>/dev/null
 	# The limit, and its control at once: /etc itself takes a new file.
 	if touch /etc/pkr-gate-probe 2>/dev/null; then
 		out=$($check 2>&1)

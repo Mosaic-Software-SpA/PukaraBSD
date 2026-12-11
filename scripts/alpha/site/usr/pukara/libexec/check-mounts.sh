@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gate (decisions CN, FQ and GC): no file system of the host is mounted
+# Gate (decisions CN, FQ, GC and GK): no file system of the host is mounted
 # wxallowed, /etc/fstab asks for it nowhere, and at securelevel 2 root can
 # neither add it to a mounted file system nor mount a new one with it. A
 # program marked WXNEEDED then gets no memory that is writable and
@@ -7,7 +7,9 @@
 # take noexec, nosuid, nodev or rdonly off a mounted file system (FQ), nor
 # get the same by another way (GC): unmount a file system that was mounted
 # before the securelevel rose, or mount a new one without noexec, nosuid
-# and nodev.
+# and nodev. And a new file system goes on a directory directly in /mnt,
+# nowhere else (GK): over /etc or /usr/local it would put its own files
+# where the system reads immutable ones.
 # install.site takes wxallowed off every line of /etc/fstab; the kernel
 # refuses the rest (patch 0102). Run as root on a booted system.
 # Prints one line per check; exits 1 if a check fails, 2 if the script
@@ -166,8 +168,9 @@ done
 # cannot update such a file system, so pukara-kctl asks the kernel itself:
 # an update with every option the file system has but one. The kernel's
 # own line in the log shows that the refusal is this rule's.
-work=$(mktemp -d /tmp/pkr-mounts-fs.XXXXXXXXXX) || exit 2
-trap 'umount "$work" 2>/dev/null; rmdir "$work" 2>/dev/null; rm -f "$sample"' 0
+work=$(mktemp -d /mnt/pkr-mounts-fs.XXXXXXXXXX) || exit 2
+other=$(mktemp -d /tmp/pkr-mounts-fs.XXXXXXXXXX) || exit 2
+trap 'umount "$work" 2>/dev/null; rmdir "$work" "$other" 2>/dev/null; rm -f "$sample"' 0
 if out=$(mount_mfs -s 4m -o rdonly,noexec,nosuid,nodev swap "$work" 2>&1) &&
     has "$work" read-only && has "$work" noexec && has "$work" nosuid && has "$work" nodev; then
 	echo "ok: control: a new file system without wxallowed is mounted at securelevel $level ($(options "$work"))"
@@ -188,9 +191,36 @@ else
 	echo "WRONG: control: a file system of memory cannot be mounted read-only on $work ($out; $(options "$work")): the trials on it are not made"
 	status=1
 fi
+# Decision GK, while that file system is mounted on a directory in /mnt,
+# which is the control: nowhere else, with the same options. Over /etc and
+# over /usr/local (a mount point) are the ways a reviewer named; /mnt
+# itself and a directory deeper in /mnt are not "directly in /mnt"; and on
+# top of the file system just mounted is not either.
+mounted_on() { mount | awk -v mp="$1" '$3 == mp' | grep -q .; }
+count_on() { mount | awk -v mp="$1" '$3 == mp' | grep -c .; }
+mkdir -p /mnt/pkr-mounts-deep.$$/in
+for place in "$other" /etc /usr/local /mnt /mnt/pkr-mounts-deep.$$/in "$work"; do
+	n0=$(count_on "$place")
+	mark
+	out=$(mount_mfs -s 4m -o rdonly,noexec,nosuid,nodev swap "$place" 2>&1)
+	st=$?
+	if [ "$(count_on "$place")" != "$n0" ]; then
+		echo "WRONG: a new file system was mounted on $place at securelevel $level"
+		status=1
+		umount "$place" 2>/dev/null
+	else
+		case $out in
+		*"Operation not permitted"*)
+			echo "ok: a new mount on $place, with the three options, is refused (EPERM)"
+			logged "^mount: refused a new mount on $place by .*: not a directory directly in /mnt" ;;
+		*)	echo "WRONG: the new mount on $place failed, but not with EPERM: exit $st: $out"
+			status=1 ;;
+		esac
+	fi
+done
+rmdir /mnt/pkr-mounts-deep.$$/in /mnt/pkr-mounts-deep.$$ 2>/dev/null
 # Decision GC. What was mounted at securelevel 2 can be unmounted: the
 # control of the refusals below.
-mounted_on() { mount | awk -v mp="$1" '$3 == mp' | grep -q .; }
 if mounted_on "$work"; then
 	if out=$(umount "$work" 2>&1) && ! mounted_on "$work"; then
 		echo "ok: control: the file system mounted at securelevel $level is unmounted again"
