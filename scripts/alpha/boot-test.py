@@ -25,6 +25,9 @@
 #                                 stops it in single-user mode (fail closed)
 #   etc-fail-closed               CV: a file of /etc changed from /bsd.base's
 #                                 shell stops the next boot of /bsd, which names it
+#   vexec-fail-closed             CM: each other failure of rc.vexec stops /bsd in
+#                                 single-user mode with its own message; then /bsd
+#                                 boots to login: again (and GM: / immutable again)
 # --only takes these names, and "gates" or "prototypes" for all of a kind. A
 # step that needs the logged-in guest brings boot and shutdown with it.
 #
@@ -117,7 +120,7 @@ LISTEN_PORT = 2999
 
 FIXED = ("preflight", "secure-boot-refuses-unsigned", "boot", "kernel-identity",
          "installer-verified", "defaults", "vexec", "cells", "shutdown", "base-kernel-fallback",
-         "etc-fail-closed")
+         "etc-fail-closed", "vexec-fail-closed")
 GROUPS = {"gates": "gate:", "prototypes": "prototype:"}
 NEEDS_NO_IMAGE = ("preflight", "secure-boot-refuses-unsigned")
 
@@ -245,7 +248,13 @@ def step_order(gates, crates):
     return (["preflight", "secure-boot-refuses-unsigned", "boot", "kernel-identity",
              "installer-verified", "defaults"] + [f"gate:{g}" for g in gates]
             + ["vexec", "cells"] + [f"prototype:{c}" for c in crates]
-            + ["shutdown", "base-kernel-fallback", "etc-fail-closed"])
+            + ["shutdown", "base-kernel-fallback", "etc-fail-closed", "vexec-fail-closed"])
+
+
+def session_names(run, first):
+    """The steps of the one logged-in session, from `first` to shutdown."""
+    order = run.order()
+    return order[order.index(first):order.index("shutdown") + 1]
 
 
 class Report:
@@ -1140,7 +1149,7 @@ def step_shutdown(run, shell):
 
 
 def session(run):
-    names = run.order()[2:-2]   # boot ... shutdown
+    names = session_names(run, "boot")
     if not any(run.selected(name) for name in names):
         for name in names:
             run.report.add(name, SKIP, NOT_SELECTED)
@@ -1157,7 +1166,7 @@ def session(run):
             "boot", lambda suffix: boot_session(run, "boot" + suffix, fresh=bool(suffix)))
     except GuestError as error:
         run.report.add("boot", FAIL, str(error), console_tail(run.boot_log) if run.boot_log else "")
-        for name in run.order()[3:-2]:
+        for name in session_names(run, "kernel-identity"):
             run.report.add(name, SKIP, "no shell: the boot step failed")
         return
     run.report.add("boot", PASS, evidence + (f"; {retried}" if retried else ""), detail)
@@ -1368,6 +1377,277 @@ def etc_fail_closed(run):
     try:
         (result, note, detail), retried = twice(
             step, lambda suffix: etc_attempt(run, "etc" + suffix, fresh=bool(suffix)))
+    except GuestError as error:
+        return run.report.add(step, FAIL, str(error), console_tail(run.boot_log) if run.boot_log else "")
+    run.report.add(step, result, note + (f"; {retried}" if retried else ""), detail)
+
+
+# ---- 14. vexec-fail-closed -----------------------------------------------------
+
+# Decision CM: every failure of /etc/pukara/rc.vexec stops the boot of /bsd in
+# single-user mode, before any daemon or login. base-kernel-fallback tries a
+# kernel without verification; this step tries the others, one at a time:
+# each is made from the shell of /bsd.base (securelevel 0), /bsd is booted
+# and must stop with rc.vexec's own message for it, and the next shell of
+# /bsd.base undoes it. Files are changed in place (their inodes, owners and
+# modes stay) and their immutable flag is put back; the saved copies are in
+# VEXEC_SAVE, on /usr, outside every table of the check of /etc.
+VEXEC_SAVE = "/usr/pukara/test-work/vfc"
+VEXEC_LIST = "/etc/pukara/vexec.manifest"
+VEXEC_MODE = "/etc/pukara/vexec.mode"
+VEXEC_KCTL_AWAY = KCTL + ".boot-test"
+NOT_IN_FORCE = "pukara: LOAD-TIME VERIFICATION IS NOT IN FORCE"
+# What /etc/rc prints once it is past the point where rc.vexec stops it.
+DAEMONS = re.compile(r"starting (?:early|RPC|network|local) daemons")
+# The line etc-fail-closed adds to its file, taken off again here.
+ETC_MARK = "# boot-test: one line more"
+
+
+def edit_in_place(name, path, new):
+    """Shell commands (each short: the terminal's line buffer takes 255
+    characters): save `path`, write what the command `new` prints into it
+    ($s is the saved copy), put back its immutable flag if it had one, and
+    print the hash before and after."""
+    return [f"f={path}; s={VEXEC_SAVE}/{name}; mkdir -p {VEXEC_SAVE} && cat $f >$s",
+            "find $f -flags -schg >$s.flag && chflags noschg $f",
+            f"{{ {new}; }} >$f",
+            "[ ! -s $s.flag ] || chflags schg $f",
+            "sync; ls -lo $f; echo BEFORE=$(sha256 -q $s) AFTER=$(sha256 -q $f)"]
+
+
+def undo_in_place(name, path):
+    return [f"f={path}; s={VEXEC_SAVE}/{name}; chflags noschg $f && cat $s >$f",
+            "[ ! -s $s.flag ] || chflags schg $f",
+            "cmp $s $f && rm -f $s $s.flag && sync",
+            "ls -lo $f; echo RESTORED=$(sha256 -q $f)"]
+
+
+# The loading tool goes away by a rename in its own directory, and comes back.
+KCTL_AWAY = [f"k={KCTL}; d=${{k%/*}}; v={VEXEC_SAVE}; mkdir -p $v",
+             "find $d -prune -flags -schg >$v/dir.flag && find $k -flags -schg >$v/kctl.flag",
+             "[ ! -s $v/dir.flag ] || chflags noschg $d",
+             f"chflags noschg $k && mv $k {VEXEC_KCTL_AWAY}",
+             "[ ! -s $v/dir.flag ] || chflags schg $d",
+             f"sync; ls -lo {VEXEC_KCTL_AWAY}; test ! -e $k && echo AWAY"]
+KCTL_BACK = [f"k={KCTL}; d=${{k%/*}}; v={VEXEC_SAVE}; [ ! -s $v/dir.flag ] || chflags noschg $d",
+             f"mv {VEXEC_KCTL_AWAY} $k && {{ [ ! -s $v/kctl.flag ] || chflags schg $k; }}",
+             "[ ! -s $v/dir.flag ] || chflags schg $d",
+             "rm -f $v/dir.flag $v/kctl.flag; sync; ls -lo $k; test -x $k && echo BACK"]
+
+# (name, what it is, the change, its undo, what the stopped boot must print).
+# The signature: one character of the base64 of the signature bytes (the
+# 41st of the second line, past the key number) replaced by another, so that
+# the file stays well formed and only the signature is wrong.
+VEXEC_CASES = (
+    ("signature", "a bad signature on the list",
+     edit_in_place("sig", VEXEC_LIST + ".sig",
+                   "c=$(sed -n 2p $s | cut -c41); n=A; [ \"$c\" != A ] || n=B; "
+                   "sed \"2s/^\\(.\\{40\\}\\)./\\1$n/\" $s"),
+     undo_in_place("sig", VEXEC_LIST + ".sig"),
+     ("pukara: THE VERIFICATION LIST DOES NOT VERIFY",)),
+    ("malformed", "a malformed line in the list",
+     edit_in_place("list", VEXEC_LIST, "cat $s; echo 'boot-test: not a manifest line'"),
+     undo_in_place("list", VEXEC_LIST),
+     (f"pukara-kctl: {VEXEC_LIST}: not a manifest line: boot-test: not a manifest line",
+      "pukara: the kernel did not take the whole list")),
+    ("no-kctl", "the loading tool missing", KCTL_AWAY, KCTL_BACK,
+     (f"pukara: {KCTL} is missing or cannot be run",)),
+    ("mode-off", "the mode 'off'",
+     edit_in_place("mode", VEXEC_MODE, "echo off"), undo_in_place("mode", VEXEC_MODE),
+     (f"pukara: {VEXEC_MODE} says 'off', not enforce or report",)),
+    # rc.vexec takes "report" (it loads the list and starts reporting); what
+    # stops the boot then is the check of /etc (CV), which follows it.
+    ("mode-report", "the mode 'report' (rc.vexec accepts it; the check of /etc stops it)",
+     edit_in_place("mode", VEXEC_MODE, "echo report"), undo_in_place("mode", VEXEC_MODE),
+     ("pukara: load-time verification: mode=report",
+      f"{VEXEC_MODE} is not the file of the release")),
+)
+
+
+def boot_console(vm):
+    """The console of the latest kernel's boot, from the loader's "booting"
+    line to now, as plain text."""
+    vm.log.flush()
+    with open(vm.log_path, "rb") as handle:
+        text = clean(handle.read())
+    at = text.rfind("booting ")
+    return text[at:] if at >= 0 else text
+
+
+def stopped_before_daemons(shell, checks, console, what):
+    """The boot stopped before any daemon or login: nothing on the console
+    says that rc went on, and ps shows no daemon (init is the control)."""
+    went_on = [line.strip() for line in console.splitlines() if DAEMONS.search(line) or LOGIN.search(line.encode())]
+    checks.check(not went_on, f"{what}: no daemon started and no login: on the console" if not went_on
+                 else f"{what}: rc went on: {'; '.join(went_on)}")
+    _, processes = shell.out("ps -axo comm")
+    names = set(processes.split())
+    daemons = sorted(names & {"syslogd", "cron", "sshd", "ntpd", "getty", "smtpd", "pflogd", "slaacd", "dhcpleased"})
+    if "init" not in names:
+        checks.bad(f"{what}: ps -axo comm does not list init (the control): {last_line(processes)}")
+    else:
+        checks.check(not daemons, f"{what}: ps shows no daemon (init listed)" if not daemons
+                     else f"{what}: daemons run: {', '.join(daemons)}")
+    _, level = shell.out("sysctl -n kern.securelevel")
+    checks.check(level.strip() == "0", f"{what}: securelevel {level.strip()} in the single-user shell")
+
+
+def vexec_base_shell(run, label, fresh, commands, checks):
+    """Boot /bsd.base to its single-user shell, run each (command, what,
+    wanted) in it, power off. A command must exit 0 and print `wanted`.
+    Returns (all ran and printed what they must, the shell's log)."""
+    vm, evidence, detail = boot_image(run, label, kernel="/bsd.base", fresh=fresh, stop_wanted=True)
+    shell = Shell(run, vm)
+    shell.note(f"{label}: {evidence}")
+    good = True
+    try:
+        for lines, what, wanted in commands:
+            for command in lines:
+                status, output = shell.out(command)
+                if status != 0:
+                    break
+            done = status == 0 and wanted in output
+            hashes = re.search(r"BEFORE=(\S*) AFTER=(\S*)", output)
+            if done and hashes and (hashes.group(1) == hashes.group(2) or not hex64(hashes.group(1))):
+                done, output = False, f"the file did not change: {hashes.group(0)}"
+            good = good and done
+            if not done:
+                checks.bad(f"{what}: `{command}` exit {status}: {last_line(output)}")
+        halt(run, vm)
+    except GuestEnded as error:
+        if error.reason:
+            raise
+        checks.bad(f"{label}: {error}")
+        good = False
+    except GuestError as error:
+        checks.bad(f"{label}: {error}")
+        good = False
+    finally:
+        vm.stop()
+    return good, shell.take()
+
+
+def vexec_case_boot(run, label, case, checks):
+    """Boot /bsd with the failure made: it must stop in single-user mode with
+    the case's messages on the console. Returns the log."""
+    name, what, _, _, said = case
+    try:
+        vm, evidence, _ = boot_image(run, label, stop_wanted=True)
+    except GuestEnded as error:
+        if error.reason:
+            raise
+        checks.bad(f"{what}: {error}")
+        return ""
+    except GuestError as error:
+        checks.bad(f"{what}: {error}")
+        return ""
+    shell = Shell(run, vm)
+    try:
+        console = boot_console(vm)
+        shell.note(f"{label}: {evidence}\nconsole, the lines of rc.vexec and rc:\n" + "\n".join(
+            line for line in console.splitlines() if re.search(r"pukara|daemons|signify|single-user", line)))
+        missing = [text for text in (NOT_IN_FORCE,) + said if text not in console]
+        checks.check(not missing, f"{what}: stopped in single-user mode; the console says: "
+                     + " / ".join(repr(text) for text in said) if not missing
+                     else f"{what}: stopped, but the console does not show: "
+                     + " / ".join(repr(text) for text in missing))
+        stopped_before_daemons(shell, checks, console, name)
+        halt(run, vm)
+    except GuestEnded as error:
+        if error.reason:
+            raise
+        checks.bad(f"{what}: {error}")
+    except GuestError as error:
+        checks.bad(f"{what}: {error}")
+    finally:
+        vm.stop()
+    return shell.take()
+
+
+def vexec_control(run, label, checks, extra=None):
+    """The control: with every change undone, /bsd boots to login: with the
+    list in force (and the check of /etc passing, or rc would have stopped).
+    extra(shell, checks) runs in the logged-in shell."""
+    try:
+        vm, evidence, _ = boot_image(run, label)
+    except GuestEnded as error:
+        if error.reason:
+            raise
+        checks.bad(f"control: {error}")
+        return ""
+    except GuestError as error:
+        checks.bad(f"control: {error}")
+        return ""
+    shell = Shell(run, vm)
+    try:
+        console = boot_console(vm)
+        shell.note(f"{label}: {evidence}")
+        etc = re.search(r"pukara: /etc: [^\n]*", console)
+        _, status = shell.out(f"{KCTL} vexec-status")
+        good = bool(re.search(r"mode=enforce hashes=[1-9]", status)) and etc is not None
+        checks.check(good, f"control: with every change undone /bsd reached login: ({evidence.split('; ')[-2]}); "
+                     f"{last_line(status)}; {etc.group(0) if etc else 'no line of the check of /etc'}" if good
+                     else f"control: /bsd reached login:, but vexec-status says {last_line(status)!r} and the "
+                     f"check of /etc said {etc.group(0) if etc else 'nothing'}")
+        if extra:
+            extra(shell, checks)
+        halt(run, vm)
+    except GuestEnded as error:
+        if error.reason:
+            raise
+        checks.bad(f"control: {error}")
+    except GuestError as error:
+        checks.bad(f"control: {error}")
+    finally:
+        vm.stop()
+    return shell.take()
+
+
+def vexec_attempt(run, label, fresh=False):
+    checks, logs = Checks(), []
+    # etc-fail-closed leaves its changed file on this run's layer: undo it
+    # first (only if its line is there), so that the control can pass.
+    undo = [([f"f=/etc/pf.conf; v={VEXEC_SAVE}; mkdir -p $v; tail -n 1 $f >$v/last; rm -f $v/pf",
+              f"echo '{ETC_MARK}' | cmp -s - $v/last && sed '$d' $f >$v/pf; rm $v/last",
+              "if [ -f $v/pf ]; then chflags noschg $f && cat $v/pf >$f && chflags schg $f && echo PF=undone; "
+              "else echo PF=untouched; fi",
+              "rm -f $v/pf; sync; ls -lo $f; echo PF=done"],
+             "etc-fail-closed's line in /etc/pf.conf taken off", "PF=done")]
+    for number, case in enumerate(VEXEC_CASES):
+        name, what, make, back, _ = case
+        wanted = "AWAY" if make == KCTL_AWAY else "AFTER="
+        good, log = vexec_base_shell(run, f"{label}-{name}-make", fresh and number == 0,
+                                     undo + [(make, f"{what}: the change from /bsd.base", wanted)], checks)
+        logs.append(log)
+        if not good:
+            break
+        logs.append(vexec_case_boot(run, f"{label}-{name}", case, checks))
+        undo = [(back, f"{what}: the undo from /bsd.base", "BACK" if back == KCTL_BACK else "RESTORED=")]
+    else:
+        good, log = vexec_base_shell(run, f"{label}-undo", False, undo + [
+            ([f"rm -rf {VEXEC_SAVE} && echo CLEAN"], "removing the saved copies", "CLEAN")], checks)
+        logs.append(log)
+        if good:
+            logs.append(vexec_control(run, f"{label}-control", checks))
+    result, note = checks.outcome()
+    return result, note, "\n".join(log for log in logs if log)
+
+
+def vexec_fail_closed(run):
+    step = "vexec-fail-closed"
+    run.report.begin(step)
+    if not run.selected(step):
+        return run.report.add(step, SKIP, NOT_SELECTED)
+    if run.missing:
+        return run.report.add(step, SKIP, NO_IMAGE)
+    if not run.tools_ok:
+        return run.report.add(step, SKIP, "host tools are missing (see preflight)")
+    if run.one_kernel:
+        return run.report.add(step, FAIL, "/bsd.base is the same file as /bsd: there is no shell to make the "
+                              "failures from")
+    try:
+        (result, note, detail), retried = twice(
+            step, lambda suffix: vexec_attempt(run, "vexec-fc" + suffix, fresh=bool(suffix)))
     except GuestError as error:
         return run.report.add(step, FAIL, str(error), console_tail(run.boot_log) if run.boot_log else "")
     run.report.add(step, result, note + (f"; {retried}" if retried else ""), detail)
@@ -1597,7 +1877,8 @@ def main():
     say(f"run {run.stamp}: details will be in {rel(run.summary)}")
     interrupted = None
     try:
-        for phase in (preflight, secure_boot, session, base_kernel, etc_fail_closed, kernel_log_rotation):
+        for phase in (preflight, secure_boot, session, base_kernel, etc_fail_closed, vexec_fail_closed,
+                      kernel_log_rotation):
             try:
                 phase(run)
             except Exception as error:
