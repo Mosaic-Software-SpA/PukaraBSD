@@ -30,6 +30,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 
 #include <ctype.h>
@@ -44,6 +45,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 /*
@@ -231,6 +233,7 @@ static const char *self_path = "/usr/pukara/bin/pukara-kctl";
 
 static struct termios relay_saved;
 static int relay_raw;
+static volatile sig_atomic_t relay_stop, relay_winch;
 
 static void
 relay_restore(void)
@@ -239,13 +242,22 @@ relay_restore(void)
 		(void)tcsetattr(STDIN_FILENO, TCSANOW, &relay_saved);
 }
 
+static void
+relay_signal(int sig)
+{
+	if (sig == SIGWINCH)
+		relay_winch = 1;
+	else
+		relay_stop = sig;
+}
+
 /* Write all of it, or give up on this direction. */
 static int
 relay_write(int fd, const char *buf, ssize_t n)
 {
 	ssize_t w;
 
-	while (n > 0) {
+	while (n > 0 && !relay_stop) {
 		if ((w = write(fd, buf, n)) == -1) {
 			if (errno == EINTR || errno == EAGAIN)
 				continue;
@@ -260,19 +272,41 @@ relay_write(int fd, const char *buf, ssize_t n)
 /*
  * The host side of a cell's terminal: copy what this process reads to the
  * controlling side of the pseudo-terminal, and what comes out of it to
- * this process's output, until the cell's first process has ended and
- * nothing more comes; then exit as that process did. Runs as the launcher,
- * outside every cell.
+ * this process's output, until the cell's first process has ended; then
+ * exit as that process did. Runs as the launcher, outside every cell, so
+ * nothing the cell does may hold it:
+ *
+ * - what it reads waits in a buffer, and is written to the cell only as
+ *   the cell takes it; while the buffer is full, no more is read, and the
+ *   cell's output is copied all the same;
+ * - when the first process has ended, what is left of its output is copied
+ *   for at most two seconds, whatever other processes of the cell write;
+ * - a signal that would end it restores the terminal first; its exit
+ *   closes the controlling side, which hangs up the cell's terminal.
+ *
+ * At the end of its input, when that is no terminal, it sends the cell's
+ * terminal its end-of-file character once. It does not look at what the
+ * cell writes: that reaches the operator's terminal as it is.
  */
 static __dead void
 relay(int master, pid_t child)
 {
+	static const int sigs[] = { SIGHUP, SIGINT, SIGTERM, SIGQUIT, SIGWINCH };
+	struct sigaction sa;
+	struct timespec now, end;
 	struct pollfd pfd[2];
-	struct termios raw;
-	char buf[4096];
+	struct termios raw, tio;
+	struct winsize ws;
+	char in[4096], out[4096];
+	size_t inlen = 0, i;
 	ssize_t n;
-	int status = 0, gone = 0, quiet = 0;
+	int status = 0, gone = 0, quiet = 0, flags;
 
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = relay_signal;	/* no SA_RESTART: poll and wait end */
+	sigemptyset(&sa.sa_mask);
+	for (i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++)
+		(void)sigaction(sigs[i], &sa, NULL);
 	if (tcgetattr(STDIN_FILENO, &relay_saved) == 0) {
 		raw = relay_saved;
 		cfmakeraw(&raw);
@@ -281,52 +315,85 @@ relay(int master, pid_t child)
 			atexit(relay_restore);
 		}
 	}
+	if ((flags = fcntl(master, F_GETFL)) == -1 ||
+	    fcntl(master, F_SETFL, flags | O_NONBLOCK) == -1)
+		err(1, "the new terminal");
 	pfd[0].fd = master;
-	pfd[0].events = POLLIN;
 	pfd[1].fd = STDIN_FILENO;
-	pfd[1].events = POLLIN;
-	for (;;) {
-		if (!gone && waitpid(child, &status, WNOHANG) == child)
+	while (!relay_stop) {
+		if (relay_winch) {
+			relay_winch = 0;
+			if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) == 0)
+				(void)ioctl(master, TIOCSWINSZ, &ws);
+		}
+		if (!gone && waitpid(child, &status, WNOHANG) == child) {
 			gone = 1;
+			clock_gettime(CLOCK_MONOTONIC, &end);
+			end.tv_sec += 2;
+		}
+		if (gone) {
+			clock_gettime(CLOCK_MONOTONIC, &now);
+			if (timespeccmp(&now, &end, >))
+				break;
+		}
+		pfd[0].events = POLLIN | (inlen > 0 ? POLLOUT : 0);
+		pfd[1].events = inlen < sizeof(in) ? POLLIN : 0;
+		pfd[0].revents = pfd[1].revents = 0;
 		if (poll(pfd, 2, 100) == -1) {
 			if (errno == EINTR)
 				continue;
 			break;
 		}
 		if (pfd[0].revents & (POLLIN | POLLHUP | POLLERR)) {
-			n = read(master, buf, sizeof(buf));
+			n = read(master, out, sizeof(out));
 			if (n > 0) {
 				quiet = 0;
-				if (relay_write(STDOUT_FILENO, buf, n) == -1)
+				if (relay_write(STDOUT_FILENO, out, n) == -1)
 					break;
-				continue;
-			}
-			if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
+			} else if (n == 0 ||
+			    (errno != EINTR && errno != EAGAIN)) {
 				/* Every process closed the cell's side. */
-				if (gone)
-					break;
-				pfd[0].fd = -1;
+				break;
 			}
 		} else if (gone && ++quiet >= 3)
 			break;
-		if (pfd[1].fd != -1 &&
-		    (pfd[1].revents & (POLLIN | POLLHUP | POLLERR))) {
-			n = read(STDIN_FILENO, buf, sizeof(buf));
-			if (n <= 0 || relay_write(master, buf, n) == -1)
-				pfd[1].fd = -1;
+		if (inlen > 0 && (pfd[0].revents & POLLOUT)) {
+			n = write(master, in, inlen);
+			if (n > 0) {
+				memmove(in, in + n, inlen - n);
+				inlen -= n;
+			} else if (n == -1 && errno != EINTR && errno != EAGAIN)
+				inlen = 0;
 		}
-		if (pfd[0].fd == -1 && !gone) {
-			/* Nothing more can come: wait for the process. */
-			while (waitpid(child, &status, 0) == -1)
-				if (errno != EINTR)
-					break;
-			break;
+		if (pfd[1].fd != -1 && inlen < sizeof(in) &&
+		    (pfd[1].revents & (POLLIN | POLLHUP | POLLERR))) {
+			n = read(STDIN_FILENO, in + inlen, sizeof(in) - inlen);
+			if (n > 0)
+				inlen += n;
+			else if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
+				pfd[1].fd = -1;
+				/* inlen is below the buffer's size here. */
+				if (n == 0 && !relay_raw &&
+				    tcgetattr(master, &tio) == 0 &&
+				    tio.c_cc[VEOF] != _POSIX_VDISABLE)
+					in[inlen++] = tio.c_cc[VEOF];
+			}
 		}
 	}
-	if (!gone)
-		(void)waitpid(child, &status, WNOHANG);
 	relay_restore();
 	relay_raw = 0;
+	/* Hang up the cell's terminal, then learn how the process ended. */
+	close(master);
+	while (!gone && !relay_stop) {
+		if (waitpid(child, &status, 0) == child)
+			gone = 1;
+		else if (errno != EINTR)
+			break;
+	}
+	if (relay_stop)
+		exit(128 + relay_stop);
+	if (!gone)
+		exit(1);
 	if (WIFSIGNALED(status))
 		exit(128 + WTERMSIG(status));
 	exit(WEXITSTATUS(status));
@@ -382,10 +449,22 @@ own_terminal(uid_t uid)
  * terminal of its session, then run the command.
  */
 static __dead void
-take_tty(char **argv)
+take_tty(int argc, char **argv)
 {
+	const char *promises = NULL;
+
+	if (argc >= 2 && strcmp(argv[0], "-p") == 0) {
+		promises = argv[1];
+		argc -= 2;
+		argv += 2;
+	}
+	if (argc < 1 || argv[0][0] != '/')
+		usage();
 	if (ioctl(STDIN_FILENO, TIOCSCTTY, NULL) == -1)
 		err(1, "cannot take the terminal");
+	/* The ceiling that cell-exec -p asked for, from here on. */
+	if (promises != NULL && pledge(NULL, promises) == -1)
+		err(1, "pledge ceiling");
 	run(argv, NULL);
 }
 
@@ -400,7 +479,7 @@ cell_exec(int argc, char **argv)
 {
 	const char *dir = NULL, *promises = NULL;
 	char **targv;
-	int ch, i, own, tflag = 0;
+	int ch, i, n, own, tflag = 0;
 	uid_t uid;
 	gid_t gid;
 
@@ -437,19 +516,28 @@ cell_exec(int argc, char **argv)
 	new_session();
 	(void)cell_new();
 	drop_to(uid, gid);
+	if (tflag) {
+		/*
+		 * Inside, this program first takes the terminal, and then
+		 * sets the ceiling: taking a terminal is not in every
+		 * ceiling a command is given.
+		 */
+		if ((targv = calloc(argc + 3, sizeof(*targv))) == NULL)
+			err(1, NULL);
+		n = 0;
+		targv[n++] = (char *)self_path;
+		targv[n++] = "take-tty";
+		if (promises != NULL) {
+			targv[n++] = "-p";
+			targv[n++] = (char *)promises;
+		}
+		for (i = 2; i < argc; i++)
+			targv[n++] = argv[i];
+		run(targv, dir);
+	}
 	/* A ceiling on what the command and its descendants may pledge. */
 	if (promises != NULL && pledge(NULL, promises) == -1)
 		err(1, "pledge ceiling");
-	if (tflag) {
-		/* Inside, this program first takes the terminal. */
-		if ((targv = calloc(argc + 1, sizeof(*targv))) == NULL)
-			err(1, NULL);
-		targv[0] = (char *)self_path;
-		targv[1] = "take-tty";
-		for (i = 2; i < argc; i++)
-			targv[i] = argv[i];
-		run(targv, dir);
-	}
 	run(argv + 2, dir);
 }
 
@@ -1386,8 +1474,8 @@ main(int argc, char **argv)
 	cmd = argv[1];
 	if (strcmp(cmd, "cell-exec") == 0)
 		cell_exec(argc - 1, argv + 1);
-	if (strcmp(cmd, "take-tty") == 0 && argc >= 3 && argv[2][0] == '/')
-		take_tty(argv + 2);
+	if (strcmp(cmd, "take-tty") == 0 && argc >= 3)
+		take_tty(argc - 2, argv + 2);
 	if (strcmp(cmd, "cell-exec-unchecked") == 0)
 		cell_exec_unchecked(argc - 1, argv + 1);
 	if (strcmp(cmd, "as-user") == 0)

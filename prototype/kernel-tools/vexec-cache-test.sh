@@ -39,6 +39,16 @@
 # the test was started from, or empty.
 if [ -z "${PKR_TEST_TTY+set}" ]; then
 	PKR_TEST_TTY=$(tty 2>/dev/null) || PKR_TEST_TTY=
+	# Started with its input from elsewhere, the test still belongs to a
+	# session, and that session's terminal is the one to hand over.
+	if [ -z "$PKR_TEST_TTY" ]; then
+		pkr_ctty=$(ps -o tty= -p $$ 2>/dev/null | tr -d ' ')
+		case $pkr_ctty in
+		'' | *\?*) ;;
+		tty*) [ -c "/dev/$pkr_ctty" ] && PKR_TEST_TTY=/dev/$pkr_ctty ;;
+		*) [ -c "/dev/tty$pkr_ctty" ] && PKR_TEST_TTY=/dev/tty$pkr_ctty ;;
+		esac
+	fi
 	export PKR_TEST_TTY
 	pkr_pipe=$(mktemp -u /tmp/pkr-test-pipe.XXXXXXXXXX) && mkfifo -m 600 "$pkr_pipe" ||
 	    { echo "FAIL: cannot make a pipe for the test's output"; exit 2; }

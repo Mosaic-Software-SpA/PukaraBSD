@@ -28,6 +28,16 @@
 # the test was started from, or empty.
 if [ -z "${PKR_TEST_TTY+set}" ]; then
 	PKR_TEST_TTY=$(tty 2>/dev/null) || PKR_TEST_TTY=
+	# Started with its input from elsewhere, the test still belongs to a
+	# session, and that session's terminal is the one to hand over.
+	if [ -z "$PKR_TEST_TTY" ]; then
+		pkr_ctty=$(ps -o tty= -p $$ 2>/dev/null | tr -d ' ')
+		case $pkr_ctty in
+		'' | *\?*) ;;
+		tty*) [ -c "/dev/$pkr_ctty" ] && PKR_TEST_TTY=/dev/$pkr_ctty ;;
+		*) [ -c "/dev/tty$pkr_ctty" ] && PKR_TEST_TTY=/dev/tty$pkr_ctty ;;
+		esac
+	fi
 	export PKR_TEST_TTY
 	pkr_pipe=$(mktemp -u /tmp/pkr-test-pipe.XXXXXXXXXX) && mkfifo -m 600 "$pkr_pipe" ||
 	    { echo "FAIL: cannot make a pipe for the test's output"; exit 2; }
@@ -72,6 +82,14 @@ refused() {
 	fi
 }
 alive() { kill -0 "$1" 2>/dev/null; }
+# how_ended PID: for a child of this shell that is gone, say how it ended.
+# The long-lived processes of this test only sleep: status 0 means the
+# sleep ran out, 137 that something killed it.
+how_ended() {
+	alive "$1" && return
+	wait "$1" 2>/dev/null
+	echo "info: process $1 ended with status $? (0: its sleep ran out; 128 + n: signal n; 127: this shell no longer knows it)"
+}
 
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 2; }
 if [ "$($K cell-self 2>/dev/null)" = 0 ]; then
@@ -120,11 +138,11 @@ got=$($K cell-exec $U $U $K session 2>&1)
 # A and B are the cells of the checks below. C is for the control of the
 # cell-kill check only: if that control were ever allowed, it must not
 # destroy A or B.
-$K cell-exec $U $U /bin/sleep 600 &
+$K cell-exec $U $U /bin/sleep 36000 &
 pa=$!
-$K cell-exec $U $U /bin/sleep 600 &
+$K cell-exec $U $U /bin/sleep 36000 &
 pb=$!
-$K cell-exec $U $U /bin/sleep 600 &
+$K cell-exec $U $U /bin/sleep 36000 &
 pc=$!
 sleep 2
 A=$($K cell-of $pa 2>&1) B=$($K cell-of $pb 2>&1) C=$($K cell-of $pc 2>&1)
@@ -144,14 +162,17 @@ yes "outside a cell, the same user may signal the process" \
 refused "from another cell, the same user cannot signal a process of cell $A" "No such process" \
     $K cell-exec $U $U /bin/kill -TERM $pa
 alive $pa && ok "the process of cell $A is still alive" || bad "the process of cell $A died"
-got=$($K cell-exec $U $U /bin/sh -c '/bin/sleep 600 & kill -0 $! && echo signalled; kill $!' 2>&1)
+# The command started in the background is ended with SIGKILL, here and
+# below: the output of this line is read to its end, so nothing that the
+# line started may be left running.
+got=$($K cell-exec $U $U /bin/sh -c '/bin/sleep 36000 & kill -0 $! && echo signalled; kill -9 $!' 2>&1)
 [ "$got" = signalled ] && ok "inside a cell a process can signal a process of its own cell" ||
     bad "inside a cell, a signal to a process of the same cell: '$got'"
 
 got=$($K cell-exec $U $U /bin/ps -axo pid 2>/dev/null | grep -cx " *$pa")
 [ "$got" = 0 ] && ok "from another cell, ps does not list the process of cell $A" ||
     bad "from another cell, ps lists the process of cell $A"
-got=$($K cell-exec $U $U /bin/sh -c '/bin/sleep 600 & /bin/ps -axo pid | grep -cx " *$!"; kill $!' 2>&1)
+got=$($K cell-exec $U $U /bin/sh -c '/bin/sleep 36000 & /bin/ps -axo pid | grep -cx " *$!"; kill -9 $!' 2>&1)
 [ "$got" = 1 ] && ok "from a cell, ps lists a process of that cell" ||
     bad "from a cell, ps does not list a process of its own cell: '$got'"
 got=$($K cell-exec $U $U /bin/ps -axo pid 2>/dev/null | grep -cx " *1")
@@ -173,7 +194,7 @@ sysctl kern.global_ptrace=1 >/dev/null 2>&1 ||
 # tracer has stopped it and let it go ("nanosleep: Interrupted system
 # call"), and the later checks need the process of cell $A alive. It is
 # in a cell of its own.
-$K cell-exec $U $U /bin/sleep 600 &
+$K cell-exec $U $U /bin/sleep 36000 &
 pt=$!
 sleep 1
 alive $pt || bad "the process to trace, in a cell of its own, did not start"
@@ -184,13 +205,13 @@ yes "outside a cell, the same user may trace it" \
 kill -9 $pt 2>/dev/null
 wait $pt 2>/dev/null
 alive $pa && ok "the process of cell $A is alive after the trace checks" ||
-    bad "the process of cell $A did not outlive the trace checks: the checks below would mean nothing"
+    { bad "the process of cell $A did not outlive the trace checks: the checks below would mean nothing"; how_ended $pa; }
 sysctl kern.global_ptrace=$gp >/dev/null 2>&1 ||
     bad "kern.global_ptrace could not be set back to '$gp'"
 
 # ---- the host, seen from a cell --------------------------------------------
 # A host process of the same user: from a cell it must not exist.
-$K as-user $U $U /bin/sleep 600 &
+$K as-user $U $U /bin/sleep 36000 &
 ph=$!
 sleep 1
 # What the kernel answers about that process to requests that need more
@@ -514,7 +535,7 @@ st=$?
 [ $st = 0 ] && incell "$got" &&
     ok "control: the launcher of the next checks, holding nothing, runs a command in a cell ($got)" ||
     bad "control: the launcher that holds nothing: exit $st: '$got': the refusals below show nothing"
-$K as-user $U $U /bin/sleep 600 &
+$K as-user $U $U /bin/sleep 36000 &
 held=$!
 sleep 1
 alive $held || bad "the host process to be traced did not start"
@@ -622,21 +643,32 @@ case $PKR_TEST_TTY in
 	logged "the kernel logs it" \
 	    "cell: refused exec into cell [0-9]* $said uid $U: a terminal that a session controls is its descriptor 1\$"
 	;;
-*)	untested "a terminal of a host session as descriptor 0 or 1: the test was not started from a terminal" ;;
+*)	untested "a terminal of a host session as descriptor 0 or 1: the test's session has no terminal" ;;
 esac
-# /dev/console is the terminal the console is on. Whether a session
-# controls that one depends on the machine; the check is made only where
-# it is the terminal the test was started from.
-if [ -n "$PKR_TEST_TTY" ] && [ "$(sysctl -n machdep.console_device 2>/dev/null)" = "${PKR_TEST_TTY#/dev/}" ]; then
-	quiet
-	got=$($K cell-exec $U $U $K self </dev/console 2>&1)
-	[ "$?:$got" = "$tty_refusal" ] &&
-	    ok "nor with /dev/console, which is that terminal, as descriptor 0 ($got)" ||
-	    bad "entering a cell with /dev/console as descriptor 0: '$got'"
-	logged "the kernel logs it" \
-	    "cell: refused exec into cell [0-9]* $said uid $U: a terminal that a session controls is its descriptor 0\$"
+# /dev/console is no terminal of its own: at each use it stands for the
+# terminal the console is on, or the one its output was turned to. It
+# never passes, whatever it stands for now.
+got=$($K as-user $U $U $K self </dev/console 2>&1)
+[ "$(field cell "$got")" = 0 ] && [ "$(field fds "$got")" = 0,1,2 ] &&
+    ok "control: without a cell, a process keeps /dev/console as descriptor 0 ($got)" ||
+    bad "control: a process that keeps /dev/console as descriptor 0, without a cell: '$got': the next check shows nothing"
+quiet
+got=$($K cell-exec $U $U $K self </dev/console 2>&1)
+[ "$?:$got" = "$tty_refusal" ] &&
+    ok "with /dev/console as descriptor 0, nothing enters a cell ($got)" ||
+    bad "entering a cell with /dev/console as descriptor 0: '$got'"
+logged "the kernel logs it" \
+    "cell: refused exec into cell [0-9]* $said uid $U: the console is its descriptor 0\$"
+# The display's control device is marked as a terminal and is none; its
+# driver must not be asked for one (the kernel would stop). It is no
+# terminal of a session, so the process enters.
+if [ -c /dev/ttyCcfg ] && (: </dev/ttyCcfg) 2>/dev/null; then
+	got=$($K cell-exec $U $U $K self </dev/ttyCcfg 2>&1)
+	incell "$(field cell "$got")" &&
+	    ok "with the display's control device as descriptor 0 a process enters, and the kernel runs on ($got)" ||
+	    bad "entering a cell with the display's control device as descriptor 0: '$got'"
 else
-	untested "/dev/console as descriptor 0: the console is not the terminal the test was started from"
+	untested "the display's control device as descriptor 0: this machine has none that opens"
 fi
 # A terminal of the cell's own: the launcher makes a new pseudo-terminal,
 # which no session controls, and relays it; inside, the cell's first
@@ -647,7 +679,7 @@ t=${got#tty=/dev/}; t=${t%% *}
 c=${got#* ctty=}; c=${c%% *}
 n=${got#* cell=}; n=${n%% *}
 case $t in
-ttyp*) incell "$n" && [ "tty$c" = "$t" ] &&
+ttyp*) incell "$n" && { [ "$c" = "$t" ] || [ "tty$c" = "$t" ]; } &&
 	    ok "given a new terminal that no session controls, a process enters and makes it the controlling terminal of its session ($got)" ||
 	    bad "a cell with a terminal of its own: '$got'" ;;
 *)	bad "a cell with a terminal of its own: '$got'" ;;
@@ -882,7 +914,7 @@ gone() {
 	done
 	[ "$($K cell-count "$1")" = 0 ]
 }
-loops='for i in 1 2 3 4; do (while :; do /bin/sleep 600 & done) & done; wait'
+loops='for i in 1 2 3 4; do (while :; do /bin/sleep 36000 & done) & done; wait'
 $K cell-exec $U $U /bin/sh -c "$loops" >/dev/null 2>&1 &
 pf=$!
 sleep 2
@@ -917,7 +949,7 @@ else
 	bad "the second set of fork loops did not start in a cell: cell-of says '$G'"
 fi
 alive $pa && alive $pb && alive $pc && ok "the other cells were not touched" ||
-    bad "a process of another cell died too"
+    { bad "a process of another cell died too"; how_ended $pa; how_ended $pb; how_ended $pc; }
 got=$($K cell-exec $U $U $K cell-self 2>&1)
 incell "$got" && incell "$F" && [ "$got" -gt "$F" ] &&
     ok "a command started after the kill is in a new cell ($got), not in the killed one" ||

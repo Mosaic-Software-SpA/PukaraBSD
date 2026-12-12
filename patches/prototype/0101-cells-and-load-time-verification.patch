@@ -135,11 +135,15 @@ Decision FS (2026-12-10), at the exec that enters a cell:
   0, 1 or 2 ends, whoever set it (decision GL): a helper could have set
   the trace for it.
 - A process that keeps a terminal that a session controls as descriptor
-  0, 1 or 2 is refused (decision GN): either side of a pseudo-terminal,
-  and /dev/console for the terminal the console is on. The session is a
-  host session; its foreground group gets the terminal's signals. A
-  terminal no session controls passes, and the process, which leads its
-  session, can make it its own: that is how a cell is given a terminal.
+  0, 1 or 2 is refused (decision GN): either side of a pseudo-terminal
+  too. The session is a host session; its foreground group gets the
+  terminal's signals. A terminal no session controls passes, and the
+  process, which leads its session, can make it its own: that is how a
+  cell is given a terminal. /dev/console never passes: at each use it
+  stands for the terminal the console is on then, or the one its output
+  was turned to, so it can stand for a host session's terminal later
+  (a review found this, and that the driver of the display must not be
+  asked for the terminal of its control device: the kernel would stop).
   The SIGIO owner of a device that is no terminal is cleared like a
   socket's.
   The exec sleeps between that test and the entry: if a session takes
@@ -619,10 +623,10 @@ index 39298a6..8f7385a 100644
  	return (EPERM);
 diff --git a/sys/kern/kern_pukara.c b/sys/kern/kern_pukara.c
 new file mode 100644
-index 0000000..d68f64a
+index 0000000..c8b15f7
 --- /dev/null
 +++ b/sys/kern/kern_pukara.c
-@@ -0,0 +1,1235 @@
+@@ -0,0 +1,1259 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for, and
@@ -677,6 +681,8 @@ index 0000000..d68f64a
 +#include <crypto/sha2.h>
 +
 +#include <dev/cons.h>
++
++#include "wsdisplay.h"
 +
 +#include <uvm/uvm_extern.h>
 +#include <uvm/uvm_vnode.h>
@@ -939,35 +945,58 @@ index 0000000..d68f64a
 +}
 +
 +/*
-+ * The terminal behind a file, if the file is a terminal device (either
-+ * side of a pseudo-terminal too), or NULL. /dev/console is the terminal
-+ * the console is on (dev/cons.c). /dev/tty has none: it stands for the
-+ * controlling terminal of whoever uses it, and the process that enters
-+ * has none.
++ * What a file that a process would keep into a cell is, for decision GN:
++ *
++ * CELL_FD_OTHER	no terminal device;
++ * CELL_FD_TTY		a terminal device (either side of a pseudo-terminal
++ *			too) that no session controls;
++ * CELL_FD_HELD		one that a session controls;
++ * CELL_FD_CONSOLE	/dev/console, which is no terminal of its own: at
++ *			each use it stands for the terminal the console is
++ *			on then, or the one its output was turned to
++ *			(dev/cons.c). Whatever it stands for now, it can
++ *			stand for a terminal of a host session later, so it
++ *			never passes.
++ *
++ * /dev/tty has no terminal either: it stands for the controlling terminal
++ * of whoever uses it, and the process that enters has none. A driver's
++ * d_tty is asked only about a device that is open, as this one is. The
++ * display's control device is open-able and marked as a terminal, but is
++ * none, and wsdisplaytty() must not be asked about it.
 + */
-+static struct tty *
-+cell_file_tty(struct file *fp)
++#define	CELL_FD_OTHER	0
++#define	CELL_FD_TTY	1
++#define	CELL_FD_HELD	2
++#define	CELL_FD_CONSOLE	3
++
++static int
++cell_fd_kind(struct file *fp)
 +{
 +	struct vnode *vp;
++	struct tty *tp;
 +	dev_t dev;
 +
 +	if (fp->f_type != DTYPE_VNODE)
-+		return (NULL);
++		return (CELL_FD_OTHER);
 +	vp = fp->f_data;
 +	if (vp->v_type != VCHR)
-+		return (NULL);
++		return (CELL_FD_OTHER);
 +	dev = vp->v_rdev;
-+	if (major(dev) < nchrdev && cdevsw[major(dev)].d_open == cnopen) {
-+		if (constty != NULL)
-+			return (constty);
-+		if (cn_tab == NULL || cn_tab->cn_dev == NODEV)
-+			return (NULL);
-+		dev = cn_tab->cn_dev;
-+	}
-+	if (major(dev) >= nchrdev || cdevsw[major(dev)].d_type != D_TTY ||
-+	    cdevsw[major(dev)].d_tty == NULL)
-+		return (NULL);
-+	return ((*cdevsw[major(dev)].d_tty)(dev));
++	if (major(dev) >= nchrdev || cdevsw[major(dev)].d_type != D_TTY)
++		return (CELL_FD_OTHER);
++	if (cdevsw[major(dev)].d_open == cnopen)
++		return (CELL_FD_CONSOLE);
++	if (cdevsw[major(dev)].d_tty == NULL)
++		return (CELL_FD_TTY);
++#if NWSDISPLAY > 0
++	if (cdevsw[major(dev)].d_tty == wsdisplaytty &&
++	    (minor(dev) & 0xff) == 255)		/* ISWSDISPLAYCTL() */
++		return (CELL_FD_TTY);
++#endif
++	tp = (*cdevsw[major(dev)].d_tty)(dev);
++	if (tp != NULL && (tp->t_session != NULL || tp->t_pgrp != NULL))
++		return (CELL_FD_HELD);
++	return (CELL_FD_TTY);
 +}
 +
 +/*
@@ -984,8 +1013,7 @@ index 0000000..d68f64a
 +	struct process *pr = p->p_p;
 +	struct ucred *cred = p->p_ucred;
 +	struct file *fp;
-+	struct tty *tp;
-+	int fd, held, i;
++	int fd, i, kind;
 +
 +	if (cell_after_exec(pr) == 0)
 +		return (0);
@@ -1039,17 +1067,19 @@ index 0000000..d68f64a
 +	 * controlling side its input can be written. A terminal that no
 +	 * session controls passes: the process, which leads its session,
 +	 * can make it its own, and that is how a cell is given one.
++	 * /dev/console never passes (cell_fd_kind()).
 +	 */
 +	for (fd = 0; fd < 3; fd++) {
 +		if ((fp = fd_getfile(p->p_fd, fd)) == NULL)
 +			continue;
-+		tp = cell_file_tty(fp);
-+		held = (tp != NULL &&
-+		    (tp->t_session != NULL || tp->t_pgrp != NULL));
++		kind = cell_fd_kind(fp);
 +		FRELE(fp, p);
-+		if (held)
++		if (kind == CELL_FD_HELD)
 +			return (cell_refuse(p, "a terminal that a session "
 +			    "controls is its descriptor", fd, 0));
++		if (kind == CELL_FD_CONSOLE)
++			return (cell_refuse(p, "the console is its "
++			    "descriptor", fd, 0));
 +	}
 +	return (0);
 +}
@@ -1073,9 +1103,8 @@ index 0000000..d68f64a
 +	struct session *newsess;
 +	struct pgrp *newpgrp;
 +	struct file *fp;
-+	struct tty *tp;
 +	long none = 0;
-+	int fd;
++	int fd, kind;
 +
 +#ifdef KTRACE
 +	/*
@@ -1127,9 +1156,8 @@ index 0000000..d68f64a
 +			 * process is killed before it runs, as for a
 +			 * session that changed.
 +			 */
-+			tp = cell_file_tty(fp);
-+			if (tp != NULL &&
-+			    (tp->t_session != NULL || tp->t_pgrp != NULL)) {
++			kind = cell_fd_kind(fp);
++			if (kind == CELL_FD_HELD || kind == CELL_FD_CONSOLE) {
 +				log(LOG_WARNING, "cell: %s[%d] is killed as "
 +				    "it enters cell %u: a session took the "
 +				    "terminal that is its descriptor %d "
@@ -1141,7 +1169,7 @@ index 0000000..d68f64a
 +				    fp->f_type == DTYPE_PIPE ||
 +				    (fp->f_type == DTYPE_VNODE &&
 +				    ((struct vnode *)fp->f_data)->v_type ==
-+				    VCHR && cell_file_tty(fp) == NULL)) {
++				    VCHR && kind == CELL_FD_OTHER)) {
 +					fdpunlock(fdp);
 +					(void)(*fp->f_ops->fo_ioctl)(fp,
 +					    FIOSETOWN, (caddr_t)&none, p);
