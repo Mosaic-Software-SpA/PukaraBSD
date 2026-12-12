@@ -25,7 +25,7 @@
 #                               console is the display unless "set tty com0"
 #                               is typed at the boot loader's prompt, and
 #                               there is no login on the serial line; the
-#                               first boot is single-user (boot -s).
+#                               first boot is single-user (boot /bsd -s).
 #                               scripts/alpha/boot-test-noserial.py tests it.
 #
 # medium leaves, in build/work/image/: install-pukara.img,
@@ -835,7 +835,7 @@ def first_boot_single(name, passphrase):
                              f"its countdown); see {vm.log_path}")
         vm.sendline("set tty com0")
         vm.expect(r"boot> ", timeout=timeout(60))
-        vm.sendline("boot -s /bsd")
+        vm.sendline("boot /bsd -s")
         found = vm.expect([r"Enter pathname of shell", r"[\r\n]panic: ", r"ddb\{\d+\}> ", r"root device"],
                           timeout=timeout(1800))
         if found != 0:
