@@ -183,3 +183,31 @@ release(8) says), give make-release.py those sets in place of base80.tgz,
 and run the gate. Also: an objcopy for the boot blocks and the ramdisk
 makefiles without binutils-2.17 (llvm-objcopy is built, as strip), and
 the set lists. Not attempted.
+
+## After the trial: ld.so (decision GT, 2026-12-12)
+
+The maintainer chose that `ld.so` gets its own `memset` (decision GT).
+`patches/base-trial/0003-fi-ld.so-own-memset.patch` adds it to `util.c`,
+hidden and not in `Symbols.map`; `patches/base-trial/ldso-job.sh` builds
+`libexec/ld.so` three times in the builder (276 s in all):
+
+| Build | Result |
+|---|---|
+| As OpenBSD has it (the control) | links; no compile line has the option |
+| Patch 2 only (the option) | 23 compile lines with the option; `ld: error: undefined symbol: memset`, referenced by `loader.c:1122` and `library.c:101` |
+| Patches 2 and 3 | links; `memset` is `FUNC LOCAL HIDDEN`; no undefined symbol; the makefile's test program, which has the new `ld.so` as its dynamic linker, prints `ok!` |
+
+`library.o`, `loader.o` and `resolve.o` are the objects that call `memset`;
+`boot.o`, which runs before `ld.so` has relocated itself, does not.
+
+On the stage 1 image, in single-user mode on a throwaway layer, the new
+file took `/usr/libexec/ld.so`'s place: 19 dynamic programs of base
+(awk, perl with three modules, ssh, openssl, ldd, tmux, sed, sort, dig,
+sshd, vi, ftp, bc, file, signify, nc, tcpdump, gzip, doas) gave the same
+first lines of output as with OpenBSD's `ld.so` just before (three of
+them print nothing with the arguments used, under either).
+
+Not done: a boot to multi-user mode with it (the file is on the
+verification list by its hash); the archive `ld.so.a` that OpenBSD relinks
+`ld.so` from; a release that carries it; any measurement.
+

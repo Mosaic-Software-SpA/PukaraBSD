@@ -1,0 +1,31 @@
+PukaraBSD base trial patch 3: ld.so has its own memset
+
+Status: TRIAL ONLY, not part of the release. Decision GT (2026-12-12),
+after the finding of docs/research/trials/base-build.md: with patch 2 the
+compiler fills a large local variable by a call to memset(), and ld.so is
+linked without libc ("ld: error: undefined symbol: memset", from
+library.c).
+Applies to: OpenBSD 8.0 source (src.tar.gz), patch -p1 in /usr/src.
+
+--- a/libexec/ld.so/util.c
++++ b/libexec/ld.so/util.c
+@@ -113,3 +113,19 @@
+ 	_dl_arc4randombuf(&rnd, sizeof(rnd));
+ 	return (rnd);
+ }
++
++/*
++ * PukaraBSD trial (decision GT): with -ftrivial-auto-var-init=zero the
++ * compiler fills a large local variable by a call to memset(), and ld.so
++ * is linked without libc. This one is ld.so's own and is not exported
++ * (Symbols.map does not name it, and it is hidden). -fno-builtin, which
++ * ld.so is compiled with, keeps the compiler from turning the loop of
++ * _dl_memset() back into a call to memset().
++ */
++void *memset(void *, int, size_t) __attribute__((visibility("hidden")));
++
++void *
++memset(void *dst, int c, size_t n)
++{
++	return (_dl_memset(dst, c, n));
++}
