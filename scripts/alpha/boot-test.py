@@ -27,7 +27,8 @@
 #                                 shell stops the next boot of /bsd, which names it
 #   vexec-fail-closed             CM: each other failure of rc.vexec stops /bsd in
 #                                 single-user mode with its own message; then /bsd
-#                                 boots to login: again (and GM: / immutable again)
+#                                 boots to login: again; GM: / cleared from the
+#                                 last /bsd.base shell is immutable again after it
 # --only takes these names, and "gates" or "prototypes" for all of a kind. A
 # step that needs the logged-in guest brings boot and shutdown with it.
 #
@@ -1492,7 +1493,7 @@ def stopped_before_daemons(shell, checks, console, what):
     checks.check(level.strip() == "0", f"{what}: securelevel {level.strip()} in the single-user shell")
 
 
-def vexec_base_shell(run, label, fresh, commands, checks):
+def vexec_base_shell(run, label, fresh, commands, checks, extra=None):
     """Boot /bsd.base to its single-user shell, run each (command, what,
     wanted) in it, power off. A command must exit 0 and print `wanted`.
     Returns (all ran and printed what they must, the shell's log)."""
@@ -1513,6 +1514,8 @@ def vexec_base_shell(run, label, fresh, commands, checks):
             good = good and done
             if not done:
                 checks.bad(f"{what}: `{command}` exit {status}: {last_line(output)}")
+        if extra and good:
+            good = extra(shell, checks)
         halt(run, vm)
     except GuestEnded as error:
         if error.reason:
@@ -1603,6 +1606,44 @@ def vexec_control(run, label, checks, extra=None):
     return shell.take()
 
 
+# Decision GM: the root directory is immutable, and an upgrade must clear the
+# flag from a kernel that runs at securelevel 0. The last shell of /bsd.base
+# above shows that route: the flag refuses a new name in / even there (the
+# control), it can be cleared, and then a file can be made and removed in /.
+# The flag is left cleared; the control boot of /bsd that follows must find
+# it set again (rc.securelevel). Every earlier step ran with / immutable.
+UPGRADE_PROBE = "/boot-test-upgrade"
+SCHG = re.compile(r"\bschg\b")
+
+
+def upgrade_route(shell, checks):
+    _, before = shell.out("ls -ldo /")
+    if not SCHG.search(before):
+        checks.bad(f"GM: / is not immutable at the start: {last_line(before)}")
+        return False
+    status, output = shell.out(f"touch {UPGRADE_PROBE} 2>&1; test ! -e {UPGRADE_PROBE}")
+    if status != 0 or "Operation not permitted" not in output:
+        checks.bad(f"GM: with the flag on / a new file in / was not refused (exit {status}: {last_line(output)})")
+        return False
+    status, output = shell.out(f"chflags noschg / && touch {UPGRADE_PROBE} && test -f {UPGRADE_PROBE} && "
+                               f"rm {UPGRADE_PROBE} && test ! -e {UPGRADE_PROBE} && sync && ls -ldo /")
+    if status != 0 or SCHG.search(last_line(output)):
+        checks.bad(f"GM: the upgrade's route failed (exit {status}: {last_line(output)})")
+        return False
+    checks.ok(f"GM: at securelevel 0 a new file in / is refused while / is immutable, and after "
+              f"chflags noschg / one was made and removed; / left without the flag ({last_line(output)})")
+    return True
+
+
+def root_flag_back(shell, checks):
+    """GM: after the boot of /bsd, rc.securelevel has set the flag on / again."""
+    _, after = shell.out("ls -ldo /")
+    _, flagged = shell.out("find / -prune -flags -schg")
+    back = bool(SCHG.search(last_line(after))) and flagged.strip() == "/"
+    checks.check(back, f"GM: / has its flag again after the boot to login: ({last_line(after)})" if back
+                 else f"GM: / is still not immutable after a boot to login: ({last_line(after)})")
+
+
 def vexec_attempt(run, label, fresh=False):
     checks, logs = Checks(), []
     # etc-fail-closed leaves its changed file on this run's layer: undo it
@@ -1625,10 +1666,11 @@ def vexec_attempt(run, label, fresh=False):
         undo = [(back, f"{what}: the undo from /bsd.base", "BACK" if back == KCTL_BACK else "RESTORED=")]
     else:
         good, log = vexec_base_shell(run, f"{label}-undo", False, undo + [
-            ([f"rm -rf {VEXEC_SAVE} && echo CLEAN"], "removing the saved copies", "CLEAN")], checks)
+            ([f"rm -rf {VEXEC_SAVE} && echo CLEAN"], "removing the saved copies", "CLEAN")], checks,
+            upgrade_route)
         logs.append(log)
         if good:
-            logs.append(vexec_control(run, f"{label}-control", checks))
+            logs.append(vexec_control(run, f"{label}-control", checks, root_flag_back))
     result, note = checks.outcome()
     return result, note, "\n".join(log for log in logs if log)
 
