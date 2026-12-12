@@ -675,7 +675,9 @@ fi
 # process takes it as its controlling terminal. The shell in the cell says
 # which terminal it has, which one controls it, and its cell.
 got=$($K cell-exec -t $U $U /bin/sh -c 'echo "tty=$(tty) ctty=$(ps -o tty= -p $$ | tr -d " ") cell=$('"$K"' cell-self)"' </dev/null 2>&1 | tr -d '\r')
-t=${got#tty=/dev/}; t=${t%% *}
+# The line may come after others that the terminal relayed.
+got=$(echo "$got" | grep 'tty=/dev/' | tail -n 1)
+t=${got#*tty=/dev/}; t=${t%% *}
 c=${got#* ctty=}; c=${c%% *}
 n=${got#* cell=}; n=${n%% *}
 case $t in
