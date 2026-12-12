@@ -638,9 +638,13 @@ def etc_class(rows, path):
 # Decision FU: the places outside /etc that a second signed table covers,
 # because a line in a file there gives root at boot or at login: root's
 # home directory, the crontabs and the jobs of at(1). "fixed": the
-# directory itself is made immutable too; cron(8) makes its socket in the
-# other two.
-PATHS_ROOTS = (("/root", True), ("/var/cron/tabs", False), ("/var/cron/atjobs", False))
+# directory itself is made immutable too, at every boot (rc.securelevel),
+# so that root on a running host cannot add a crontab or a job of at(1)
+# that would run until the next boot's check. cron(8) of OpenBSD 8.0 keeps
+# its socket in /var/run (cron.sock), and nothing in the boot writes in
+# these directories. The socket class below is from older cron(8), and
+# nothing can be made there while the directory is immutable.
+PATHS_ROOTS = (("/root", True), ("/var/cron/tabs", True), ("/var/cron/atjobs", True))
 PATHS_SOCKET = "/var/cron/tabs/.sock"
 # Decision GO: every directory under a checked place (the place itself
 # too) is in its table with owner, group and mode, from the sets (or, for a

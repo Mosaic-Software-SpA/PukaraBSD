@@ -213,6 +213,34 @@ else
 	refused "adding a line to /root/.profile" sh -c 'echo "/tmp/x" >>/root/.profile'
 	refused "a new file in /root" touch /root/.kshrc
 	refused "a new file in /root/.ssh" touch /root/.ssh/authorized_keys2
+	# The crontabs and the jobs of at(1): both directories are immutable
+	# from the boot on, so nobody adds a crontab or a job that would run
+	# until the next boot stops for it. The user is the first ordinary
+	# one, or nobody where there is none.
+	for d in /var/cron/tabs /var/cron/atjobs; do
+		[ "$(find $d -prune -flags -schg)" = $d ] && ok "$d is immutable" ||
+		    wrong "$d is not immutable"
+	done
+	user=$(awk -F: '$3 >= 1000 && $3 < 60000 { print $1; exit }' /etc/passwd)
+	[ -n "$user" ] || user=nobody
+	echo '* * * * * /tmp/planted' >"$scratch/crontab"
+	refused "crontab -u $user by root" crontab -u $user "$scratch/crontab"
+	[ -e /var/cron/tabs/$user ] && wrong "/var/cron/tabs/$user exists after crontab -u"
+	refused "a new file in /var/cron/tabs" touch /var/cron/tabs/planted
+	rm -f /var/cron/tabs/planted
+	refused "a job of at(1)" sh -c 'echo /tmp/planted | at now + 1 hour'
+	[ -z "$(ls -A /var/cron/atjobs)" ] || wrong "/var/cron/atjobs is not empty: $(ls -A /var/cron/atjobs | tr '\n' ' ')"
+	# The control: root's own crontab is still there to read, and cron runs.
+	if out=$(crontab -l 2>&1) && [ -n "$out" ]; then
+		ok "control: crontab -l shows root's crontab ($(echo "$out" | grep -c .) lines)"
+	else
+		wrong "control: crontab -l does not work: $(echo "$out" | tail -1)"
+	fi
+	if pid=$(pgrep -x cron); then
+		ok "control: cron runs (pid $(echo $pid))"
+	else
+		wrong "control: cron does not run"
+	fi
 	refused "removing /etc/services" rm /etc/services
 	refused "renaming /etc/master.passwd" mv /etc/master.passwd /etc/master.passwd.x
 	refused "pointing /etc/localtime elsewhere" ln -sf /usr/share/zoneinfo/GMT /etc/localtime

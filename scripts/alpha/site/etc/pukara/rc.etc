@@ -303,9 +303,8 @@ flag)
 		[ "$2" = all ] || continue
 		# Every directory below one the table names, so that none can
 		# be moved aside and made again; and the named directory
-		# itself where its ROOT line says "fixed". /etc is not:
-		# resolvd(8) makes resolv.conf anew there. Nor are cron's
-		# directories, where cron(8) makes its socket.
+		# itself where its ROOT line says "fixed" (/root and cron's
+		# two). /etc is not: resolvd(8) makes resolv.conf anew there.
 		find $dirs -mindepth 1 -type d ! -flags -schg -exec chflags schg {} + || {
 			echo "pukara: cannot make the directories below $dirs immutable"
 			status=1
