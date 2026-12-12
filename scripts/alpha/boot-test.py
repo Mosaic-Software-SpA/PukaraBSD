@@ -29,6 +29,9 @@
 #                                 single-user mode with its own message; then /bsd
 #                                 boots to login: again; GM: / cleared from the
 #                                 last /bsd.base shell is immutable again after it
+#   kernel-log-rotation           GP: a record of refusals over 1 MiB is moved
+#                                 aside at the next boot, immutable, and a new
+#                                 append-only one takes refusals
 # --only takes these names, and "gates" or "prototypes" for all of a kind. A
 # step that needs the logged-in guest brings boot and shutdown with it.
 #
