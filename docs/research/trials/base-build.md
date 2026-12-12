@@ -88,13 +88,98 @@ lldb 552k, lld 91k (about 3,950 `.cpp` names in `gnu/usr.bin/clang/*/Makefile`).
   about 2,380k lines at bin+sbin's rate (1.33 s per 1000) about 3,200 s;
   libc++ and the rest of gnu/lib, share, includes, installs, make obj
   about 2,000 s. **About 2.8 hours**, *estimate*. The job's own crude stop
-  rule (24 times libc's time) said 6.8 hours and stopped the first run;
-  that rule treats all code as library code built three times, so it is
-  the upper bound. Run again without the rule, see part 3.
+  rule (24 times libc's time) said 24,432 s, 6.8 hours, and stopped the
+  measuring run; that rule treats all code as library code built three
+  times, so it is an upper bound. My decision: build anyway (third run,
+  `MEASURE=no`).
 - The compiler alone: 3,950 C++ files at LLVMSupport's 4.3 s per file is
   4.7 hours; the built LLVM/clang/lld/lldb lines at its 9.7 s per 1000
   lines (about 3.5M of the 4.6M are built, *guess*) is 9.5 hours. **About
   5 to 9.5 hours**, *estimate*; a whole `make build` **about 8 to 12
   hours** here.
 
-(Part 3 below.)
+## Part 3, the trial build (third run: 7,084 s in the guest, status 1)
+
+How (`patches/base-trial/job.sh`): pristine src and sys (hashes checked
+against SHA256.lock), `make obj` as release(8) says, patches 0001 and
+0002, the patched `share/mk` installed into the guest's /usr/share/mk
+(the first step of `make build`; the guest is a throwaway layer). The
+guest's libreadline (.so, .a), libiberty.a, /usr/include/readline and the
+texinfo programs were moved away, so nothing could use them by accident;
+libiberty.so stayed because the guest's own objcopy needs it. The
+compiler ran as `cc --sysroot=DESTDIR` (as OpenBSD's Makefile.cross
+does); DESTDIR started with a copy of the guest's /usr/lib, which the
+install of lib/ replaced. Then per top directory `make -j6` and `make
+install DESTDIR=...`: includes, lib, gnu/lib, bin, libexec, sbin,
+usr.bin, usr.sbin, share, games, gnu/usr.bin/cvs, gnu/usr.bin/perl,
+gnu/usr.sbin, sys. Not built: gnu/usr.bin/clang (the compiler, lld,
+lldb), etc/ (`make distribution`), the release.
+
+Stage times (`times.txt`, seconds): includes 111, lib 3104 ok, gnu/lib
+608 ok, bin 106 ok, libexec 27 FAILED, sbin 346 ok, usr.bin 33 FAILED,
+usr.sbin 1620 ok, share 69 ok, games 156 ok, cvs 0 FAILED, perl 0
+FAILED, gnu/usr.sbin 12 ok, sys 248 FAILED.
+
+Where it stopped and why:
+- **libexec, ld.so** (`stage-libexec.log`, line 77): `ld: error:
+  undefined symbol: memset`. With the option the compiler zeroes large
+  local arrays by a call to memset, and ld.so is linked without libc.
+  A consequence of FI: ld.so needs either its own memset or the option
+  off (`AUTOVARINIT=` in its Makefile). Not decided here.
+- **usr.bin, bgplg/bgplgsh** (`stage-usr.bin.log`, line 68): `fatal error:
+  'readline/readline.h' file not found`. bgplgsh links libedit, but at
+  build time it takes the headers in /usr/include/readline, which came
+  from gnu/lib/libreadline. A consequence of FF found by the build, not
+  by the reading: a fix is needed for bgplgsh before libreadline can go
+  (for example installing libedit's readline.h there; lib/libedit has a
+  readline/ directory whose SUBDIR line is commented out). usr.bin
+  stopped there (make without -k), so ssh, sftp, bc, ftp and the other
+  programs after it were not built.
+- **cvs and perl**: `make: no target to make.` The job's fault: these use
+  Makefile.bsd-wrapper, which the job did not name. Not built.
+- **sys** (`stage-sys.log`, line 1143): `sh: DESTDIR/dev/MAKEDEV: No such
+  file or directory` while installing stand/vmboot. The job's fault: the
+  DESTDIR had no `make distribution`. The boot blocks compiled before it
+  (with the guest's objcopy, which needs libiberty.so).
+
+FI evidence (`autoinit-count.txt`): compile lines 9,941; with
+`-ftrivial-auto-var-init=zero` 9,199; without 742. All 742 are under
+sys/ (the boot blocks, which set their own CFLAGS, and the kernels that
+`sys/arch/amd64/compile` builds with OpenBSD's unpatched kernel makefile,
+without patch 0004). C++ compile lines (libc++, libc++abi): 227, all 227
+with the option, so the compiler accepts it for C++. The probe
+(`probe.txt`) is NOT valid: the job asked make for CFLAGS with `make -V
+CFLAGS`, which gave the unexpanded text, so the probe's compiles failed
+(`job.log`: "no such file or directory: '${PIPE}'"); its "unclear" lines
+show nothing. A zeroed variable in a built program is therefore not
+shown by this trial; only the compile lines are.
+
+FF evidence: `three-in-logs.txt` lists no `-lreadline`, `-liberty`,
+`makeinfo` or `install-info` in the build logs of the stages that ran
+(0 lines). `needed-three.txt`: 0 files in the
+DESTDIR need libreadline or libiberty (readelf -d). The control of that
+check is broken: bc was not built (usr.bin stopped), so "libedit among
+bc's libraries: 0" shows nothing. Of the asked programs only bin/sh,
+bin/ksh, bin/ls (and sbin/fdisk) were built; ssh, sftp, bc, ftp were not.
+
+DESTDIR against base80.tgz (`dest-files.txt`; 7,406 paths in base80,
+10,566 in DESTDIR): in base80 only, 2,923 paths, mostly what was not
+built (usr/libdata 2,249: perl; usr/bin 318, usr/libexec 61, usr/sbin
+sshd and makewhatis: the stopped stages; etc/ 170 and var/: no `make
+distribution`); and the expected ones: libiberty.so.13.0,
+libreadline.so.6.0, usr/share/texinfo (4). In DESTDIR only: 6,083,
+mostly usr/include (5,708) and the static libraries (usr/lib 233) of the
+comp set, usr/games (game set), var/db/libc.tags, /sys (kernel sources
+link). /usr/include/readline is in DESTDIR as an empty directory, from
+mtree. No other difference was looked at; the comparison is not a test
+of FF, because half of base was not built.
+
+## What it would take to boot-test it
+
+Finish the build (fix the two findings above, run the wrappers with
+-f Makefile.bsd-wrapper, `make distribution` into the DESTDIR), make the
+sets from the DESTDIR (`etc/make release` with a noperm filesystem, as
+release(8) says), give make-release.py those sets in place of base80.tgz,
+and run the gate. Also: an objcopy for the boot blocks and the ramdisk
+makefiles without binutils-2.17 (llvm-objcopy is built, as strip), and
+the set lists. Not attempted.
