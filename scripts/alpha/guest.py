@@ -293,9 +293,29 @@ class Guest:
                 raise
             except GuestError:
                 continue
-            self.send("\r")
+            self.end_loader_line()
             return attempt
         raise GuestError(f"{self.name}: the boot loader never showed the typed line {command!r}; see {self.log_path}")
+
+    def end_loader_line(self, tries=5):
+        """End the line the boot loader has just echoed, and see the loader
+        take it: it starts a new line at once. The key that ends the line
+        was lost once too (a session of 2026-12-12: "boot -s" echoed whole,
+        then nothing for the 45 minutes the script waited), so it is sent
+        again until the loader moves on. Returns the number of times it was
+        sent."""
+        for sent in range(1, tries + 1):
+            self.send("\r")
+            try:
+                # Not scaled, like the echo: the new line is there at once.
+                self.expect(rb"[\r\n]", timeout=3)
+            except GuestEnded:
+                raise
+            except GuestError:
+                continue
+            return sent
+        raise GuestError(f"{self.name}: the boot loader showed the typed line and did not take its end, "
+                         f"sent {tries} times; see {self.log_path}")
 
     def boot_prompt_serial(self, timeout=300):
         """At the OpenBSD boot loader's prompt, move the console to the first

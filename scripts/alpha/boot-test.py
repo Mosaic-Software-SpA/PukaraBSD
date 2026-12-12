@@ -763,7 +763,9 @@ def type_at_loader(run, vm, command, seen):
     seconds), after which it would boot /bsd; once, on a busy host, the
     whole line never reached the loader (run gate-b3: no echo, and /bsd
     booted), so the line is typed again until the loader shows it. Control-U
-    first: the loader's own "erase the line", for what an earlier try left."""
+    first: the loader's own "erase the line", for what an earlier try left.
+    The key that ends the line is sent until the loader starts a new line
+    (Guest.end_loader_line())."""
     wanted = re.compile(re.escape(command.encode()))
     for attempt in range(1, 11):
         vm.send("\x15" + command)
@@ -778,7 +780,9 @@ def type_at_loader(run, vm, command, seen):
         if index == 0:
             if attempt > 1:
                 seen.append(f"the boot loader showed the typed line at try {attempt}")
-            vm.send("\r")
+            sent = vm.end_loader_line()
+            if sent > 1:
+                seen.append(f"the boot loader took the end of the typed line at try {sent}")
             return
         if index == 1:
             raise GuestError(f"{vm.name}: the boot loader took no key in its countdown and started "
