@@ -14,11 +14,15 @@
 # the boot loader's prompt (the loader itself shows on the serial line
 # through the firmware): the kernel's and /etc/rc's messages then come on the
 # serial line, which shows the boot passing the check of /etc and reaching
-# multi-user mode. For commands, root logs in on the display (ttyC0) through
-# QEMU's keyboard (QMP send-key; nothing typed there is logged) and starts
-# getty on the serial line by hand; root then logs in there as boot-test.py
-# does. Nothing on the disk is changed for that: the image runs on a
-# copy-on-write layer, deleted at the end unless --keep.
+# multi-user mode. For the checks, root logs in on the display (ttyC0)
+# through QEMU's keyboard (QMP send-key; nothing typed there is logged) and
+# types ONE command line there whose output goes to the serial line between
+# two markers (FROM_DISPLAY); only that is read back. No shell reads the
+# serial line: a getty there refuses root (tty00 is not secure in /etc/ttys),
+# and shells started on it never answered (runs 20261212T173141Z and
+# 20261212T174521Z). Nothing on the disk is changed for that: the image runs
+# on a copy-on-write layer, deleted at the end unless --keep. A screen dump
+# is taken only after the screen is cleared, so it never shows the password.
 #
 # Output: one line per step, PASS or FAIL (a SKIP only when a check could
 # not run), in build/logs/boot-test-noserial-RUN.txt with every command and
@@ -59,7 +63,6 @@ SECRETS = os.path.join(guest.IMAGES, "pukara-noserial-secrets")
 BOOT_CONF = "/etc/boot.conf"
 # The end of /etc/rc: its last message, then date(1).
 RC_DONE = re.compile(rb"starting local daemons:[^\n]*\n[^\n]*\b\d\d:\d\d:\d\d\b[^\n]*\d{4}\r*\n")
-TERM_ASK = re.compile(rb"TERM = \(\S*\) ")
 
 
 class DisplayGuest(guest.Guest):
@@ -69,6 +72,13 @@ class DisplayGuest(guest.Guest):
     def __init__(self, *args, qmp_path, **kwargs):
         super().__init__(*args, **kwargs)
         self.qmp_path = qmp_path
+        self.no_prompt = False
+
+    def shell_prompt(self, timeout=60):
+        # The shell on tty00 prints no prompt: the markers of each command
+        # (guest.Guest.output) frame what it printed.
+        if not self.no_prompt:
+            super().shell_prompt(timeout)
 
     def command(self):
         args = super().command()
@@ -124,7 +134,7 @@ class QMP:
 
 # A US keyboard: the character, and QEMU's key codes for it.
 SHIFTED = {"_": "minus", "<": "comma", ">": "dot", "&": "7", "(": "9", ")": "0", '"': "apostrophe",
-           "|": "backslash", "$": "4", "?": "slash", ":": "semicolon"}
+           "|": "backslash", "+": "equal", "^": "6", "*": "8", "$": "4", "?": "slash", ":": "semicolon"}
 PLAIN = {" ": "spc", "\n": "ret", "-": "minus", "/": "slash", ".": "dot", "=": "equal", "'": "apostrophe",
          ";": "semicolon", ",": "comma", "\\": "backslash"}
 
@@ -217,43 +227,40 @@ def boot_multi_user(run, qmp_path):
     return vm, console, seen
 
 
-def serial_login(run, vm, qmp, label):
-    """Log in as root on the display and start getty on the serial line,
-    then log in there. Tried three times (the display's getty may not be up
-    yet); on failure the screen is dumped beside the console log."""
-    command = "(/usr/libexec/getty std.9600 tty00 &)\n"
-    for attempt in range(1, 4):
-        time.sleep(run.t(10))
-        type_on_display(qmp, "root\n")
-        time.sleep(run.t(5))
-        type_on_display(qmp, run.password + "\n")
-        time.sleep(run.t(10))
-        type_on_display(qmp, command)
+# Typed on the display after the login; everything it prints goes to tty00.
+# check-etc.sh's status is its own (printed before tail runs); the line
+# must stay under the terminal's 255 characters.
+FROM_DISPLAY = ("(echo PKR''B1;ls -lo /etc/boot.conf;wc -c </etc/boot.conf;sysctl kern.securelevel;"
+                "grep -E '^(console|tty00)' /etc/ttys;sh /usr/pukara/libexec/check-etc.sh >/tmp/c 2>&1;"
+                "echo \"status $?\";tail -n 3 /tmp/c;echo PKR''B2)>/dev/tty00 2>&1")
+BLOCK = re.compile(rb"PKRB1\r*\n(.*?)PKRB2", re.S)
+
+
+def from_display(run, vm, qmp, label):
+    """Log in as root on the display, type FROM_DISPLAY, and return what it
+    wrote to the serial line. Once only: a retry could type the password
+    at a shell. On failure the screen is cleared and dumped."""
+    time.sleep(run.t(10))
+    type_on_display(qmp, "root\n")
+    time.sleep(run.t(5))
+    type_on_display(qmp, run.password + "\n")
+    time.sleep(run.t(10))
+    type_on_display(qmp, FROM_DISPLAY + "\n")
+    try:
+        vm.expect(BLOCK, timeout=run.t(1800))
+    except GuestEnded:
+        raise
+    except GuestError:
+        shot = os.path.join(guest.LOGS, f"{label}-screen.ppm")
         try:
-            vm.expect(bt.LOGIN, timeout=run.t(60))
-        except GuestEnded:
-            raise
+            type_on_display(qmp, "clear\n")
+            time.sleep(run.t(3))
+            qmp.execute("screendump", {"filename": shot})
         except GuestError:
-            shot = os.path.join(guest.LOGS, f"{label}-screen-{attempt}.ppm")
-            try:
-                qmp.execute("screendump", {"filename": shot})
-            except GuestError:
-                pass
-            continue
-        vm.sendline("root")
-        vm.expect(rb"Password:", timeout=run.t(300))
-        vm.send_secret(run.password + "\r")
-        index = vm.expect([rb"Login incorrect", TERM_ASK, rb"# "], timeout=run.t(300))
-        if index == 0:
-            raise GuestError("root could not log in on the serial line")
-        if index == 1:
-            vm.sendline("vt220")
-            vm.expect(rb"# ", timeout=run.t(120))
-        vm.sendline("set +o emacs +o vi; PS1='PKR''> '")
-        vm.shell_prompt(run.t(120))
-        return attempt
-    raise GuestError(f"no login: on the serial line after 3 tries on the display; screen dumps in "
-                     f"{bt.rel(guest.LOGS)}/{label}-screen-N.ppm")
+            pass
+        raise GuestError("the command typed on the display wrote nothing between its markers to the serial "
+                         f"line; screen (cleared first) in {bt.rel(shot)}")
+    return bt.clean(vm.child.match.group(1))
 
 
 def check(run):
@@ -299,38 +306,38 @@ def check(run):
 
         qmp = QMP(qmp_path)
         try:
-            attempt = serial_login(run, vm, qmp, f"boot-test-noserial-{run.stamp}")
+            text = from_display(run, vm, qmp, f"boot-test-noserial-{run.stamp}")
         except GuestError as error:
-            run.add("noserial-login", bt.FAIL, str(error))
+            run.add("noserial-display", bt.FAIL, str(error))
             return 1
-        run.add("noserial-login", bt.PASS, f"root logged in on the display (try {attempt}), started getty on "
-                "tty00 and logged in there")
-
-        shell = bt.Shell(run, vm)
-        checks = bt.Checks(shell)
-        _, conf = shell.out(f"stat -f 'size=%z flags=%Sf' {BOOT_CONF}")
-        shell.out(f"ls -lo {BOOT_CONF}")
-        found = re.search(r"size=(\d+) flags=(\S*)", conf)
-        checks.check(bool(found) and found.group(1) == "0", f"{BOOT_CONF} is there and empty ({conf.strip()})"
-                     if found and found.group(1) == "0" else f"{BOOT_CONF} is not an empty file: {conf.strip()!r}")
-        checks.check(bool(found) and "schg" in found.group(2).split(","), f"{BOOT_CONF} is immutable (schg)"
-                     if found and "schg" in found.group(2).split(",") else f"{BOOT_CONF} is not immutable")
-        # The control: the case under test is real. The installer was told
-        # no serial console, so it left the serial line without a login.
-        _, ttys = shell.out("grep -E '^(console|tty00)[[:space:]]' /etc/ttys")
-        off = re.search(r"^tty00\s.*\boff\b", ttys, re.M) and re.search(r"^console\s.*\boff\b", ttys, re.M)
-        checks.check(bool(off), "control: /etc/ttys has no login on tty00 or console: the installer was told "
-                     "of no serial console" if off else f"/etc/ttys enables the serial line: {ttys.strip()!r}")
-        _, level = shell.out("sysctl -n kern.securelevel")
-        checks.check(level.strip() == "2", f"securelevel {level.strip()}")
+        run.add("noserial-display", bt.PASS, "root logged in on the display and the command typed there wrote "
+                "its block to the serial line", "typed on the display (blind): root, the password, then\n"
+                + FROM_DISPLAY + "\nread back on the serial line:\n" + text)
+        checks = bt.Checks()
+        listed = re.search(r"^\S+\s+\d+\s+\S+\s+\S+\s+(\S+)\s+(\d+)\s.*/etc/boot\.conf$", text, re.M)
+        size = re.search(r"^\s*(\d+)\s*$", text, re.M)
+        good = bool(listed) and "schg" in listed.group(1).split(",") and listed.group(2) == "0"
+        checks.check(good, f"{BOOT_CONF} immutable and empty: {listed.group(0).strip()!r}" if good
+                     else f"{BOOT_CONF} is not listed with schg and 0 bytes: {listed.group(0) if listed else text!r}")
+        checks.check(bool(size) and size.group(1) == "0", f"wc -c says {size.group(1) if size else '?'} bytes")
+        checks.check("kern.securelevel=2" in text, "kern.securelevel=2" if "kern.securelevel=2" in text
+                     else "kern.securelevel is not 2")
+        off = re.search(r"^tty00\s.*\boff\b", text, re.M) and re.search(r"^console\s.*\boff\b", text, re.M)
+        checks.check(bool(off), "control: /etc/ttys has no login on tty00 or console (the installer was told of "
+                     "no serial console)" if off else "control: /etc/ttys enables the serial line")
         result, note = checks.outcome()
-        run.add("noserial-boot-conf", result, note, shell.take())
-
-        status, output = shell.out("sh /usr/pukara/libexec/check-etc.sh </dev/null 2>&1", timeout=1800)
-        result, note = bt.delegated(status, output)
-        run.add("noserial-check-etc", result, note, shell.take())
-
-        run.add("noserial-shutdown", bt.PASS, f"QEMU exited {bt.halt(run, vm)} s after halt -p")
+        run.add("noserial-boot-conf", result, note)
+        status = re.search(r"^status (\d+)$", text, re.M)
+        tail = [l.strip() for l in text.splitlines() if l.strip()]
+        last = tail[-1] if status and tail[-1] != status.group(0) else "(nothing after the status)"
+        run.add("noserial-check-etc", bt.PASS if status and status.group(1) == "0" else bt.FAIL,
+                f"check-etc.sh {status.group(0) if status else 'printed no status'}: {last}")
+        started = time.time()
+        type_on_display(qmp, "halt -p\n")
+        vm.wait_exit(run.t(300))
+        reason = vm.abnormal_end()
+        run.add("noserial-shutdown", bt.FAIL if reason else bt.PASS,
+                reason or f"QEMU exited {bt.since(started)} s after halt -p typed on the display")
     finally:
         if qmp:
             qmp.close()
