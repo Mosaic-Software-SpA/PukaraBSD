@@ -15,6 +15,18 @@
 #                               the medium whose site set was changed
 #   make-image.py all           the three, in that order
 #   --timeout-scale N           multiply every timeout by N
+#   install --no-serial-console as on a machine without a serial console: the
+#                               installer is told not to make com0 the
+#                               default console, so it writes no
+#                               /etc/boot.conf and install.site makes an empty
+#                               one (decision GD). The image gets its own
+#                               names, pukara-noserial*, beside the normal
+#                               one, which stays as it is. Its kernel's
+#                               console is the display unless "set tty com0"
+#                               is typed at the boot loader's prompt, and
+#                               there is no login on the serial line; the
+#                               first boot is single-user (boot -s).
+#                               scripts/alpha/boot-test-noserial.py tests it.
 #
 # medium leaves, in build/work/image/: install-pukara.img,
 # install-pukara-tampered.img, medium.txt (what went onto them) and
@@ -84,6 +96,12 @@ DISK = os.path.join(guest.IMAGES, "pukara.qcow2")
 VARS = os.path.join(guest.IMAGES, "pukara-vars.fd")
 SECRETS_DIR = os.path.join(guest.IMAGES, "pukara-secrets")
 IMAGE_TXT = os.path.join(guest.IMAGES, "pukara-image.txt")
+
+# The answers about the console. Without the serial console the installer
+# writes no /etc/boot.conf and leaves the serial line without a login.
+CONSOLE_ANSWERS = "Change the default console to com0 = yes\nWhich speed should com0 use = 115200\n"
+NO_SERIAL_ANSWERS = "Change the default console to com0 = no\n"
+NO_SERIAL_MADE = "install.site: an empty /etc/boot.conf made"
 
 SITE = f"site{SHORT}.tgz"
 DISK_SIZE = "24G"
@@ -574,7 +592,7 @@ def medium(args):
 
 # ---- install ----------------------------------------------------------------------
 
-def response_file(password, passphrase):
+def response_file(password, passphrase, serial=True):
     """The answers, keyed by the start of each question (install.sub matches a
     key against the question, case-blind, at word boundaries; each line
     answers once, so the layout question that comes twice has two lines). A
@@ -588,9 +606,7 @@ Public ssh key for root account = none
 Start sshd(8) by default = no
 Do you expect to run the X Window System = no
 Do you want the X Window System to be started by xenodm = no
-Change the default console to com0 = yes
-Which speed should com0 use = 115200
-Setup a user = no
+{CONSOLE_ANSWERS if serial else NO_SERIAL_ANSWERS}Setup a user = no
 What timezone are you in = UTC
 Which disk is the root disk = sd0
 Encrypt the root disk with a (p)assphrase or (k)eydisk = p
@@ -608,12 +624,12 @@ Set name(s) = +site*
 """
 
 
-def handover_disk(work, password, passphrase):
+def handover_disk(work, password, passphrase, serial=True):
     """The response file on a small raw disk, as builder.py hands it over.
     Both hold the secrets: owner-only, and removed after the install."""
     os.makedirs(work, mode=0o700)
     conf = os.path.join(work, "install.conf")
-    write_private(conf, response_file(password, passphrase))
+    write_private(conf, response_file(password, passphrase, serial))
     disk = os.path.join(work, "handover.img")
     old = os.umask(0o077)
     try:
@@ -787,7 +803,61 @@ def print_lines(title, lines):
         print(f"    {line}")
 
 
+def no_serial_names():
+    """--no-serial-console: the image and its files under their own names."""
+    global DISK, VARS, SECRETS_DIR, IMAGE_TXT
+    DISK = os.path.join(guest.IMAGES, "pukara-noserial.qcow2")
+    VARS = os.path.join(guest.IMAGES, "pukara-noserial-vars.fd")
+    SECRETS_DIR = os.path.join(guest.IMAGES, "pukara-noserial-secrets")
+    IMAGE_TXT = os.path.join(guest.IMAGES, "pukara-noserial-image.txt")
+
+
+def first_boot_single(name, passphrase):
+    """The first boot of a --no-serial-console image: there is no login on
+    the serial line, so the boot loader is told to use it as the console
+    ("set tty com0") and to boot single-user (boot -s), where a root shell
+    comes without a password. Returns what first_boot returns, the second
+    time being the one to the shell."""
+    vm = Guest(name, [(DISK, "qcow2", False)], memory=MEMORY, smp=SMP,
+               uefi_vars=VARS, secure_boot=True, boot_disk=0)
+    started = time.time()
+    with running(vm):
+        found = vm.expect([r"Passphrase: ", r"Access Denied", r"boot> "], timeout=timeout(900))
+        if found == 1:
+            raise GuestError(f"{name}: the firmware refused the installed boot loader; see {vm.log_path}")
+        if found == 2:
+            raise GuestError(f"{name}: the boot loader did not ask for a passphrase; see {vm.log_path}")
+        to_passphrase = time.time() - started
+        send_secret(vm, passphrase + "\r")
+        found = vm.expect([r"boot> ", r"incorrect passphrase", r"booting \S+:"], timeout=timeout(900))
+        if found != 0:
+            raise GuestError(f"{name}: no boot> after the passphrase (an empty boot.conf boots only after "
+                             f"its countdown); see {vm.log_path}")
+        vm.sendline("set tty com0")
+        vm.expect(r"boot> ", timeout=timeout(60))
+        vm.sendline("boot -s /bsd")
+        found = vm.expect([r"Enter pathname of shell", r"[\r\n]panic: ", r"ddb\{\d+\}> ", r"root device"],
+                          timeout=timeout(1800))
+        if found != 0:
+            raise GuestError(f"{name}: the system did not come up to the single-user shell; see {vm.log_path}")
+        to_shell = time.time() - started
+        vm.sendline("")
+        vm.expect(rb"# ", timeout=timeout(120))
+        vm.sendline("set +o emacs; PS1='PKR''> '")
+        vm.shell_prompt(timeout=timeout(120))
+        facts = []
+        for command in ("uname -a", "sysctl -n kern.version", "ls -lo /bsd /bsd.base /etc/boot.conf",
+                        "grep -E '^(console|tty00|ttyC0)' /etc/ttys", "sha256 /bsd /bsd.base"):
+            facts.append((command,) + capture(vm, command, wait=300))
+        vm.sendline("halt -p")
+        vm.wait_exit(timeout(600))
+    return facts, to_passphrase, to_shell
+
+
 def install(args):
+    serial = not args.no_serial_console
+    if not serial:
+        no_serial_names()
     if not os.path.exists(RECORD):
         fail(f"{RECORD} is missing: run make-image.py medium")
     record = read_record(RECORD)
@@ -811,9 +881,9 @@ def install(args):
     write_private(os.path.join(SECRETS_DIR, "root-password"), password + "\n")
     write_private(os.path.join(SECRETS_DIR, "passphrase"), passphrase + "\n")
     named = {"root password": password, "passphrase": passphrase}
-    work = os.path.join(WORK, "install")
+    work = os.path.join(WORK, "install" if serial else "install-noserial")
     remove(work)
-    handover = handover_disk(work, password, passphrase)
+    handover = handover_disk(work, password, passphrase, serial)
 
     def attempt(number):
         # A fresh disk and variable store each time.
@@ -821,7 +891,8 @@ def install(args):
         guest.make_disk(DISK, DISK_SIZE)
         shutil.copyfile(SECBOOT_VARS, VARS)
         os.chmod(VARS, 0o600)
-        return run_installer(attempt_name("pukara-install", number), DISK, VARS, MEDIUM, handover,
+        return run_installer(attempt_name("pukara-install" if serial else "pukara-noserial-install", number),
+                             DISK, VARS, MEDIUM, handover,
                              after_install)
 
     try:
@@ -834,7 +905,8 @@ def install(args):
         # The response file and its disk hold both secrets.
         remove(work)
     lines = screen_lines(printed)
-    with open(os.path.join(WORK, "install-transcript.txt"), "w") as handle:
+    with open(os.path.join(WORK, "install-transcript.txt" if serial else "install-noserial-transcript.txt"),
+              "w") as handle:
         handle.write("\n".join(lines) + "\n")
     if status != 0:
         print_lines("the installer's last lines", lines[-40:])
@@ -855,8 +927,21 @@ def install(args):
         fail(f"the installed EFI system partition does not boot our signed loader: {loaders}")
     say(f"installed: /bsd, /bsd.base and /bsd.rd are the release's; {', '.join(signed)} "
         f"{'is' if len(signed) == 1 else 'are'} our signed loader")
+    if not serial:
+        # Decision GD: the installer wrote no boot.conf, and install.site
+        # made an empty one.
+        conf = next((code, output) for c, code, output in checks if c == "cat /mnt/etc/boot.conf")
+        made = [line for line in lines if NO_SERIAL_MADE in line]
+        if conf[0] != 0 or conf[1].strip() or not made:
+            fail(f"--no-serial-console: /mnt/etc/boot.conf is not an empty file made by install.site "
+                 f"(cat exit {conf[0]}: {conf[1].strip()!r}; install.site said "
+                 f"{made[0].strip() if made else 'nothing about it'!r})")
+        say(f"no serial console: the installer wrote no /etc/boot.conf; {made[0].strip()!r}; "
+            f"cat /mnt/etc/boot.conf printed nothing")
 
     def boot(number):
+        if not serial:
+            return first_boot_single(attempt_name("pukara-noserial-firstboot", number), passphrase)
         return first_boot(attempt_name("pukara-firstboot", number), passphrase, password)
 
     with timed("install: first boot"):
@@ -864,8 +949,9 @@ def install(args):
             facts, to_passphrase, to_login = twice("first boot", boot)
         except GuestError as error:
             fail(str(error))
-    say(f"first boot: passphrase prompt after {to_passphrase:.0f} s, login prompt after {to_login:.0f} s")
-    with open(os.path.join(WORK, "firstboot.txt"), "w") as handle:
+    say(f"first boot: passphrase prompt after {to_passphrase:.0f} s, "
+        f"{'login prompt' if serial else 'single-user shell'} after {to_login:.0f} s")
+    with open(os.path.join(WORK, "firstboot.txt" if serial else "firstboot-noserial.txt"), "w") as handle:
         for command, code, output in facts:
             handle.write(f"$ {command}    (exit {code})\n{output.rstrip()}\n")
             print_lines(f"first boot: {command} (exit {code})", output.rstrip().split("\n"))
@@ -881,7 +967,7 @@ def install(args):
         ("memory", MEMORY),
         ("smp", SMP),
         ("created", utc_now()),
-    ])
+    ] + ([] if serial else [("console", "display")]))
     say(f"image: {DISK}, {VARS}, {SECRETS_DIR}/, {IMAGE_TXT}")
 
 
@@ -983,7 +1069,12 @@ def main():
     parser.add_argument("command", choices=("medium", "install", "check-tamper", "all"))
     parser.add_argument("--timeout-scale", type=float, default=1.0,
                         help="multiply every timeout by this (default 1)")
+    parser.add_argument("--no-serial-console", action="store_true",
+                        help="install only: answer no to the serial console, into pukara-noserial* "
+                             "(see the top of this file)")
     args = parser.parse_args()
+    if args.no_serial_console and args.command != "install":
+        fail("--no-serial-console goes with install only")
     if not args.timeout_scale > 0:
         fail("--timeout-scale must be more than 0")
     SCALE = args.timeout_scale
