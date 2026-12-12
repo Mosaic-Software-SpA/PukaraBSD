@@ -66,7 +66,7 @@ OpenBSD's installer, unchanged except for the key, see below (`distrib/miniroot/
 4. Only selected sets are checked. A listed file that is not selected is ignored.
 5. It keeps the verified manifest as `/var/db/installed.SHA256`, and writes `/var/db/kernel.SHA256` for `/bsd`. `install.site` writes that file again after it has put the patched kernel at `/bsd`.
 
-For our release to verify, the ramdisk must trust our key. `scripts/alpha/make-ramdisk.sh` with `scripts/alpha/jobs/ramdisk.sh`, being written by another agent on 2026-12-02 and not yet committed, does this in the builder guest: it removes every `openbsd-*.pub` from the ramdisk's `/etc/signify`, puts `pukara-test-release.pub` there, and changes both `PUB_KEY` assignments of `install.sub`, the default and the "bsd.rd only" upgrade, to that file. The upgrade case then no longer reads a key from the disk being upgraded.
+For our release to verify, the ramdisk must trust our key. `scripts/alpha/make-ramdisk.sh` with `scripts/alpha/jobs/ramdisk.sh`, being written by another agent on 2026-12-02 and not yet committed, does this in the builder guest: it removes every `openbsd-*.pub` from the ramdisk's `/etc/signify`, puts `pukara-test-release.pub` there, and changes both `PUB_KEY` assignments of `install.sub`, the default and the "bsd.rd only" upgrade, to that file. The upgrade case then no longer reads a key from the disk being upgraded. Since then the ramdisk is put into the project's own install kernel, built first with `build-kernel.sh --config RAMDISK_CD` (patches 0004 and 0007); the programs inside the ramdisk are still OpenBSD's binaries.
 
 ## Rules of the alpha format
 Each is a testable statement about a release directory made by `make-release.py`.
