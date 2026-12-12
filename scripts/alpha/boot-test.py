@@ -1447,11 +1447,11 @@ def kernel_log_rotation(run):
             # A refusal of this boot must arrive in the new file.
             line = "vexec: refused exec of $d/copy by "
             status, output = shell.out(
-                "install -d -o root -g wheel -m 755 /usr/pukara/test-work && "
+                "(install -d -o root -g wheel -m 755 /usr/pukara/test-work && "
                 "d=$(mktemp -d /usr/pukara/test-work/gp.XXXXXXXXXX) && chmod 755 $d && "
                 "cp /bin/echo $d/copy && chmod 755 $d/copy && sleep 1; $d/copy hi; i=0; "
                 f"while ! grep -qF \"{line}\" {log} && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done; "
-                f"grep -F \"{line}\" {log}; s=$?; rm -rf $d; exit $s", timeout=300)
+                f"grep -F \"{line}\" {log}; s=$?; rm -rf $d; exit $s)", timeout=300)
             checks2.check(status == 0, f"a refusal arrived in the new {log}: {last_line(output)}" if status == 0
                           else f"no refusal arrived in the new {log}: {last_line(output)}")
             checks2.ok(f"halt -p ended QEMU after {halt(run, vm)} s")
