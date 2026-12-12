@@ -1,0 +1,116 @@
+PukaraBSD patch 0007: an install kernel without wireless drivers
+
+Status: hardening, meant for main after review (decisions FK and FX, plan 11).
+Applies to: OpenBSD 8.0 with the kernel errata and patches 0001-0006, sys/ (patch -p1 in /usr/src).
+
+Patches 0005 and 0006 took the wireless drivers and umb(4) out of the
+amd64 GENERIC configuration. The install kernel, bsd.rd, is built from
+another configuration, RAMDISK_CD (distrib/amd64/ramdisk_cd/Makefile),
+which does not include GENERIC and lists its drivers itself. This takes
+out of RAMDISK_CD, by the same rule as patch 0005, every line of a
+driver that carries the "wlan" attribute in the kernel's files lists,
+and the lines of wi(4): 47 lines of 32 drivers, and the blank line that
+was left between two blank lines:
+
+  acx an ath athn atu atw bwfm bwi iwi iwm iwn iwx malo mtw otus pgt qwx
+  qwz ral rsu rtw rtwn rum run uath upgt ural urtw urtwn wi wpi zyd
+  (ipw and mwx have the attribute too and no line in this configuration)
+
+RAMDISK_CD has no line of umb(4), so for decision FX nothing is taken
+out; the check in scripts/alpha/jobs/kernel.sh still looks for its
+symbols. With no device left that has the attribute, config(8) leaves
+net80211 out of the install kernel.
+
+What this patch does not do:
+- The programs in the install kernel's ramdisk are still OpenBSD's
+  binaries; only the kernel is built here.
+
+diff --git a/sys/arch/amd64/conf/RAMDISK_CD b/sys/arch/amd64/conf/RAMDISK_CD
+index 18c828d..a756c87 100644
+--- a/sys/arch/amd64/conf/RAMDISK_CD
++++ b/sys/arch/amd64/conf/RAMDISK_CD
+@@ -117,7 +117,6 @@ ukbd*		at uhidev?
+ wskbd*		at ukbd? mux 1
+ umass*		at uhub?
+ aue*		at uhub?		# ADMtek AN986 Pegasus Ethernet
+-atu*		at uhub?		# Atmel AT76c50x based 802.11b
+ axe*		at uhub?		# ASIX Electronics AX88172 USB Ethernet
+ axen*		at uhub?		# ASIX Electronics AX88179 USB Ethernet
+ cue*		at uhub?		# CATC USB-EL1201A based Ethernet
+@@ -130,22 +129,8 @@ mue*		at uhub?		# Microchip LAN75xx/LAN78xx Ethernet
+ url*		at uhub?		# Realtek RTL8150L based adapters
+ ure*		at uhub?		# Realtek RTL8152 based adapters
+ uaq*		at uhub?		# Aquantia AQC111U/AQC112U adapters
+-wi*		at uhub?		# WaveLAN IEEE 802.11DS
+ upl*		at uhub?		# Prolific PL2301/PL2302 host-to-host
+ ugl*		at uhub?		# Genesys Logic GL620USB-A host-to-host
+-ural*		at uhub?		# Ralink RT2500
+-rum*		at uhub?		# Ralink RT2501USB/RT2601USB
+-run*		at uhub?		# Ralink RT2700U/RT2800U/RT3000U
+-mtw*		at uhub?		# MediaTek MT7601U
+-zyd*		at uhub?		# Zydas ZD1211
+-upgt*		at uhub?		# Conexant/Intersil PrismGT SoftMAC USB
+-urtw*		at uhub?		# Realtek 8187
+-urtwn*		at uhub?		# Realtek RTL8188CU/RTL8192CU
+-rsu*		at uhub?		# Realtek RTL8188SU/RTL8191SU/RTL8192SU
+-uath*		at uhub?		# Atheros AR5005UG/AR5005UX
+-otus*		at uhub?		# Atheros AR9001U
+-athn*		at uhub?		# Atheros AR9002U
+-bwfm*		at uhub?		# Broadcom FullMAC
+ 
+ pckbc0		at isa?			# PC keyboard controller
+ pckbd*		at pckbc?		# PC keyboard
+@@ -212,7 +197,6 @@ sdhc*		at pci?			# SD Host Controller
+ sdmmc*		at sdhc?		# SD/MMC bus
+ rtsx*		at pci?			# Realtek SD Card Reader
+ sdmmc*		at rtsx?		# SD/MMC bus
+-bwfm*		at sdmmc?		# Broadcom FullMAC
+ 
+ de*		at pci?			# DC21X4X-based ethernet
+ fxp*		at pci?			# EtherExpress 10/100B ethernet
+@@ -265,7 +249,6 @@ ale*		at pci?			# Attansic L1E Ethernet
+ lii*		at pci?			# Attansic L2 Ethernet
+ jme*		at pci?			# JMicron JMC250/JMC260 Ethernet
+ bnxt*		at pci?			# Broadcom BCM573xx, BCM574xx
+-bwfm*		at pci?			# Broadcom FullMAC
+ ixl*		at pci?			# Intel Ethernet 700 Series
+ mcx*		at pci?			# Mellanox ConnectX-4
+ iavf*		at pci?			# Intel Ethernet Adaptive VF
+@@ -275,37 +258,6 @@ ngbe*		at pci?			# WangXun WX1860 Ethernet
+ dwqe*		at pci?			# Intel Elkhart Lake Ethernet
+ ice*		at pci?			# Intel E810 100GbE
+ 
+-acx*		at pci?			# TI ACX100/ACX111 (802.11b/g)
+-acx*		at cardbus?		# TI ACX100/ACX111 (802.11b/g)
+-ath*		at pci?			# Atheros AR5k (802.11a/b/g)
+-ath*		at cardbus?		# Atheros AR5k (802.11a/b/g)
+-athn*		at pci?			# Atheros AR9k (802.11a/g/n)
+-athn*		at cardbus?		# Atheros AR9k (802.11a/g/n)
+-atw*		at pci?			# ADMtek ADM8211 (802.11)
+-atw*		at cardbus?		# ADMtek ADM8211 (802.11)
+-bwi*		at pci?			# Broadcom AirForce (802.11b/g)
+-bwi*		at cardbus?		# Broadcom AirForce (802.11b/g)
+-wi*		at pci?			# WaveLAN IEEE 802.11DS
+-wi*		at pcmcia?		# WaveLAN IEEE 802.11DS
+-an*		at pcmcia?		# Aironet IEEE 802.11DS
+-iwi*		at pci?			# Intel PRO/Wireless 2200BG/2915ABG
+-wpi*		at pci?			# Intel PRO/Wireless 3945ABG
+-iwn*		at pci?			# Intel Wireless WiFi Link 4965AGN
+-iwm*		at pci?			# Intel WiFi Link 7xxx
+-iwx*		at pci?			# Intel WiFi Link 22xxx
+-qwx*		at pci?			# Qualcomm 802.11ax
+-qwz*		at pci?			# Qualcomm 802.11be
+-ral*		at pci?			# Ralink RT2500/RT2501/RT2600
+-ral*		at cardbus?		# Ralink RT2500/RT2501/RT2600
+-rtw*		at pci?			# Realtek 8180
+-rtw*		at cardbus?		# Realtek 8180
+-rtwn*		at pci?			# Realtek 8188CE/8192CE
+-pgt*		at pci?			# Prism54 Full-MAC
+-pgt*		at cardbus?		# Prism54 Full-MAC
+-malo*		at pci?			# Marvell 88W8385
+-malo*		at cardbus?		# Marvell Libertas
+-malo*		at pcmcia?		# Marvell 88W8385
+-
+ exphy*		at mii?			# 3Com internal PHYs
+ inphy*		at mii?			# Intel 82555 PHYs
+ iophy*		at mii?			# Intel 82553 PHYs
