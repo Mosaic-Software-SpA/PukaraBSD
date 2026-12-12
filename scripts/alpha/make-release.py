@@ -121,6 +121,35 @@ fi
 if [[ -x /usr/sbin/acpidump ]]; then
 	acpidump -q -o /var/db/acpi/
 fi
+# PukaraBSD, decision GP: the record of refusals is rotated here, where its
+# append-only flag can still be cleared and syslogd does not run yet. Over
+# 1 MiB, /var/log/kernel becomes /var/log/kernel.N (N one more than the
+# highest there), immutable, and a new empty file with the same owner, mode
+# and flag takes its place. Nothing is deleted. A failure is printed; the
+# boot goes on.
+(
+	f=/var/log/kernel
+	if [[ -f $f && ! -h $f ]] && (($(stat -f %z $f) > 1048576)); then
+		n=0
+		for old in $f.*; do
+			old=${old#$f.}
+			[[ $old == +([0-9]) ]] && ((10#$old > n)) && n=$((10#$old))
+		done
+		n=$((n + 1))
+		owner=$(stat -f %u $f) group=$(stat -f %g $f) mode=$(stat -f %Mp%Lp $f)
+		if ! chflags nosappnd $f; then
+			echo "could not clear the flag of $f: it is not rotated"
+		elif ! mv $f $f.$n; then
+			echo "could not move $f to $f.$n: it is not rotated"
+			chflags sappnd $f || echo "could not set sappnd on $f again"
+		else
+			chflags schg $f.$n || echo "could not make $f.$n immutable"
+			install -m $mode -o $owner -g $group /dev/null $f &&
+			    chflags sappnd $f || echo "could not make a new append-only $f"
+			echo "$f moved to $f.$n, immutable; a new $f"
+		fi
+	fi
+) 2>&1 | sed 's/^/pukara: /'
 sysctl kern.securelevel=1 >/dev/null
 if (($(sysctl -n kern.securelevel) < 1)); then
 	echo 'pukara: the securelevel did not rise to 1. The boot stops here.'

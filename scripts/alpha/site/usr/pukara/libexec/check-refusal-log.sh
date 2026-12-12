@@ -12,7 +12,8 @@
 # controls: a listed program runs, and the same removals work on an
 # ordinary file beside the log.
 #
-# Not covered (plan 21): rotation, which is not designed; the lines the
+# Not covered (plan 21): rotation at boot (decision GP; boot-test.py, step
+# kernel-log-rotation, tests it across a reboot); the lines the
 # kernel's rate limit leaves out in a burst; a stopped syslogd.
 #
 # Copyright (c) 2026 Mosaic Software SpA

@@ -1373,6 +1373,108 @@ def etc_fail_closed(run):
     run.report.add(step, result, note + (f"; {retried}" if retried else ""), detail)
 
 
+# ---- kernel-log-rotation (decision GP) -----------------------------------------
+
+def kernel_log_rotation(run):
+    """Decision GP across a real reboot, on a new layer over the image (the
+    layer of the steps before holds a changed /etc). The first boot of /bsd
+    finds /var/log/kernel under 1 MiB and moves nothing (the control); there
+    it is made larger than 1 MiB by appending. The next boot must have moved
+    it to /var/log/kernel.1, with the same content and immutable, and put a
+    new small append-only file in its place, which still takes refusals."""
+    step, log = "kernel-log-rotation", "/var/log/kernel"
+    run.report.begin(step)
+    if not run.selected(step):
+        return run.report.add(step, SKIP, NOT_SELECTED)
+    if run.missing or not run.tools_ok:
+        return run.report.add(step, SKIP, NO_IMAGE if run.missing else "host tools are missing (see preflight)")
+
+    def attempt(suffix):
+        vm, evidence, detail = boot_image(run, "kernlog-small" + suffix, fresh=True)
+        shell = Shell(run, vm)
+        shell.note(detail)
+        checks, want = Checks(shell), None
+        try:
+            checks.check("moved to" not in detail, "control: the first boot moved nothing" if "moved to" not in detail
+                         else "the first boot of a new layer moved the record")
+            status, _ = shell.out(f"test -e {log}.1")
+            checks.check(status != 0, f"control: no {log}.1 after a boot with the file under 1 MiB"
+                         if status != 0 else f"{log}.1 exists after the first boot")
+            # syslogd stops, so that nothing appends after the hash is taken.
+            shell.out("rcctl stop syslogd")
+            status, output = shell.out(
+                f"jot -b 'boot-test: decision GP, a line to make the record of refusals large' 20000 >>{log} && "
+                f"sync && stat -f %z {log} && sha256 -q {log}")
+            lines = output.split()
+            if status == 0 and len(lines) >= 2 and lines[-2].isdigit() and int(lines[-2]) > 1048576 \
+                    and hex64(lines[-1]):
+                want = lines[-1]
+                checks.ok(f"{log} appended to, {lines[-2]} bytes, SHA-256 {short(want)}")
+            else:
+                checks.bad(f"could not make {log} larger than 1 MiB (exit {status}: {last_line(output)})")
+            checks.ok(f"halt -p ended QEMU after {halt(run, vm)} s")
+        except GuestEnded as error:
+            if error.reason:
+                raise
+            checks.bad(str(error))
+        except GuestError as error:
+            checks.bad(str(error))
+        finally:
+            vm.stop()
+        first = shell.take()
+        if want is None:
+            result, note = checks.outcome()
+            return result, f"{evidence}; {note}", first
+        vm, evidence2, detail = boot_image(run, "kernlog-large" + suffix)
+        shell = Shell(run, vm)
+        shell.note(detail)
+        checks2 = Checks(shell)
+        try:
+            said = f"pukara: {log} moved to {log}.1, immutable; a new {log}"
+            checks2.check(said in detail, f"the boot said: {said}" if said in detail
+                          else f"the console does not show: {said}")
+            status, output = shell.out(f"sha256 -q {log}.1; ls -lo {log}.1 {log}; stat -f %z {log}")
+            lines = output.splitlines()
+            checks2.check(status == 0 and lines[:1] == [want], f"{log}.1 has the content of the first boot"
+                          if lines[:1] == [want] else f"{log}.1 is not the file of the first boot: {last_line(output)}")
+            flags = {line.split()[-1]: line.split()[4] for line in lines[1:3] if len(line.split()) >= 6}
+            checks2.check("schg" in flags.get(f"{log}.1", "").split(","), f"{log}.1 is immutable "
+                          f"(flags {flags.get(f'{log}.1')})")
+            checks2.check("sappnd" in flags.get(log, "").split(","), f"the new {log} is append-only "
+                          f"(flags {flags.get(log)})")
+            size = lines[-1].strip() if lines else ""
+            checks2.check(size.isdigit() and int(size) < 65536, f"the new {log} is small ({size} bytes)")
+            # A refusal of this boot must arrive in the new file.
+            line = "vexec: refused exec of $d/copy by "
+            status, output = shell.out(
+                "install -d -o root -g wheel -m 755 /usr/pukara/test-work && "
+                "d=$(mktemp -d /usr/pukara/test-work/gp.XXXXXXXXXX) && chmod 755 $d && "
+                "cp /bin/echo $d/copy && chmod 755 $d/copy && sleep 1; $d/copy hi; i=0; "
+                f"while ! grep -qF \"{line}\" {log} && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done; "
+                f"grep -F \"{line}\" {log}; s=$?; rm -rf $d; exit $s", timeout=300)
+            checks2.check(status == 0, f"a refusal arrived in the new {log}: {last_line(output)}" if status == 0
+                          else f"no refusal arrived in the new {log}: {last_line(output)}")
+            checks2.ok(f"halt -p ended QEMU after {halt(run, vm)} s")
+        except GuestEnded as error:
+            if error.reason:
+                raise
+            checks2.bad(str(error))
+        except GuestError as error:
+            checks2.bad(str(error))
+        finally:
+            vm.stop()
+        result1, note1 = checks.outcome()
+        result2, note2 = checks2.outcome()
+        result = PASS if result1 == PASS and result2 == PASS else FAIL
+        return result, f"{evidence}; {note1}; then /bsd again: {evidence2}; {note2}", first + shell.take()
+
+    try:
+        (result, note, detail), retried = twice(step, attempt)
+    except GuestError as error:
+        return run.report.add(step, FAIL, str(error), console_tail(run.boot_log) if run.boot_log else "")
+    run.report.add(step, result, note + (f"; {retried}" if retried else ""), detail)
+
+
 # ---- the end -----------------------------------------------------------------
 
 def scrub_files(paths, secrets):
@@ -1495,7 +1597,7 @@ def main():
     say(f"run {run.stamp}: details will be in {rel(run.summary)}")
     interrupted = None
     try:
-        for phase in (preflight, secure_boot, session, base_kernel, etc_fail_closed):
+        for phase in (preflight, secure_boot, session, base_kernel, etc_fail_closed, kernel_log_rotation):
             try:
                 phase(run)
             except Exception as error:

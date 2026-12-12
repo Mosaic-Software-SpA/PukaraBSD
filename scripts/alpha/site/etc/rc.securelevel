@@ -18,8 +18,10 @@
 # the kernel refuses every chflags, so the flag is set only if it is not
 # there); syslogd started before this file ran, so it is told to reopen its
 # files.
-# newsyslog does not name the file, and nothing rotates or deletes it: it
-# grows until an operator prunes it in single-user mode.
+# newsyslog does not name the file. /etc/rc rotates it at boot, before the
+# securelevel rises (decision GP): over 1 MiB it becomes
+# /var/log/kernel.N, immutable, and a new file is made. Nothing deletes
+# one: an operator prunes them in single-user mode.
 (
 	f=/var/log/kernel
 	[ -f $f ] || install -m 640 -o root -g wheel /dev/null $f
