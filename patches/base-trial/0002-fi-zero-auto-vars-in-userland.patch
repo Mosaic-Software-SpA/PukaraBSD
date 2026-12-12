@@ -1,0 +1,40 @@
+PukaraBSD base trial patch 2: base programs zero their local variables
+
+Status: TRIAL ONLY, not part of the release. Decision FI, measured by
+docs/research/trials/base-build.md.
+Applies to: OpenBSD 8.0 source (src.tar.gz), patch -p1 in /usr/src.
+
+-ftrivial-auto-var-init=zero goes into the defaults of CFLAGS and CXXFLAGS
+in share/mk/sys.mk. Why there: sys.mk is the file make reads first for
+every makefile, so the default reaches bsd.prog.mk and bsd.lib.mk builds
+and also the GNU-style wrappers (perl, cvs) that pass ${CFLAGS} on to
+configure. bsd.sys.mk would be later (it survives a makefile's "CFLAGS="),
+but only bsd.prog.mk and bsd.lib.mk include it, so the wrappers would miss
+it. A makefile that sets CFLAGS= itself, or an /etc/mk.conf that sets
+CFLAGS, drops the default; the trial's log counts such compile lines.
+AUTOVARINIT is a variable so that one build (a sanitizer build, say) can
+set it empty.
+
+--- a/share/mk/sys.mk
++++ b/share/mk/sys.mk
+@@ -32,14 +32,18 @@
+ 
+ PIPE?=		-pipe
+ 
+-CFLAGS?=	-O2 ${PIPE} ${DEBUG}
++# PukaraBSD trial (decision FI): a local variable that the code does not
++# set starts as zeros. In the defaults of CFLAGS and CXXFLAGS, which every
++# makefile that adds with += keeps.
++AUTOVARINIT?=	-ftrivial-auto-var-init=zero
++CFLAGS?=	-O2 ${PIPE} ${DEBUG} ${AUTOVARINIT}
+ COMPILE.c?=	${CC} ${CFLAGS} ${CPPFLAGS} -c
+ LINK.c?=	${CC} ${CFLAGS} ${CPPFLAGS} ${LDFLAGS}
+ 
+ HOSTCC?=	cc
+ 
+ CXX?=		c++
+-CXXFLAGS?=	-O2 ${PIPE} ${DEBUG}
++CXXFLAGS?=	-O2 ${PIPE} ${DEBUG} ${AUTOVARINIT}
+ COMPILE.cc?=	${CXX} ${CXXFLAGS} ${CPPFLAGS} -c
+ LINK.cc?=	${CXX} ${CXXFLAGS} ${CPPFLAGS} ${LDFLAGS}
+ 
