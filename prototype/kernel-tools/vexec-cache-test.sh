@@ -32,6 +32,28 @@
 # Copyright (c) 2026 Mosaic Software SpA
 # SPDX-License-Identifier: ISC
 
+# Decision GN: nothing enters a cell with a terminal of a host session as
+# descriptor 0, 1 or 2, and this test is usually started from one. It runs
+# itself again without it: input from /dev/null, output into a pipe that a
+# host process (cat) copies to where it went. PKR_TEST_TTY is the terminal
+# the test was started from, or empty.
+if [ -z "${PKR_TEST_TTY+set}" ]; then
+	PKR_TEST_TTY=$(tty 2>/dev/null) || PKR_TEST_TTY=
+	export PKR_TEST_TTY
+	pkr_pipe=$(mktemp -u /tmp/pkr-test-pipe.XXXXXXXXXX) && mkfifo -m 600 "$pkr_pipe" ||
+	    { echo "FAIL: cannot make a pipe for the test's output"; exit 2; }
+	cat <"$pkr_pipe" &
+	pkr_cat=$!
+	sh "$0" "$@" </dev/null >"$pkr_pipe" 2>&1
+	pkr_status=$?
+	# A process the test left behind may still hold the pipe: cat is
+	# not waited for longer than this.
+	(sleep 5; kill $pkr_cat 2>/dev/null) >/dev/null 2>&1 &
+	wait $pkr_cat 2>/dev/null
+	rm -f "$pkr_pipe"
+	exit $pkr_status
+fi
+
 K=${1:-/usr/pukara/bin/pukara-kctl}
 U=20007
 MB=32
@@ -161,7 +183,7 @@ else
 fi
 vnconfig -u $va
 echo "untested: an image rewritten while unmounted, then mounted: no program runs from a file system mounted at securelevel 2 (decision GC)"
-echo "untested: an image rewritten while mounted, then reloaded: the same"
+echo "untested: an image rewritten while mounted, then reloaded: the same; what a reload makes the kernel forget is counted at the end of this test, on a file system of the root disk"
 
 # ---- a writable shared mapping ----------------------------------------------
 # A process in a cell maps a file of its own shared and writable and closes
@@ -246,5 +268,65 @@ if dd if=/dev/zero of=$big bs=1m count=$MB 2>/dev/null && chmod 755 $big && chfl
 else
 	bad "cannot make the file of $MB MiB: $(df -k $d | tail -1)"
 fi
+
+# ---- what the kernel remembers, counted ----------------------------------------
+# The kernel counts the files it hashes in full (pukara-kctl vexec-hashed).
+# An immutable listed program on a file system of the root disk is hashed
+# once and then remembered: more runs hash nothing. A reload of its file
+# system lets go of every file nobody uses, and the program is hashed
+# again, and remembered again. A reload needs the file system read-only,
+# and at securelevel 2 it then stays read-only until the next boot, so this
+# comes last and uses /usr/obj, which nothing in the image needs. The
+# program and its directory stay there, immutable.
+# Another process may run a program for the first time meanwhile and be
+# counted too: where no file may be hashed, one more try is made.
+hashed() { $K vexec-hashed 2>/dev/null; }
+o=/usr/obj/pkr-vexec-cache.$$
+runs20() { i=0; while [ $i -lt 20 ]; do "$1" x >/dev/null 2>&1 || return 1; i=$((i + 1)); done; }
+none_hashed() {
+	a=$(hashed); runs20 $o/prog || return 1; b=$(hashed)
+	[ "$a" = "$b" ] && return 0
+	a=$(hashed); runs20 $o/prog || return 1; b=$(hashed)
+	[ "$a" = "$b" ]
+}
+case $(hashed) in
+'' | *[!0-9]*)
+	bad "this kernel does not count the files it hashes: '$($K vexec-hashed 2>&1)'" ;;
+*)
+	if mkdir -m 755 $o && cp /usr/bin/basename $o/prog && cp /bin/sleep $o/sleeper &&
+	    chmod 755 $o/prog $o/sleeper && chflags schg $o/prog $o/sleeper; then
+		h0=$(hashed)
+		runs_listed "an immutable listed copy on /usr/obj runs" $o/prog
+		h1=$(hashed)
+		[ "$h1" -gt "$h0" ] && ok "the kernel hashed it for that first run (files hashed: $h0 to $h1)" ||
+		    bad "the first run of a new file hashed nothing (files hashed: $h0 to $h1): the count shows nothing"
+		none_hashed && ok "20 more runs hash nothing: the result is remembered (files hashed: $a to $b)" ||
+		    bad "20 more runs of the same file: files hashed $a to $b"
+		$o/sleeper 60 &
+		sl=$!
+		sleep 1
+		if out=$(mount -u -r /usr/obj 2>&1) && out=$(mount -u -o reload /usr/obj 2>&1); then
+			h2=$(hashed)
+			runs_listed "after a reload of /usr/obj the copy still runs" $o/prog
+			h3=$(hashed)
+			[ "$h3" -gt "$h2" ] && ok "and was hashed again: the reload made the kernel forget it (files hashed: $h2 to $h3)" ||
+			    bad "after the reload the file was not hashed again (files hashed: $h2 to $h3)"
+			none_hashed && ok "and is remembered again (files hashed: $a to $b)" ||
+			    bad "after the reload, 20 more runs: files hashed $a to $b"
+			# A program that ran across the reload is in use: say
+			# whether the kernel kept what it knew of it. Either
+			# is sound here, where no disk can be written under a
+			# mounted file system.
+			h4=$(hashed); $o/sleeper 0; h5=$(hashed)
+			echo "info: a program that was running across the reload: files hashed $h4 to $h5 at its next start"
+		else
+			bad "/usr/obj cannot be made read-only and reloaded: $out"
+		fi
+		kill $sl 2>/dev/null
+		wait $sl 2>/dev/null
+	else
+		bad "cannot make the immutable copies in $o"
+	fi ;;
+esac
 
 finish

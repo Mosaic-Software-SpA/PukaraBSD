@@ -21,6 +21,28 @@
 # Copyright (c) 2026 Mosaic Software SpA
 # SPDX-License-Identifier: ISC
 
+# Decision GN: nothing enters a cell with a terminal of a host session as
+# descriptor 0, 1 or 2, and this test is usually started from one. It runs
+# itself again without it: input from /dev/null, output into a pipe that a
+# host process (cat) copies to where it went. PKR_TEST_TTY is the terminal
+# the test was started from, or empty.
+if [ -z "${PKR_TEST_TTY+set}" ]; then
+	PKR_TEST_TTY=$(tty 2>/dev/null) || PKR_TEST_TTY=
+	export PKR_TEST_TTY
+	pkr_pipe=$(mktemp -u /tmp/pkr-test-pipe.XXXXXXXXXX) && mkfifo -m 600 "$pkr_pipe" ||
+	    { echo "FAIL: cannot make a pipe for the test's output"; exit 2; }
+	cat <"$pkr_pipe" &
+	pkr_cat=$!
+	sh "$0" "$@" </dev/null >"$pkr_pipe" 2>&1
+	pkr_status=$?
+	# A process the test left behind may still hold the pipe: cat is
+	# not waited for longer than this.
+	(sleep 5; kill $pkr_cat 2>/dev/null) >/dev/null 2>&1 &
+	wait $pkr_cat 2>/dev/null
+	rm -f "$pkr_pipe"
+	exit $pkr_status
+fi
+
 K=${1:-/usr/pukara/bin/pukara-kctl}
 U=20007		# an unprivileged user ID, the same in every cell on purpose
 # The kernel gives each cell its number (decision GB): a command started
@@ -421,7 +443,7 @@ esac
 root_dev=$(mount | awk '$3 == "/" { print $1 }')
 raw=/dev/r${root_dev#/dev/}
 raw=${raw%[a-p]}c
-term=$(tty 2>/dev/null)
+term=$PKR_TEST_TTY
 case $term in /dev/*) ;; *) term=/dev/tty00 ;; esac
 echo "info: root volume $raw: $(ls -l $raw 2>&1)"
 echo "info: root's terminal: $(ls -l $term 2>&1)"
@@ -574,6 +596,67 @@ got=$($K cell-exec-holding sigio cell $U $U $K self 2>&1)
 incell "$(field cell "$got")" && [ "$(field owner0 "$got")" = none ] && [ "$(field fds "$got")" = 0,1,2 ] &&
     ok "at entry the kernel clears a socket's owner for SIGIO and keeps the socket ($got)" ||
     bad "entering a cell with a socket whose SIGIO goes to a host process: '$got'"
+# 4b. A terminal of a host session (decision GN). The test was started from
+# one ($PKR_TEST_TTY) and runs without it; here it is handed over on
+# purpose. The control keeps the same terminal across an exec that enters
+# no cell.
+tty_refusal="126:pukara-kctl: exec $K: Operation not permitted"
+case $PKR_TEST_TTY in
+/dev/*)
+	got=$($K as-user $U $U $K self <$PKR_TEST_TTY 2>&1)
+	[ "$(field cell "$got")" = 0 ] && [ "$(field fds "$got")" = 0,1,2 ] &&
+	    ok "control: without a cell, a process keeps the terminal of the test's session as descriptor 0 ($got)" ||
+	    bad "control: a process that keeps the terminal as descriptor 0, without a cell: '$got': the next checks show nothing"
+	quiet
+	got=$($K cell-exec $U $U $K self <$PKR_TEST_TTY 2>&1)
+	[ "$?:$got" = "$tty_refusal" ] &&
+	    ok "with the terminal of a host session as descriptor 0, nothing enters a cell ($got)" ||
+	    bad "entering a cell with the test's terminal as descriptor 0: '$got'"
+	logged "the kernel logs it" \
+	    "cell: refused exec into cell [0-9]* $said uid $U: a terminal that a session controls is its descriptor 0\$"
+	quiet
+	$K cell-exec $U $U $K self >$PKR_TEST_TTY 2>/dev/null
+	[ $? = 126 ] &&
+	    ok "nor with it as descriptor 1 (exit 126)" ||
+	    bad "entering a cell with the test's terminal as descriptor 1 did not fail with 126"
+	logged "the kernel logs it" \
+	    "cell: refused exec into cell [0-9]* $said uid $U: a terminal that a session controls is its descriptor 1\$"
+	;;
+*)	untested "a terminal of a host session as descriptor 0 or 1: the test was not started from a terminal" ;;
+esac
+# /dev/console is the terminal the console is on. Whether a session
+# controls that one depends on the machine; the check is made only where
+# it is the terminal the test was started from.
+if [ -n "$PKR_TEST_TTY" ] && [ "$(sysctl -n machdep.console_device 2>/dev/null)" = "${PKR_TEST_TTY#/dev/}" ]; then
+	quiet
+	got=$($K cell-exec $U $U $K self </dev/console 2>&1)
+	[ "$?:$got" = "$tty_refusal" ] &&
+	    ok "nor with /dev/console, which is that terminal, as descriptor 0 ($got)" ||
+	    bad "entering a cell with /dev/console as descriptor 0: '$got'"
+	logged "the kernel logs it" \
+	    "cell: refused exec into cell [0-9]* $said uid $U: a terminal that a session controls is its descriptor 0\$"
+else
+	untested "/dev/console as descriptor 0: the console is not the terminal the test was started from"
+fi
+# A terminal of the cell's own: the launcher makes a new pseudo-terminal,
+# which no session controls, and relays it; inside, the cell's first
+# process takes it as its controlling terminal. The shell in the cell says
+# which terminal it has, which one controls it, and its cell.
+got=$($K cell-exec -t $U $U /bin/sh -c 'echo "tty=$(tty) ctty=$(ps -o tty= -p $$ | tr -d " ") cell=$('"$K"' cell-self)"' </dev/null 2>&1 | tr -d '\r')
+t=${got#tty=/dev/}; t=${t%% *}
+c=${got#* ctty=}; c=${c%% *}
+n=${got#* cell=}; n=${n%% *}
+case $t in
+ttyp*) incell "$n" && [ "tty$c" = "$t" ] &&
+	    ok "given a new terminal that no session controls, a process enters and makes it the controlling terminal of its session ($got)" ||
+	    bad "a cell with a terminal of its own: '$got'" ;;
+*)	bad "a cell with a terminal of its own: '$got'" ;;
+esac
+case ${PKR_TEST_TTY#/dev/} in
+"$t") bad "the cell's terminal is the test's own ($t)" ;;
+*) ok "that terminal ($t) is not the one the test was started from (${PKR_TEST_TTY:-none})" ;;
+esac
+untested "a session that takes the terminal while the exec that enters sleeps (the kernel looks again and kills the process): a test cannot hit that window on purpose"
 # 5. A trace on a host process (decision GE). The launcher sets a trace,
 # which children inherit, on a host shell, and waits. The shell then starts
 # a child, which inherits the trace. Then the launcher goes on. Without a

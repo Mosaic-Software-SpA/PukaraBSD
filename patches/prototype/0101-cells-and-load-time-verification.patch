@@ -134,8 +134,17 @@ Decision FS (2026-12-10), at the exec that enters a cell:
 - And every trace that goes into a file the process keeps as descriptor
   0, 1 or 2 ends, whoever set it (decision GL): a helper could have set
   the trace for it.
-- Not done: the SIGIO owner of a terminal or another device stays (for a
-  terminal that request sets the foreground group).
+- A process that keeps a terminal that a session controls as descriptor
+  0, 1 or 2 is refused (decision GN): either side of a pseudo-terminal,
+  and /dev/console for the terminal the console is on. The session is a
+  host session; its foreground group gets the terminal's signals. A
+  terminal no session controls passes, and the process, which leads its
+  session, can make it its own: that is how a cell is given a terminal.
+  The SIGIO owner of a device that is no terminal is cleared like a
+  socket's.
+  The exec sleeps between that test and the entry: if a session takes
+  the terminal meanwhile, the descriptor is closed and the process is
+  killed before it runs (the cell model found the window).
 - ktrace(2) with KTROP_CLEARFILE passes over processes outside the
   caller's cell without an error.
 
@@ -610,10 +619,10 @@ index 39298a6..8f7385a 100644
  	return (EPERM);
 diff --git a/sys/kern/kern_pukara.c b/sys/kern/kern_pukara.c
 new file mode 100644
-index 0000000..2f4a866
+index 0000000..d68f64a
 --- /dev/null
 +++ b/sys/kern/kern_pukara.c
-@@ -0,0 +1,1147 @@
+@@ -0,0 +1,1235 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for, and
@@ -636,12 +645,14 @@ index 0000000..2f4a866
 +
 +#include <sys/param.h>
 +#include <sys/systm.h>
++#include <sys/conf.h>
 +#include <sys/disklabel.h>
 +#include <sys/limits.h>
 +#include <sys/mutex.h>
 +#include <sys/mount.h>
 +#include <sys/stat.h>
 +#include <sys/time.h>
++#include <sys/tty.h>
 +#include <sys/proc.h>
 +#include <sys/pool.h>
 +#include <sys/file.h>
@@ -656,6 +667,7 @@ index 0000000..2f4a866
 +#include <sys/sched.h>
 +#include <sys/mplock.h>
 +#include <sys/vnode.h>
++#include <sys/specdev.h>
 +#include <sys/ucred.h>
 +#ifdef KTRACE
 +#include <sys/ktrace.h>
@@ -663,6 +675,8 @@ index 0000000..2f4a866
 +#include <sys/pukara.h>
 +
 +#include <crypto/sha2.h>
++
++#include <dev/cons.h>
 +
 +#include <uvm/uvm_extern.h>
 +#include <uvm/uvm_vnode.h>
@@ -925,6 +939,38 @@ index 0000000..2f4a866
 +}
 +
 +/*
++ * The terminal behind a file, if the file is a terminal device (either
++ * side of a pseudo-terminal too), or NULL. /dev/console is the terminal
++ * the console is on (dev/cons.c). /dev/tty has none: it stands for the
++ * controlling terminal of whoever uses it, and the process that enters
++ * has none.
++ */
++static struct tty *
++cell_file_tty(struct file *fp)
++{
++	struct vnode *vp;
++	dev_t dev;
++
++	if (fp->f_type != DTYPE_VNODE)
++		return (NULL);
++	vp = fp->f_data;
++	if (vp->v_type != VCHR)
++		return (NULL);
++	dev = vp->v_rdev;
++	if (major(dev) < nchrdev && cdevsw[major(dev)].d_open == cnopen) {
++		if (constty != NULL)
++			return (constty);
++		if (cn_tab == NULL || cn_tab->cn_dev == NODEV)
++			return (NULL);
++		dev = cn_tab->cn_dev;
++	}
++	if (major(dev) >= nchrdev || cdevsw[major(dev)].d_type != D_TTY ||
++	    cdevsw[major(dev)].d_tty == NULL)
++		return (NULL);
++	return ((*cdevsw[major(dev)].d_tty)(dev));
++}
++
++/*
 + * There is no root inside a cell, and no privileged group: exec refuses to
 + * run anything there while any of the three user IDs is 0, or any of the
 + * three group IDs or a supplementary group is below PUKARA_CELL_MINGID
@@ -937,7 +983,9 @@ index 0000000..2f4a866
 +{
 +	struct process *pr = p->p_p;
 +	struct ucred *cred = p->p_ucred;
-+	int i;
++	struct file *fp;
++	struct tty *tp;
++	int fd, held, i;
 +
 +	if (cell_after_exec(pr) == 0)
 +		return (0);
@@ -982,6 +1030,27 @@ index 0000000..2f4a866
 +	    !cell_session_alone(pr))
 +		return (cell_refuse(p, "it leads a process group, or a "
 +		    "session it is not alone in", EPERM, -1));
++	/*
++	 * Nor a terminal of the host (decision GN). Of the descriptors
++	 * it keeps (0 to 2), none is a terminal that a session controls,
++	 * nor the other side of one: the session is a host session (the
++	 * process's own has no terminal, or is made without one), its
++	 * foreground group gets the terminal's signals, and through the
++	 * controlling side its input can be written. A terminal that no
++	 * session controls passes: the process, which leads its session,
++	 * can make it its own, and that is how a cell is given one.
++	 */
++	for (fd = 0; fd < 3; fd++) {
++		if ((fp = fd_getfile(p->p_fd, fd)) == NULL)
++			continue;
++		tp = cell_file_tty(fp);
++		held = (tp != NULL &&
++		    (tp->t_session != NULL || tp->t_pgrp != NULL));
++		FRELE(fp, p);
++		if (held)
++			return (cell_refuse(p, "a terminal that a session "
++			    "controls is its descriptor", fd, 0));
++	}
 +	return (0);
 +}
 +
@@ -989,10 +1058,11 @@ index 0000000..2f4a866
 + * What a process would take of the host's through the door is taken from
 + * it here, whatever launched it: its session, and its descriptors but 0
 + * to 2. Of those three, an event queue is closed too (it can hold a
-+ * filter on a host process), and the owner of SIGIO of a socket or a pipe
-+ * is cleared (it can be a host process). The owner of a terminal's or
-+ * another device's SIGIO is not: for a terminal that request sets the
-+ * foreground group. The process is still outside every cell, so what
++ * filter on a host process), and the owner of SIGIO of a socket, a pipe
++ * or a device that is no terminal is cleared (it can be a host process).
++ * For a terminal that request sets the foreground group, so it is not
++ * made: a terminal that has one was refused (cell_exec_allowed()), and
++ * one without a session has none. The process is still outside every cell, so what
 + * closing does is done as a host process does it. This sleeps.
 + */
 +static void
@@ -1003,6 +1073,7 @@ index 0000000..2f4a866
 +	struct session *newsess;
 +	struct pgrp *newpgrp;
 +	struct file *fp;
++	struct tty *tp;
 +	long none = 0;
 +	int fd;
 +
@@ -1049,9 +1120,28 @@ index 0000000..2f4a866
 +		if (fd < 3) {
 +			if ((fp = fd_getfile(fdp, fd)) == NULL)
 +				continue;
-+			if (fp->f_type != DTYPE_KQUEUE) {
++			/*
++			 * cell_exec_allowed() saw no terminal of a
++			 * session here. If a session took one while
++			 * exec slept, the descriptor is closed and the
++			 * process is killed before it runs, as for a
++			 * session that changed.
++			 */
++			tp = cell_file_tty(fp);
++			if (tp != NULL &&
++			    (tp->t_session != NULL || tp->t_pgrp != NULL)) {
++				log(LOG_WARNING, "cell: %s[%d] is killed as "
++				    "it enters cell %u: a session took the "
++				    "terminal that is its descriptor %d "
++				    "during exec\n", pr->ps_comm, pr->ps_pid,
++				    pr->ps_cellnext, fd);
++				prsignal(pr, SIGKILL);
++			} else if (fp->f_type != DTYPE_KQUEUE) {
 +				if (fp->f_type == DTYPE_SOCKET ||
-+				    fp->f_type == DTYPE_PIPE) {
++				    fp->f_type == DTYPE_PIPE ||
++				    (fp->f_type == DTYPE_VNODE &&
++				    ((struct vnode *)fp->f_data)->v_type ==
++				    VCHR && cell_file_tty(fp) == NULL)) {
 +					fdpunlock(fdp);
 +					(void)(*fp->f_ops->fo_ioctl)(fp,
 +					    FIOSETOWN, (caddr_t)&none, p);
@@ -1185,6 +1275,7 @@ index 0000000..2f4a866
 +int		vexec_cached;				/* [vexec_lock] */
 +int		vexec_mode = PUKARA_VEXEC_OFF;		/* [vexec_lock] */
 +u_int		vexec_denied;				/* [vexec_lock] */
++u_int		vexec_hashed;	/* [a] files hashed in full; for tests */
 +
 +/* Refusals are logged at most VEXEC_LOGPPS lines a second. */
 +#define	VEXEC_LOGPPS	10
@@ -1518,6 +1609,7 @@ index 0000000..2f4a866
 +		goto refuse;
 +	}
 +	SHA256Final(digest, &ctx);
++	atomic_inc_int(&vexec_hashed);
 +
 +	/*
 +	 * Only a file that passed every test, and that the kernel keeps
@@ -1743,6 +1835,11 @@ index 0000000..2f4a866
 +			return (ENOTDIR);
 +		/* An unsigned count, read as an int of the same size. */
 +		return (sysctl_rdint(oldp, oldlenp, newp, (int)vexec_denied));
++
++	case KERN_PUKARA_VEXEC_HASHED:
++		if (namelen != 1)
++			return (ENOTDIR);
++		return (sysctl_rdint(oldp, oldlenp, newp, (int)vexec_hashed));
 +
 +	default:
 +		return (EOPNOTSUPP);
@@ -2141,10 +2238,10 @@ index 34f4bcd..94935ea 100644
  /* an address that can't be in userspace or kernelspace */
 diff --git a/sys/sys/pukara.h b/sys/sys/pukara.h
 new file mode 100644
-index 0000000..9fa1a83
+index 0000000..8748ad4
 --- /dev/null
 +++ b/sys/sys/pukara.h
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,117 @@
 +/*
 + * PROTOTYPE of the PukaraBSD alpha pass. Not to be merged as it is: written
 + * without the specification and the model that decision AO asks for.
@@ -2207,7 +2304,11 @@ index 0000000..9fa1a83
 +					   cell, a cell number never given
 +					   out before, which the caller
 +					   enters at its next exec */
-+#define	KERN_PUKARA_MAXID	10
++#define	KERN_PUKARA_VEXEC_HASHED 10	/* u_int, read only: files hashed in
++					   full since boot (a file whose
++					   result is remembered is not hashed
++					   again); wraps */
++#define	KERN_PUKARA_MAXID	11
 +
 +#define	PUKARA_VEXEC_OFF	0	/* no check; hashes may be added */
 +#define	PUKARA_VEXEC_REPORT	1	/* check and log, refuse nothing */

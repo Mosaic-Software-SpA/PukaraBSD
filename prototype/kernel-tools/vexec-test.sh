@@ -25,6 +25,28 @@
 # Copyright (c) 2026 Mosaic Software SpA
 # SPDX-License-Identifier: ISC
 
+# Decision GN: nothing enters a cell with a terminal of a host session as
+# descriptor 0, 1 or 2, and this test is usually started from one. It runs
+# itself again without it: input from /dev/null, output into a pipe that a
+# host process (cat) copies to where it went. PKR_TEST_TTY is the terminal
+# the test was started from, or empty.
+if [ -z "${PKR_TEST_TTY+set}" ]; then
+	PKR_TEST_TTY=$(tty 2>/dev/null) || PKR_TEST_TTY=
+	export PKR_TEST_TTY
+	pkr_pipe=$(mktemp -u /tmp/pkr-test-pipe.XXXXXXXXXX) && mkfifo -m 600 "$pkr_pipe" ||
+	    { echo "FAIL: cannot make a pipe for the test's output"; exit 2; }
+	cat <"$pkr_pipe" &
+	pkr_cat=$!
+	sh "$0" "$@" </dev/null >"$pkr_pipe" 2>&1
+	pkr_status=$?
+	# A process the test left behind may still hold the pipe: cat is
+	# not waited for longer than this.
+	(sleep 5; kill $pkr_cat 2>/dev/null) >/dev/null 2>&1 &
+	wait $pkr_cat 2>/dev/null
+	rm -f "$pkr_pipe"
+	exit $pkr_status
+fi
+
 K=${1:-/usr/pukara/bin/pukara-kctl}
 U=20007
 failed=0

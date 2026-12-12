@@ -22,6 +22,7 @@
 
 #include <sys/types.h>
 #include <sys/event.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/ktrace.h>
@@ -36,11 +37,13 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <termios.h>
 #include <unistd.h>
 
 /*
@@ -58,6 +61,7 @@
 #define KERN_PUKARA_VEXEC_COUNT		7
 #define KERN_PUKARA_VEXEC_DENIED	8
 #define KERN_PUKARA_CELLNEW		9
+#define KERN_PUKARA_VEXEC_HASHED	10
 
 /*
  * OpenBSD's headers name no largest uid or gid. Both are 32-bit unsigned
@@ -125,14 +129,15 @@ static __dead void
 usage(void)
 {
 	fprintf(stderr,
-	    "usage: pukara-kctl cell-exec [-d dir] [-p promises] uid gid command [arg ...]\n"
+	    "usage: pukara-kctl cell-exec [-t] [-d dir] [-p promises] uid gid command [arg ...]\n"
+	    "           (-t: with a new terminal of the cell's own, relayed to this one)\n"
 	    "       pukara-kctl cell-exec-unchecked uid gid[,group ...] command [arg ...]\n"
 	    "           (for tests only: the kernel must refuse what this lets through)\n"
 	    "       pukara-kctl as-user uid gid[,group ...] command [arg ...]\n"
 	    "       pukara-kctl cell-self | cell-of pid | cell-count cell\n"
 	    "       pukara-kctl cell-kill cell | cell-kill-once cell | cell-maxproc [n]\n"
 	    "       pukara-kctl vexec-add manifest | vexec-mode report|enforce\n"
-	    "       pukara-kctl vexec-status | session\n"
+	    "       pukara-kctl vexec-status | vexec-hashed | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
 	    "           try-mmap-exec file\n"
 	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio|ktrace=pid:file:wait|ktracefd=pid:file:wait cell|host uid gid command [arg ...]\n"
@@ -221,6 +226,169 @@ new_session(void)
 	exit(WEXITSTATUS(status));
 }
 
+/* This program's own path, for the exec of take-tty inside a cell. */
+static const char *self_path = "/usr/pukara/bin/pukara-kctl";
+
+static struct termios relay_saved;
+static int relay_raw;
+
+static void
+relay_restore(void)
+{
+	if (relay_raw)
+		(void)tcsetattr(STDIN_FILENO, TCSANOW, &relay_saved);
+}
+
+/* Write all of it, or give up on this direction. */
+static int
+relay_write(int fd, const char *buf, ssize_t n)
+{
+	ssize_t w;
+
+	while (n > 0) {
+		if ((w = write(fd, buf, n)) == -1) {
+			if (errno == EINTR || errno == EAGAIN)
+				continue;
+			return (-1);
+		}
+		buf += w;
+		n -= w;
+	}
+	return (0);
+}
+
+/*
+ * The host side of a cell's terminal: copy what this process reads to the
+ * controlling side of the pseudo-terminal, and what comes out of it to
+ * this process's output, until the cell's first process has ended and
+ * nothing more comes; then exit as that process did. Runs as the launcher,
+ * outside every cell.
+ */
+static __dead void
+relay(int master, pid_t child)
+{
+	struct pollfd pfd[2];
+	struct termios raw;
+	char buf[4096];
+	ssize_t n;
+	int status = 0, gone = 0, quiet = 0;
+
+	if (tcgetattr(STDIN_FILENO, &relay_saved) == 0) {
+		raw = relay_saved;
+		cfmakeraw(&raw);
+		if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0) {
+			relay_raw = 1;
+			atexit(relay_restore);
+		}
+	}
+	pfd[0].fd = master;
+	pfd[0].events = POLLIN;
+	pfd[1].fd = STDIN_FILENO;
+	pfd[1].events = POLLIN;
+	for (;;) {
+		if (!gone && waitpid(child, &status, WNOHANG) == child)
+			gone = 1;
+		if (poll(pfd, 2, 100) == -1) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		if (pfd[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+			n = read(master, buf, sizeof(buf));
+			if (n > 0) {
+				quiet = 0;
+				if (relay_write(STDOUT_FILENO, buf, n) == -1)
+					break;
+				continue;
+			}
+			if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
+				/* Every process closed the cell's side. */
+				if (gone)
+					break;
+				pfd[0].fd = -1;
+			}
+		} else if (gone && ++quiet >= 3)
+			break;
+		if (pfd[1].fd != -1 &&
+		    (pfd[1].revents & (POLLIN | POLLHUP | POLLERR))) {
+			n = read(STDIN_FILENO, buf, sizeof(buf));
+			if (n <= 0 || relay_write(master, buf, n) == -1)
+				pfd[1].fd = -1;
+		}
+		if (pfd[0].fd == -1 && !gone) {
+			/* Nothing more can come: wait for the process. */
+			while (waitpid(child, &status, 0) == -1)
+				if (errno != EINTR)
+					break;
+			break;
+		}
+	}
+	if (!gone)
+		(void)waitpid(child, &status, WNOHANG);
+	relay_restore();
+	relay_raw = 0;
+	if (WIFSIGNALED(status))
+		exit(128 + WTERMSIG(status));
+	exit(WEXITSTATUS(status));
+}
+
+/*
+ * Decision GN: nothing enters a cell with a terminal of a host session as
+ * descriptor 0, 1 or 2. A cell that needs a terminal is given a new one:
+ * a pseudo-terminal that no session controls. This returns in a child
+ * process that has its cell side as descriptors 0 to 2 and is owned by
+ * uid; the parent stays outside as the relay. The child is the process
+ * that enters, so it has no child of its own (the kernel's rule).
+ */
+static void
+own_terminal(uid_t uid)
+{
+	struct winsize ws;
+	const char *name;
+	int master, slave;
+	pid_t pid;
+
+	if ((master = posix_openpt(O_RDWR | O_NOCTTY)) == -1)
+		err(1, "posix_openpt");
+	if (grantpt(master) == -1 || unlockpt(master) == -1 ||
+	    (name = ptsname(master)) == NULL)
+		err(1, "the new terminal");
+	if ((slave = open(name, O_RDWR | O_NOCTTY)) == -1)
+		err(1, "%s", name);
+	if (fchown(slave, uid, (gid_t)-1) == -1)
+		err(1, "fchown %s", name);
+	if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) == 0)
+		(void)ioctl(slave, TIOCSWINSZ, &ws);
+	switch (pid = fork()) {
+	case -1:
+		err(1, "fork");
+	case 0:
+		close(master);
+		if (dup2(slave, STDIN_FILENO) == -1 ||
+		    dup2(slave, STDOUT_FILENO) == -1 ||
+		    dup2(slave, STDERR_FILENO) == -1)
+			err(1, "dup2");
+		if (slave > STDERR_FILENO)
+			close(slave);
+		return;
+	}
+	close(slave);
+	relay(master, pid);
+}
+
+/*
+ * Runs inside a cell, as the cell's first process: make the terminal it
+ * was given (descriptor 0, one that no session controls) the controlling
+ * terminal of its session, then run the command.
+ */
+static __dead void
+take_tty(char **argv)
+{
+	if (ioctl(STDIN_FILENO, TIOCSCTTY, NULL) == -1)
+		err(1, "cannot take the terminal");
+	run(argv, NULL);
+}
+
 /*
  * Enter a new cell: a session of its own, ask the kernel for the cell (it
  * takes effect at exec), give up root, exec. The host learns the cell's
@@ -231,14 +399,18 @@ static __dead void
 cell_exec(int argc, char **argv)
 {
 	const char *dir = NULL, *promises = NULL;
-	int ch, own;
+	char **targv;
+	int ch, i, own, tflag = 0;
 	uid_t uid;
 	gid_t gid;
 
-	while ((ch = getopt(argc, argv, "d:p:")) != -1) {
+	while ((ch = getopt(argc, argv, "d:p:t")) != -1) {
 		switch (ch) {
 		case 'd':
 			dir = optarg;
+			break;
+		case 't':
+			tflag = 1;
 			break;
 		case 'p':
 			promises = optarg;
@@ -260,12 +432,24 @@ cell_exec(int argc, char **argv)
 		err(1, "this kernel has no cells");
 	if (own != 0)
 		errx(1, "already in cell %d", own);
+	if (tflag)
+		own_terminal(uid);
 	new_session();
 	(void)cell_new();
 	drop_to(uid, gid);
 	/* A ceiling on what the command and its descendants may pledge. */
 	if (promises != NULL && pledge(NULL, promises) == -1)
 		err(1, "pledge ceiling");
+	if (tflag) {
+		/* Inside, this program first takes the terminal. */
+		if ((targv = calloc(argc + 1, sizeof(*targv))) == NULL)
+			err(1, NULL);
+		targv[0] = (char *)self_path;
+		targv[1] = "take-tty";
+		for (i = 2; i < argc; i++)
+			targv[i] = argv[i];
+		run(targv, dir);
+	}
 	run(argv + 2, dir);
 }
 
@@ -1202,6 +1386,8 @@ main(int argc, char **argv)
 	cmd = argv[1];
 	if (strcmp(cmd, "cell-exec") == 0)
 		cell_exec(argc - 1, argv + 1);
+	if (strcmp(cmd, "take-tty") == 0 && argc >= 3 && argv[2][0] == '/')
+		take_tty(argv + 2);
 	if (strcmp(cmd, "cell-exec-unchecked") == 0)
 		cell_exec_unchecked(argc - 1, argv + 1);
 	if (strcmp(cmd, "as-user") == 0)
@@ -1275,6 +1461,13 @@ main(int argc, char **argv)
 		if (set_int(KERN_PUKARA_VEXEC_MODE, value, NULL) == -1)
 			err(1, "cannot set the mode (it only rises)");
 		return (vexec_status());
+	}
+	if (strcmp(cmd, "vexec-hashed") == 0 && argc == 2) {
+		/* Files the kernel hashed in full since boot (for tests). */
+		if (get_int(KERN_PUKARA_VEXEC_HASHED, 0, 0, &value) == -1)
+			err(1, "this kernel does not count the files it hashes");
+		printf("%u\n", (unsigned int)value);
+		return (0);
 	}
 	if (strcmp(cmd, "vexec-status") == 0)
 		return (vexec_status());

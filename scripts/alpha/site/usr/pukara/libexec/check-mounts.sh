@@ -219,29 +219,32 @@ for place in "$other" /etc /usr/local /mnt /mnt/pkr-mounts-deep.$$/in "$work"; d
 	fi
 done
 rmdir /mnt/pkr-mounts-deep.$$/in /mnt/pkr-mounts-deep.$$ 2>/dev/null
-# A process with a root directory of its own means another directory by
-# "/mnt" (found by a review): it mounts nothing. pukara-kctl asks the
-# kernel itself, with arguments no file system accepts, so nothing is ever
-# mounted, and the error tells where the request stopped: EPERM at the
-# kernel's rule; another error after it, in the file system's own code.
-# The control is the same request without the chroot, on a directory in
-# the real /mnt.
+# "/mnt" is the system's, whatever root directory the process has (found by
+# two reviews: a process in a chroot named another directory by it).
+# pukara-kctl asks the kernel itself, with arguments no file system
+# accepts, so nothing is ever mounted, and the error tells where the
+# request stopped: EPERM at the kernel's rule; another error after it, in
+# the file system's own code. Two controls: the same request for a
+# directory in the real /mnt, without a chroot and from a process whose
+# root directory is / by chroot.
 mkdir -p "$other/mnt/x" /mnt/pkr-mounts-place.$$
-out=$($kctl try-mount-new /mnt/pkr-mounts-place.$$ 2>&1)
-case $out in
-"new mount refused: Operation not permitted" | mounted | "")
-	echo "WRONG: control: a new mount asked of the kernel for a directory in /mnt: '$out': the next check shows nothing"
-	status=1 ;;
-"new mount refused: "*)
-	echo "ok: control: asked of the kernel directly, a new mount on a directory in /mnt passes the rule of the place (then: ${out#new mount refused: })" ;;
-*)	echo "WRONG: control: $out"
-	status=1 ;;
-esac
+for root in "" /; do
+	out=$($kctl try-mount-new /mnt/pkr-mounts-place.$$ $root 2>&1)
+	case $out in
+	"new mount refused: Operation not permitted" | mounted | "")
+		echo "WRONG: control: a new mount asked of the kernel for a directory in /mnt${root:+, after chroot $root}: '$out': the next check shows nothing"
+		status=1 ;;
+	"new mount refused: "*)
+		echo "ok: control: asked of the kernel directly${root:+ after chroot $root}, a new mount on a directory in /mnt passes the rule of the place (then: ${out#new mount refused: })" ;;
+	*)	echo "WRONG: control: $out"
+		status=1 ;;
+	esac
+done
 mark
 out=$($kctl try-mount-new /mnt/x "$other" 2>&1)
 if [ "$out" = "new mount refused: Operation not permitted" ]; then
 	echo "ok: the same from a process with $other as its root directory, for /mnt/x there, is refused (EPERM)"
-	logged "^mount: refused a new mount on /mnt/x by .*: the process has a root directory of its own"
+	logged "^mount: refused a new mount on /mnt/x by .*: not a directory directly in /mnt"
 else
 	echo "WRONG: a new mount from a process with a root directory of its own: '$out'"
 	status=1
