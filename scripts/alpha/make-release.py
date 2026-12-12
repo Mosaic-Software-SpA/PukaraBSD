@@ -745,7 +745,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--kernel", required=True, help="the kernel the image runs")
     parser.add_argument("--base-kernel", required=True, help="the rebuilt kernel without prototype patches")
-    parser.add_argument("--ramdisk", required=True, help="bsd.rd made by make-ramdisk.sh")
+    parser.add_argument("--ramdisk", required=True, help="bsd.rd made by make-ramdisk.sh (after build-kernel.sh --config RAMDISK_CD)")
     parser.add_argument("--userland", required=True, help="output directory of build-userland.sh")
     parser.add_argument("--vexec-mode", default="enforce", choices=("off", "report", "enforce"))
     parser.add_argument("--source-commit", default="unspecified",

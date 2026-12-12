@@ -1,12 +1,17 @@
 #!/bin/sh
 # Runs as root inside the builder guest (builder.py job). Makes the PukaraBSD
-# install kernel: OpenBSD's bsd.rd whose ramdisk trusts only our release key
-# and installs no set that did not verify (stages A3 and A8, decision AI).
+# install kernel: our own RAMDISK_CD kernel (build-kernel.sh --config
+# RAMDISK_CD: patches 0004 and 0007, decisions FI, FK, FX) holding the
+# ramdisk file system of OpenBSD's bsd.rd, changed so that it trusts only
+# our release key and installs no set that did not verify (stages A3 and
+# A8, decision AI). The programs in the ramdisk stay OpenBSD's binaries.
 #
 # Handed over beside this script:
-#   job.conf      REL, RELN, ARCH, KEY_NAME (the public key's file name)
+#   job.conf      REL, RELN, ARCH, KEY_NAME (the public key's file name),
+#                 KERNEL_SHA256 (the hash the kernel job wrote)
 #   bsd.rd        OpenBSD's install kernel, as downloaded
 #   SHA256.lock   its expected hash
+#   kernel.bsd    our RAMDISK_CD kernel, as the kernel job linked it
 #   $KEY_NAME     our public release key (in the alpha the TEST key)
 #
 # Brings back in /job/out: bsd.rd, install.sub.diff, signify-before.txt,
@@ -42,6 +47,9 @@ have=$(sha256 -q bsd.rd)
 [ -n "$want" ] && [ "$want" = "$have" ] ||
 	die "bsd.rd: hash $have is not the locked $want"
 log "bsd.rd matches the lock: $have"
+[ "$(sha256 -q kernel.bsd)" = "$KERNEL_SHA256" ] ||
+	die "kernel.bsd is not the kernel the kernel job made"
+log "kernel.bsd is the kernel job's RAMDISK_CD kernel: $KERNEL_SHA256"
 head -1 $KEY_NAME | grep -q '^untrusted comment: .*public key$' ||
 	die "$KEY_NAME does not look like a signify public key"
 
@@ -154,19 +162,85 @@ findings() { grep -v -e '^\*\* ' -e ' files, .* used, ' "$1" || true; }
 	die "fsck finds something in the changed ramdisk that it did not find before"
 vnconfig -u $vnd
 vnd=
-rdsetroot $W/bsd $W/ramdisk.fs
-rdsetroot -x $W/bsd $W/check.fs
-cmp -s $W/ramdisk.fs $W/check.fs || die "the kernel does not hold the changed image"
 
-case $compressed in
-gzip)	gzip -9cn $W/bsd >$OUT/bsd.rd ;;
-no)	cp $W/bsd $OUT/bsd.rd ;;
-esac
+# ---- 6. our kernel ------------------------------------------------------------
+# Our kernel must reserve exactly the space of OpenBSD's (MINIROOTSIZE of
+# RAMDISK_CD), so that the image fits as it is.
+ours=$W/ours
+cp kernel.bsd $ours
+case $(file -b $ours) in *ELF*) ;; *) die "kernel.bsd is not ELF" ;; esac
+[ "$(rdsetroot -s $ours)" = "$size" ] ||
+	die "our kernel reserves $(rdsetroot -s $ours) bytes, OpenBSD's $size"
+strings -a $ours | grep -e '(RAMDISK_CD) #' -e 'PukaraBSD [0-9]' >$OUT/kernel-version.txt || true
+grep -q 'PukaraBSD [0-9]' $OUT/kernel-version.txt ||
+	die "kernel.bsd holds no PukaraBSD version string"
+grep -q '(RAMDISK_CD) #' $OUT/kernel-version.txt ||
+	die "kernel.bsd is not a RAMDISK_CD kernel"
+log "our kernel:"; cat $OUT/kernel-version.txt
+
+# Decisions FK and FX, again on the kernel that goes into the medium, with
+# all its symbols (the release's bsd.rd is stripped below, as OpenBSD's is).
+# The control of nm: it finds ether_input.
+nm $ours | grep -q ' ether_input$' ||
+	die "nm does not find ether_input in our kernel: the symbol check shows nothing"
+wlan=$(nm $ours | grep -c ' ieee80211_' || true)
+umb=$(nm $ours | grep -c ' umb_' || true)
+{
+	echo "our kernel, nm: symbols that start with ieee80211_: $wlan"
+	echo "our kernel, nm: symbols that start with umb_: $umb"
+} >$OUT/wireless.txt
+# The control: the same count in OpenBSD's bsd.rd. Its build strips local
+# symbols and debug information (objcopy -g -x) but keeps the global ones.
+theirs_wlan=$(nm $W/bsd | grep -c ' ieee80211_' || true)
+theirs_umb=$(nm $W/bsd | grep -c ' umb_' || true)
+{
+	echo "OpenBSD's bsd.rd, nm: symbols that start with ieee80211_: $theirs_wlan (control)"
+	echo "OpenBSD's bsd.rd, nm: symbols that start with umb_: $theirs_umb (control)"
+} >>$OUT/wireless.txt
+[ "$theirs_wlan" -gt 0 ] || die "nm finds no net80211 symbol in OpenBSD's bsd.rd either: the check shows nothing"
+[ "$wlan" = 0 ] || die "our kernel holds $wlan symbols of net80211 (decision FK)"
+[ "$umb" = 0 ] || die "our kernel holds $umb symbols of umb(4) (decision FX)"
+# The control that works on a stripped kernel: the driver names of the
+# device table (each cfdriver's cd_name is a string of its own). Counted in
+# OpenBSD's bsd.rd and in ours by the same method. "an" and "wi" are too
+# short for strings(1) and are left out.
+drivers="acx ath athn atu atw bwfm bwi iwi iwm iwn iwx malo mtw otus pgt qwx qwz ral rsu rtw rtwn rum run uath upgt ural urtw urtwn wpi zyd umb"
+strings -a $W/bsd | sort -u >$W/strings-openbsd
+strings -a $ours | sort -u >$W/strings-ours
+theirs_n=0 ours_n=0
+for d in $drivers; do
+	if grep -qx "$d" $W/strings-openbsd; then theirs_n=$((theirs_n + 1)); fi
+	if grep -qx "$d" $W/strings-ours; then
+		ours_n=$((ours_n + 1)); echo "our kernel names $d"
+	fi
+done >>$OUT/wireless.txt
+{
+	echo "driver names, of $(echo $drivers | wc -w | tr -d ' ') wireless drivers and umb, as a string of their own: OpenBSD's bsd.rd $theirs_n, our kernel $ours_n"
+	echo "net80211 strings (ieee80211): OpenBSD's bsd.rd $(grep -c ieee80211 $W/strings-openbsd), our kernel $(grep -c ieee80211 $W/strings-ours)"
+} >>$OUT/wireless.txt
+cat $OUT/wireless.txt
+[ "$theirs_n" -gt 0 ] || die "the driver names are not found in OpenBSD's bsd.rd either: the check shows nothing"
+[ "$ours_n" = 0 ] || die "our kernel names $ours_n wireless drivers"
+log "no wireless driver in our install kernel ($theirs_n of the names in OpenBSD's)"
+
+# ---- 7. the ramdisk into our kernel, as distrib/amd64/ramdisk_cd does ----------
+rdsetroot $ours $W/ramdisk.fs
+rdsetroot -x $ours $W/check.fs
+cmp -s $W/ramdisk.fs $W/check.fs || die "our kernel does not hold the changed image"
+objcopy -g -x -R .comment -R .SUNW_ctf -K rd_root_size -K rd_root_image \
+    $ours $W/bsd.strip
+rdsetroot -x $W/bsd.strip $W/check2.fs
+cmp -s $W/ramdisk.fs $W/check2.fs || die "the stripped kernel does not hold the changed image"
+[ "$(nm $W/bsd.strip | grep -c -e ' ieee80211_' -e ' umb_' || true)" = 0 ] ||
+	die "the stripped kernel holds symbols of net80211 or umb(4)"
+echo "our stripped bsd.rd, nm: symbols that start with ieee80211_ or umb_: 0, of $(nm $W/bsd.strip | wc -l | tr -d ' ')" >>$OUT/wireless.txt
+gzip -9cn $W/bsd.strip >$OUT/bsd.rd
 file -b $OUT/bsd.rd >>$OUT/format.txt
 {
 	echo "in   $have  bsd.rd ($REL/$ARCH, OpenBSD)"
-	echo "out  $(sha256 -q $OUT/bsd.rd)  bsd.rd (PukaraBSD, trusts $KEY_NAME only)"
-	echo "out  $(sha256 -q $W/bsd)  bsd.rd uncompressed"
+	echo "in   $KERNEL_SHA256  kernel.bsd (PukaraBSD RAMDISK_CD, unstripped)"
+	echo "out  $(sha256 -q $OUT/bsd.rd)  bsd.rd (PukaraBSD kernel, trusts $KEY_NAME only)"
+	echo "out  $(sha256 -q $W/bsd.strip)  bsd.rd uncompressed"
 } >$OUT/SHA256.txt
 cat $OUT/SHA256.txt
 log "done"
