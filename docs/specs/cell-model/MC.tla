@@ -18,7 +18,7 @@ Live(cell, next, cred, nthr, parent, sess) ==
      efile |-> "plain", estrip |-> FALSE, parent |-> parent, opp |-> NoProc,
      tracer |-> NoProc, killed |-> FALSE, sess |-> sess,
      fdk |-> "none", fdlow |-> FALSE, fdown |-> NoProc, ktf |-> "none",
-     ktr |-> NoProc, kused |-> {}]
+     ktr |-> NoProc, kused |-> {}, kf |-> "none", kin |-> FALSE]
 Free == [Live(0, 0, User, 0, InitProc, HostSess) EXCEPT !.st = "unborn"]
 HostRoot(n) == Live(0, 0, Root, n, InitProc, HostSess)
 
@@ -85,6 +85,11 @@ HoldSys == ("p1" :> HostRoot(1)) @@ ("p2" :> Live(0, 0, User, 1, InitProc, HostS
 \* 1), p2 a host user, p3 host root, p4 a free slot for p2's child.
 KtrSys == ("p1" :> Joiner("p1", 1, InitProc)) @@ ("p2" :> Live(0, 0, User, 1, InitProc, HostSess))
           @@ ("p3" :> HostRoot(1)) @@ ("p4" :> Free)
+\* X6-kept, X6-path, M17 (GL): p1 was given cell 1 and gave up root
+\* (InitLast 1), p2 a host user, p3 host root (it can trace p2 into any
+\* file). No free slot: fork is not needed for GL.
+KeptSys == ("p1" :> Joiner("p1", 1, InitProc)) @@ ("p2" :> Live(0, 0, User, 1, InitProc, HostSess))
+           @@ ("p3" :> HostRoot(1))
 
 \* Depth bound for the run of everything together.
 Depth12 == TLCGet("level") <= 12

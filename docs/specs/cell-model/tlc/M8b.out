@@ -1,13 +1,13 @@
 WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
 Picked up JAVA_TOOL_OPTIONS: 
 TLC2 Version 2026.12.01.201816 (rev: faafd17)
-Running breadth-first search Model-Checking with fp 41 and seed 7920364361053045035 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 124 and seed 5384690377813600041 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file /model/MC.tla
 Parsing file /model/CellModel.tla
-Parsing file /tmp/tlc-7195645564208330577/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file /tmp/tlc-7195645564208330577/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
-Parsing file /tmp/tlc-7195645564208330577/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file /tmp/tlc-7195645564208330577/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-13303305329394237902/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-13303305329394237902/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-13303305329394237902/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-13303305329394237902/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -16,9 +16,9 @@ Semantic processing of module CellModel
 Semantic processing of module MC
 Linting of module CellModel
 Linting of module MC
-Starting... (2026-12-11 14:25:59)
+Starting... (2026-12-12 15:58:19)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-11 14:25:59.
+Finished computing initial states: 1 distinct state generated at 2026-12-12 15:58:19.
 Error: Invariant ChildHold is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -46,7 +46,9 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
-        kused |-> {} ],
+        kused |-> {},
+        kf |-> "none",
+        kin |-> FALSE ],
   p2 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -71,7 +73,9 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
-        kused |-> {} ],
+        kused |-> {},
+        kf |-> "none",
+        kin |-> FALSE ],
   p3 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -96,13 +100,16 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
-        kused |-> {} ] ]
+        kused |-> {},
+        kf |-> "none",
+        kin |-> FALSE ] ]
 /\ cap = 2
 /\ last = 1
 /\ used = {}
+/\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 2: <ExecCheck("p1","plain") line 322, col 5 to line 328, col 40 of module CellModel>
+State 2: <ExecCheck("p1","plain") line 339, col 5 to line 345, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -127,7 +134,9 @@ State 2: <ExecCheck("p1","plain") line 322, col 5 to line 328, col 40 of module 
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
-        kused |-> {} ],
+        kused |-> {},
+        kf |-> "none",
+        kin |-> FALSE ],
   p2 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -152,7 +161,9 @@ State 2: <ExecCheck("p1","plain") line 322, col 5 to line 328, col 40 of module 
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
-        kused |-> {} ],
+        kused |-> {},
+        kf |-> "none",
+        kin |-> FALSE ],
   p3 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -177,13 +188,16 @@ State 2: <ExecCheck("p1","plain") line 322, col 5 to line 328, col 40 of module 
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
-        kused |-> {} ] ]
+        kused |-> {},
+        kf |-> "none",
+        kin |-> FALSE ] ]
 /\ cap = 2
 /\ last = 1
 /\ used = {}
+/\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 3: <ExecCommit("p1") line 339, col 5 to line 372, col 34 of module CellModel>
+State 3: <ExecCommit("p1") line 356, col 5 to line 400, col 38 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -208,7 +222,9 @@ State 3: <ExecCommit("p1") line 339, col 5 to line 372, col 34 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
-        kused |-> {} ],
+        kused |-> {},
+        kf |-> "none",
+        kin |-> FALSE ],
   p2 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -233,7 +249,9 @@ State 3: <ExecCommit("p1") line 339, col 5 to line 372, col 34 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
-        kused |-> {} ],
+        kused |-> {},
+        kf |-> "none",
+        kin |-> FALSE ],
   p3 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -258,13 +276,16 @@ State 3: <ExecCommit("p1") line 339, col 5 to line 372, col 34 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
-        kused |-> {} ] ]
+        kused |-> {},
+        kf |-> "none",
+        kin |-> FALSE ] ]
 /\ cap = 2
 /\ last = 1
 /\ used = {1}
+/\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-89 states generated, 54 distinct states found, 29 states left on queue.
+88 states generated, 54 distinct states found, 30 states left on queue.
 The depth of the complete state graph search is 4.
-Finished in 00s at (2026-12-11 14:25:59)
+Finished in 00s at (2026-12-12 15:58:19)
 run-tlc.sh: TLC exit status 12

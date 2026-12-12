@@ -1,14 +1,14 @@
 # The cell model, brought up to date with the kernel: results
 
-The model of `docs/research/trials/r12-process/tla-cell-model/` (the "old model", from the prototype of 2026-12-08), changed to model the kernel as it is now: `build/stage1/ksrc`, branch `stage1-gc`, commit `e38c8ae`. It was first brought up to `stage1-gb` (`c715a78`: decisions CR, FS, GB), then to `stage1-gc` (decisions GC, GE: who set a trace, the new-cell request). It is read against `docs/specs/cell-interface.md` (rules 1 to 18, "Invariants for the model", "Known limits"). The kernel code is the authority; where it and the spec disagree, the model follows the code and the disagreement is listed below.
+The model of `docs/research/trials/r12-process/tla-cell-model/` (the "old model", from the prototype of 2026-12-08), changed to model the kernel as it is now: `build/stage1/ksrc`, branch `stage1-gc`, commit `e38c8ae`. It was first brought up to `stage1-gb` (`c715a78`: decisions CR, FS, GB), then to `stage1-gc` (decisions GC, GE: who set a trace, the new-cell request), then to `stage1-gk` for decision GL only (`ktrclearvnode()`: at entry, every trace into a file the entering process keeps as descriptor 0, 1 or 2 ends; `git diff stage1-gc stage1-gk -- sys/kern/kern_ktrace.c sys/kern/kern_pukara.c sys/sys/ktrace.h`). The other changes between those branches (GK, GM) are not modelled. Then to `stage1-gn` for decision GN (`cell_file_tty()`, the end of `cell_exec_allowed()`, the widened SIGIO clearing in `cell_exec_shed()`; `git diff stage1-gk stage1-gn -- sys/kern/kern_pukara.c`), and its second look at commit (`e2fa94b`). It is read against `docs/specs/cell-interface.md` (rules 1 to 18, "Invariants for the model", "Known limits"). The kernel code is the authority; where it and the spec disagree, the model follows the code and the disagreement is listed below.
 
-Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts with), `cfg/NAME.cfg` (one check each), `tlc/NAME.out` (TLC's complete output, as `run-tlc.sh` writes it), `run-tlc.sh` (the old script; only the container name prefix changed, to `cell-model-tlc-`).
+Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts with), `cfg/NAME.cfg` (one check each), `tlc/NAME.out` (TLC's complete output, as `run-tlc.sh` writes it), `run-tlc.sh` (the old script; the container name prefix changed, to `cell-model-tlc-`, and it takes TLC_WORKERS, TLC_CPUS, TLC_HEAP from the environment, defaults 2, 2, 2g, memory limit the heap plus 1 GB; every run here used the defaults).
 
 ## How it was checked
 
 - TLC from `tla2tools.jar` v1.8.0. Its SHA-256, computed before the first run, is `71c10e61d3ffe3b55549a9915142f5e2da106449d83119ee5418524ac719aae7`, equal to the hash in the old `test-plan.md`. TLC reports `Version 2026.12.01.201816 (rev: faafd17)`. Breadth-first, 2 workers, `-deadlock` (deadlock not checked), at most two checks at a time.
 - It ran only through `run-tlc.sh`: docker, image `postgres:17`, `--network none --read-only --cap-drop ALL`, user 65534, the model and jar mounted read-only. That script, copied as instructed, still names the host's JDK directories (`/usr/lib/jvm/java-21-openjdk-amd64`, `/etc/java-21-openjdk`) as mount sources; no other file here holds a host path. The `/tmp/tlc-...` paths in `tlc/*.out` are inside the container.
-- Every `tlc/NAME.out` whose NAME has a `cfg/NAME.cfg` was run on the final model. Three files are kept as evidence of the earlier model (stage1-gb) and say so in their names: `tlc/Broad-capadd-old.out`, `tlc/Broad-rest-old-killed.out`, `tlc/Broad-rest-old-stopped.out`.
+- Every `tlc/NAME.out` whose NAME has a `cfg/NAME.cfg`, except `Broad.out`, was run on the final (stage1-gn) model, at most four at a time. `tlc/Broad.out` is a run of the final model on 2026-12-12, for two hours, with 4 workers and a 6 GB heap (Broad does not use `KtrFile`, Ktrace or Fd). Three files are kept as evidence of the earlier model (stage1-gb) and say so in their names: `tlc/Broad-capadd-old.out`, `tlc/Broad-rest-old-killed.out`, `tlc/Broad-rest-old-stopped.out`.
 
 ## The model (against the old one)
 
@@ -19,9 +19,13 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 - **Exec** stays split. ExecCheck adds rule 4 (groups below 1000), rule 16 (no child, no orphan) and rule 18's refusal of a group leader not alone in its session. ExecCommit adds `cell_exec_shed()`: a session of its own; descriptors from 3 up and a kqueue closed; a socket's SIGIO owner cleared; and, since stage1-gc, `ktrclearstarted()` ends every trace the process is the recorded setter of, on any other process, inherited ones included. Then SIGKILL if marked, and `next = 0`.
 - **ktrace (stage1-gc)**: each process has a trace file `ktf` (one of `KtrFiles`), the recorded setter `ktr` (`ps_traceby` and `ps_tracebystart`; a slot is used once, so the slot stands for that pair), and `kused` (trace files it has named). `ktrops()` records the setter only when the file changes. Trace and setter are copied at fork (`fork1()`, `KTRFAC_INHERIT`; the model always inherits, the worst case).
 - **Tracing** reparents (`ps_opptr`); `ptrace`, `ktrace` and `F_SETOWN` answer ESRCH first outside the cell; the parent ID is `cell_ppid()`.
+- **GL (stage1-gk)**: two record fields and one action. `kf` is a trace file the process holds open as one of descriptors 0 to 2 (so the exec that enters keeps it); `kin` is history, not kernel state: TRUE when `kf` was held at the process's entry, FALSE when it was opened afterwards. `KtrOpen(p, f)` (action name `KtrFile`, only in the GL checks) is open(2) of a trace file by its path, by any process (file permissions not modelled), when it holds none. Both are copied at fork. In `ExecCommit`, for an exec that enters, `ktrclearvnode()` ends every trace into `kf`, of any process, p's own included, whoever set it. Mutation M17 (`NoKtrVnode`) leaves those traces.
+- **GN (stage1-gn)**: one new variable `tt`, the one terminal: `tt.sess` the session that controls it (t_session), `tt.pg` its foreground group (t_pgrp, named by a process of the group); both NoProc at the start. A descriptor of kind `tty` is that terminal (either side of a pseudo-terminal, or the console: one object). New actions, under `Fd`: `TakeCtty(p)` (TIOCSCTTY: a session leader, or any process of the host's login session, whose leader is not a slot, takes the terminal no session controls; its group becomes the foreground group) and `TtySetPgrp(p, q)` (F_SETOWN or TIOCSPGRP on the terminal, with OpenBSD's controlling-terminal test). `SetOwn` is now for sockets only: until stage1-gk the model let F_SETOWN on a terminal through without that test, which is how the old X5-tty trace was made. `EntryRefused` adds GN's test (`TtyHeld`: the kept descriptor among 0-2 is the terminal and `tt.sess` or `tt.pg` is set). Mutation M18 (`NoTtyCheck`) drops it. At ExecCommit (e2fa94b), if the kept terminal is then held, the descriptor is closed and SIGKILL is pending; M19 (`NoTtyRecheck`) drops that. The widened SIGIO clearing (a device that is no terminal) is not modelled: there is no such descriptor kind.
 - **Mutations**: the old flags `SingleThread`, `ForkChildKill`, `ExecDyingKill`, plus one constant `Mutation` naming the guard removed.
 
 ## Verdicts
+
+**Counts** (the stage1-gn model with e2fa94b, from `tlc/*.out`; Broad apart, below): 62 checks. 36 find no error (M1 among them). 22 mutations: 21 found violated; M1 finds no error, as explained below. Known-limit violations, on purpose: 5 (P8-lower, X5-tty-late, X6-entry, X6-file, X6-path). No other check is violated.
 
 "TLC" is copied from `tlc/NAME.out`: verdict, distinct states, and "the depth of the complete state graph search" as TLC prints it. "Old" is the old model's verdict, from its `results.md`. "Kind": (a) a known limit the spec lists; (b) a fault in the model; (c) something in the kernel the spec does not list.
 
@@ -43,7 +47,7 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 | P8b-fork | CapTest, concurrent forks | no error, 3 distinct, depth 3 | **VIOLATED** (old CapAdd) | gone |
 | P8b-exec | CapTest, exec that enters | no error, 8 distinct, depth 5 | **VIOLATED** (old CapAdd) | gone |
 | P8b-lower | CapTest, CapNeverRises, Authority with LowerCap | no error, 2 distinct, depth 2 | HOLDS, 2 | |
-| X1 | no group 0 or kmem in a cell | no error, 1947 distinct, depth 8 | **VIOLATED** | gone |
+| X1 | no group 0 or kmem in a cell | no error, 1947 distinct, depth 8 (same states; TLC printed depth 9 in the stage1-gk run, 8 before and now) | **VIOLATED** | gone |
 | X2 | threads of a cell within the cap | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
 | X3-hold | kill, attach, kern.proc answer as an unused PID | no error, 1 distinct, depth 1 | HOLDS, 1 | |
 | X3-ktrace | the same for ktrace | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
@@ -51,7 +55,7 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 | X3-control | the same for ptrace control requests | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
 | X3-mem | the same for ptrace memory and registers | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
 | X4 | the parent ID told to a process in a cell is 0, init, or of its cell | no error, 26 distinct, depth 6 | **VIOLATED** | gone |
-| Broad | every action except Fd and Ktrace together (3 slots, 2 cells); all invariants of P3, P5, P6, X4, X5-sess; Containment, Inheritance, Authority, CapNeverRises, CapTest, EnterOnce, AloneAtEntry; depth bound 12 | no violation reported; **stopped for time** at 10 minutes (`docker stop`, exit status 130), in level 10: 7,455,319 distinct states, 55,293,522 generated, 5,849,643 left on the queue (last progress line) | no violation; stopped in level 9 at 3,672,984 distinct | |
+| Broad | every action except Fd and Ktrace together (3 slots, 2 cells); all invariants of P3, P5, P6, X4, X5-sess; Containment, Inheritance, Authority, CapNeverRises, CapTest, EnterOnce, AloneAtEntry; depth bound 12 | no violation reported; **stopped for time** at two hours (`timeout`), in level 12, which is the bound: 111,180,517 distinct states, 1,262,203,613 generated, 68,396,644 left on the queue (last progress line); no new distinct state in its last five minutes. A run before it the same day ended when its state files filled the disk, at 46,255,374 distinct states in level 11, no violation. The run of the stage1-gc model was stopped at 10 minutes in level 10 with 7,455,319 distinct states | no violation; stopped in level 9 at 3,672,984 distinct | |
 
 **Old checks that no longer make sense.** P7L-full and the table half of P7 needed a table of killed cells; P8-exec and P8b-exec needed a process given a cell that already had a process. Neither exists now. The replacements are named in the table. The old P6 "`dying` only grows" became the spec's per-process DyingStays plus PendingMarked. The old P2 "child gets the parent's next" is now "child gets next 0".
 
@@ -67,12 +71,16 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 | P5-orphan | rule 16 with an orphan: TraceHold, ChildHold, VisControl, AloneAtEntry | no error, 112 distinct, depth 8 | |
 | P8b-thread | CapTest, ThreadCap, PopCap with forks and threads at once | no error, 5 distinct, depth 3 | |
 | X5-sess | no session shared with a process outside the cell | no error, 3088 distinct, depth 10 | |
-| X5-fd | a socket's SIGIO owner, or what a kqueue watches, is in the cell | no error, 279034 distinct, depth 13 | |
-| X5-tty | the same for a terminal | **violated** (`Invariant X5Tty is violated`), depth 9 | (a) |
+| X5-fd | a socket's SIGIO owner, or what a kqueue watches, is in the cell | no error, 261546 distinct, depth 16 (279034, depth 13 before GN: F_SETOWN on a terminal is now TtySetPgrp, and the terminal is shared) | |
+| X5-tty-check | X5TtyCheck (GN, as the code promises): an ExecCheck that will enter passes only if the terminal kept among 0-2 is controlled by no session and has no foreground group | no error, 261546 distinct, depth 16 | |
+| X5-tty | X5Tty, **reworded** for GN's second look (e2fa94b): no process that runs a program in a cell holds, from entry, a terminal a session controlled at entry (an exec that enters with one leaves the process without the descriptor and with SIGKILL pending) | no error, 261546 distinct, depth 16 (on stage1-gn, worded "free at commit", violated: the check-to-commit window) | |
+| X5-tty-late | X5TtyHold (the old X5Tty's meaning, as a state): a cell process holding the terminal finds it controlled by no session or its own, and its foreground group in its cell | **violated** (`Invariant X5TtyHold is violated`), 245116 distinct, depth 10 | (a): what GN leaves open, below |
 | X6-ktrace | X6Ktr: no process in a cell is the recorded setter of a living trace of a process it cannot see (p1 sets a trace on a host process, then enters) | no error, 11598 distinct, depth 12 | (was violated on stage1-gb; see point 3) |
 | X6-inherit | X6Ktr, with the traced host process forking (its child inherits trace and setter), two files, a host root that traces too | no error, 5701828 distinct, depth 19 | |
-| X6-entry | X6Entry: when p enters, no process left outside is traced into a file p named before | **violated** (`Action property X6Entry is violated`), depth 6 | (c)/filesystem, below |
-| X6-file | X6File: no process in a cell has named the file a process it cannot see is traced into, at any time | **violated** (`Invariant X6File is violated`), depth 6 | stronger than any rule; below |
+| X6-entry | X6Entry: when p enters, no process left outside is traced into a file p named before | **violated** (`Action property X6Entry is violated`), 8185 distinct, depth 6 | (c)/filesystem: the path route at entry, still open after GL; below |
+| X6-kept | X6Kept (GL): when p enters holding a trace file as descriptor 0-2, no process left outside is traced into it, whoever set the trace; and X6Ktr. p1 given cell 1, host user p2, host root p3, two files | no error, 1185840 distinct, depth 17 | |
+| X6-path | X6Path: no process in a cell holds, opened by its path after entry, the file a process it cannot see is traced into by a trace another process set | **violated** (`Invariant X6Path is violated`), 864 distinct, depth 5 | (a)-like: the route GL leaves open, below |
+| X6-file | X6File: no process in a cell has named the file a process it cannot see is traced into, at any time | **violated** (`Invariant X6File is violated`), 2965 distinct, depth 5 | still open after GL; stronger than any rule; below |
 
 ### Positive controls (mutations): each must be violated
 
@@ -95,6 +103,9 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 | M13 | GB: a number given twice | NextUnique | **violated** (`Invariant NextUnique`), depth 3 | NewCell(p1), NewCell(p2) |
 | M14 | `ktrclearstarted()` at entry | X6Ktr | **violated** (`Invariant X6Ktr`), depth 8 | NewCell, SetGid, SetGroups, SetUid, KtraceStart(p1,p2,"fA"), ExecCheck, ExecCommit |
 | M14b | the same, inherited trace configuration | X6Ktr | **violated** (`Invariant X6Ktr`), depth 5 | ForkCheck(p2), KtraceStart(p1,p2,"fA"), ExecCheck(p1), ExecCommit(p1) |
+| M17 | GL: `ktrclearvnode()` at entry | X6Kept | **violated** (`Action property X6Kept is violated`), 11893 distinct, depth 6 | KtraceStart(p2,p2,"fA"), KtrOpen(p1,"fA"), ExecCheck(p1), ExecCommit(p1): p2's trace into the file p1 keeps goes on |
+| M18 | GN: the terminal test in `cell_exec_allowed()` | X5TtyCheck | **violated** (`Action property X5TtyCheck is violated`), 134541 distinct, depth 8 | NewCell, setresgid, setgroups, setresuid (p1), OpenFd(p1,"tty",0-2), TakeCtty(p1), ExecCheck(p1) passes |
+| M19 | GN's second look in `cell_exec_shed()` (e2fa94b) | X5Tty | **violated** (`Action property X5Tty is violated`), 245483 distinct, depth 10 | the stage1-gn window: NewCell, setresgid, setgroups, setresuid (p1), OpenFd(p2,"tty"), OpenFd(p1,"tty",0-2), ExecCheck(p1), TakeCtty(p2), ExecCommit(p1) |
 | M15 | NewCell's thread test (`EBUSY`) | PendingNoFork | **violated** (`Action property PendingNoFork`), depth 4 | ForkCheck(p1), NewCell(p1), ForkCommit(p1): the stage1-gb trace |
 | M16 | NewCell's mark test (`ECANCELED`); the mark cleared, as on stage1-gb | DyingStays | **violated** (`Action property DyingStays`), depth 5 | NewCell(p1), Kill(p1,2), NewCell(p1): the stage1-gb trace |
 
@@ -114,11 +125,31 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
    - The property now says what the code promises (`CapTest`): no ForkCheck or ThreadCheck of a process in a cell passes while that cell's threads plus those being made are at or above the cap at that moment.
    - It holds on every check that carries it. M7 (the test ignores pending) violates it, as it must. The old `CapAdd` definition is kept in `CellModel.tla` for reference and used by no check.
 
+## Decision GL (stage1-gk)
+
+- **Closed by GL**: X6-kept holds: a host process traced (by itself, by host root, or by anyone) into a file the entering process keeps as descriptor 0, 1 or 2 is no longer traced into it once the exec commits. M17, without `ktrclearvnode()`, fails on the shortest such trace.
+- **Still open, and which check shows it**:
+  - X6-path (new, violated on purpose): ExecCheck(p1), ExecCommit(p1), KtraceStart(p3, p2, "fA") (host root traces host user p2 into fA), KtrOpen(p1, "fA") (p1, in the cell, opens fA by its path). GL acts only at entry, on descriptors held then; a file opened by path afterwards is not covered. Whether the cell's user can open the file is the filesystem's matter, which the kernel does not separate yet (the model lets everyone open every trace file).
+  - X6-entry (unchanged, still violated, same trace): p1 *named* fA in its own ktrace request but does not *hold* it at entry, so neither `ktrclearstarted()` nor `ktrclearvnode()` ends p2's trace; p1 can open fA by path later. This is the path route seen at the moment of entry.
+  - X6-file (unchanged, still violated, same trace): a host process traces into a path a cell process uses, after the entry. GL cannot reach a host action after entry.
+
+## Decision GN (stage1-gn)
+
+- **The old X5Tty** ("a terminal a cell process holds has its SIGIO owner in the cell") also forbade nothing GN allows, but it was stated on a per-descriptor owner the model let anyone set. It is reworded: **X5Tty** is now "at the commit of an exec that enters, the kept terminal is controlled by no session and has no foreground group", and **X5TtyCheck** is the same at the check, where the code tests. The old meaning, as a state about the cell's terminal at any time, is kept as **X5TtyHold** (X5-tty-late). A terminal without a session that the cell's process then makes its own is allowed by all three.
+- **What holds**: X5-tty-check and X5-tty. M18 fails: a process with a terminal it controls passes the check. M19 fails: without the second look, the window.
+- **What GN leaves open**:
+  1. ~~The check-to-commit window~~: closed by e2fa94b (X5-tty holds; M19 shows the window without the second look).
+  2. **A host session takes the terminal after entry, before the cell's process does** (X5-tty-late, violated): GN tests only at entry. The cell's process, which leads its own session, competes with any host session leader for TIOCSCTTY; whoever is first holds it.
+  3. **A terminal opened by its path inside the cell** (also X5-tty-late): a host-controlled terminal, or the other side of one, opened after entry is not tested. Whether the cell's user can open it is the filesystem's matter (device permissions are not modelled).
+  4. Not modelled: a terminal whose session ended (the model never clears `tt`, which only makes more entries refused); `/dev/tty` (no terminal behind it for the entering process, by the code's comment); several terminals; revoke(2).
+
 ## Violations, mapped to the kernel
 
 **P8-lower, (a).** `LowerCap(p1, 1)` (`KERN_PUKARA_CELLMAXPROC` write in `pukara_sysctl()`) with two processes in cell 1. The spec allows it (rule 14; "LowerCap may leave a cell above cap").
 
-**X5-tty, (a).** NewCell(p1); setresgid, setgroups, setresuid to 1000; OpenFd(p1, "tty", among 0 to 2); SetOwn(p1, p2) (`sigio_setown()`); ExecCheck; ExecCommit. `cell_exec_shed()` clears the owner of sockets and pipes only. Listed (rule 18 "Not done", Known limits). The model lets F_SETOWN on a terminal through without the controlling-terminal test OpenBSD makes.
+**X5-tty: the check-to-commit window, found on stage1-gn and closed by e2fa94b.** On stage1-gn, with X5Tty worded "free at commit", TLC found: NewCell(p1); setresgid, setgroups, setresuid to 1000; OpenFd(p2, "tty"); OpenFd(p1, "tty", among 0 to 2); ExecCheck(p1) passes; TakeCtty(p2) (the host session takes the terminal while exec sleeps); ExecCommit(p1). `cell_exec_allowed()` runs at `kern_exec.c` line 392, long before the commit. Commit e2fa94b adds a second look in `cell_exec_shed()`: a terminal among 0 to 2 that a session controls at commit is closed and the process gets SIGKILL before it runs (logged), like rule 18's session look. The model does the same (`ttykill` in ExecCommit). X5Tty is now worded to what the code promises: no process that runs a program in a cell holds, from entry, a terminal a session controlled at entry; the process may enter, but without the descriptor and killed. It holds. M19 removes the second look and fails with the very trace above.
+
+**X5-tty-late, (a)** (`tlc/X5-tty-late.out`): p1 enters with no terminal; then OpenFd(p1, "tty") (opened by its path inside the cell, not among 0-2 here, which does not matter after entry); OpenFd(p2, "tty"); TakeCtty(p2): the host session takes the terminal the cell holds. The same holds when the terminal is already the host's before the cell opens it. GN acts only at entry, on descriptors held then.
 
 **X6-entry** (`tlc/X6-entry.out`). Start: p1 was given cell 1 and is a user; p2 is a host user with the same IDs; p3 is host root.
 1. `KtraceStart(p1, p1, "fA")`: p1 traces itself into file fA.
@@ -148,13 +179,16 @@ A case TLC did not show separately, because it stops at the first violation, is 
 
 - PIDs are not reused; zombies are not modelled (a zombie child would make the kernel refuse more entries, not fewer). For ktrace, the kernel identifies the setter by PID and start time; one slot per process stands for that pair.
 - One descriptor per process; a file shared with another process after fork (whose owner a host process could set after entry) is not modelled.
-- Sessions are named by their leader; `setpgid`, controlling terminals, `TIOCSCTTY` and the login name are not modelled. The kill in `cell_exec_shed()` for "its session changed during exec" is not reachable in the model.
-- ktrace: inheritance at fork always (the worst case), `KTROP_CLEAR`/`CLEARFILE` not modelled, every trace file readable by every process that named it.
+- Sessions are named by their leader; `setpgid` and the login name are not modelled. Controlling terminals: one terminal, `TakeCtty` and `TtySetPgrp` (GN); the session's own terminal pointer, TIOCNOTTY, the end of a session and revoke(2) are not. The kill in `cell_exec_shed()` for "its session changed during exec" is not reachable in the model.
+- ktrace: inheritance at fork always (the worst case), `KTROP_CLEAR`/`CLEARFILE` not modelled, every trace file readable by every process that named it, and openable by every process (`KtrOpen`). Files are names: hard links, renames, and a file reached by two names are not modelled (the kernel compares vnodes). A process holds at most one trace file among 0-2, separate from its one other descriptor (`fdk`); a trace file held at 3 or above is not modelled (it is closed at entry). The trace files any process writes other than ktrace (core dumps, logs) are not modelled.
+- Not modelled from stage1-gk: decisions GK and GM (mounts, `/` immutable).
+- TLC with two workers does not always print the same shortest trace or the same state count for a violated check (it stops at the first violation found); the traces under X6-entry and X6-file below are from the stage1-gc runs, and the stage1-gn runs show the same kind with host root p3 setting the trace (`tlc/X6-entry.out`: ForkCheck(p2), KtraceStart(p1,p1,"fA"), ExecCheck(p1), KtraceStart(p3,p2,"fA"), ExecCommit(p1)).
 - System processes, `PTRACE_FORK`, `PT_TRACE_ME`, detach, vfork are not modelled; locks only as the check/commit splits.
 
 ## NOT RUN, or stopped
 
-- **Broad** was stopped for time at 10 minutes (exit status 130), in level 10 with 7,455,319 distinct states, no violation; the depth-12 bound was NOT reached. It ran with `TLC_STATES` on disk. Fd and Ktrace were left out of it; their checks are X5 and X6.
+- **Broad** was stopped for time at two hours, in level 12 (the bound) with 111,180,517 distinct states and no violation; TLC did not print its own end, so the check is not finished, though it found no new state in its last five minutes (the states left on the queue are of the last level, and what follows them is beyond the bound). It ran with `TLC_STATES` on disk, 4 workers and a 6 GB heap. Fd and Ktrace were left out of it; their checks are X5 and X6.
 - The stage1-gb broad runs are kept as evidence: `tlc/Broad-capadd-old.out` (CapAdd violated, depth 5); `tlc/Broad-rest-old-killed.out` (exit status 137 about 4 minutes in, level 9, 4,459,053 distinct; cause not shown in the output); `tlc/Broad-rest-old-stopped.out` (stopped at 10 minutes, level 10, 9,307,291 distinct).
-- No check of the same-file setter case read from the code (under X6-entry) on its own.
+- No check of the same-file setter case read from the code (under X6-entry) on its own. Since GL it is closed when p keeps the file among 0-2 at entry, and open otherwise (the path route).
+- `KtrFile` is in no check but X6-kept, X6-path and M17; X6-inherit, X6-entry, X6-file run without it, as before.
 - Nothing ran on the PukaraBSD image. No check with more than 4 slots or 3 cells.

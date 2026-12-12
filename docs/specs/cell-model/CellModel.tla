@@ -1,8 +1,8 @@
 ------------------------------ MODULE CellModel ------------------------------
 (***************************************************************************)
 (* The cell rules of the PukaraBSD kernel as they stand on branch          *)
-(* stage1-gc of build/stage1/ksrc (commit e38c8ae: decisions CR, FS, GB,  *)
-(* GC, GE; first written for stage1-gb, commit c715a78),                   *)
+(* stage1-gn of build/stage1/ksrc (decisions CR, FS, GB, GC, GE, GL, GN; *)
+(* first written for stage1-gb, then stage1-gc, commit e38c8ae),          *)
 (* read against docs/specs/cell-interface.md (rules 1 to 18). It models    *)
 (* the code, not what the spec wishes: each action names the kernel        *)
 (* function it stands for (sys/kern/kern_pukara.c unless another file is   *)
@@ -50,6 +50,14 @@
 (*    a slot is used once, so the slot is that identity); kused[p] the    *)
 (*    trace files p has named. The trace and its setter are inherited at  *)
 (*    fork (ktrace -i, the worst case).                                    *)
+(*  - kf[p] is a trace file p holds open as one of descriptors 0 to 2     *)
+(*    (stage1-gk, decision GL), kept across the exec that enters; kin[p]  *)
+(*    (history, not kernel state) says it was held at that entry rather   *)
+(*    than opened by its path inside the cell afterwards.                 *)
+(*  - There is one terminal (stage1-gn, decision GN), tt: the session      *)
+(*    that controls it (t_session) and its foreground group (t_pgrp,      *)
+(*    named by a process of that group). A descriptor of kind "tty" is   *)
+(*    that terminal (either side of a pseudo-terminal, or the console).  *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, TLC
 
@@ -82,9 +90,10 @@ VARIABLES
     last,   \* cell_last: the last cell number given out
     cap,    \* cell_maxproc
     used,   \* history, not kernel state: the cells some process has had
-    kc      \* history, not kernel state: the cells cell_kill() was run on
+    kc,     \* history, not kernel state: the cells cell_kill() was run on
+    tt      \* the one terminal: [sess: t_session, pg: t_pgrp], NoProc if none
 
-vars == <<pr, last, cap, used, kc>>
+vars == <<pr, last, cap, used, kc, tt>>
 
 MaxCell == Cardinality(Cells)
 FdKinds == {"none", "sock", "tty", "kq"}
@@ -112,13 +121,16 @@ Rec == [st        : {"unborn", "alive", "dead"},
         fdown     : Procs \cup {NoProc},         \* ... SIGIO owner, or what a kqueue watches
         ktf       : {"none"} \cup KtrFiles,       \* the file its ktrace goes to
         ktr       : Procs \cup {NoProc},         \* ps_traceby: who set that trace
-        kused     : SUBSET KtrFiles]             \* the trace files it has named
+        kused     : SUBSET KtrFiles,             \* the trace files it has named
+        kf        : {"none"} \cup KtrFiles,       \* a trace file it holds as fd 0..2 (GL)
+        kin       : BOOLEAN]                     \* history: kf was held at its entry
 
 TypeOK == /\ pr \in [Procs -> Rec]
           /\ last \in 0..MaxCell
           /\ cap \in 1..InitCap
           /\ used \subseteq Cells
           /\ kc \subseteq Cells
+          /\ tt \in [sess : Procs \cup {HostSess, NoProc}, pg : Procs \cup {NoProc}]
 
 -----------------------------------------------------------------------------
 (* Helpers, each a function of the kernel *)
@@ -161,11 +173,15 @@ Orphans(p) == {q \in Procs : Alive(q) /\ pr[q].opp = p /\ pr[q].parent # p}
 \* other process is in it.
 SessAlone(p) == pr[p].sess = p /\ \A q \in Procs : (q # p /\ Alive(q)) => pr[q].sess # p
 
-\* cell_exec_allowed(): EPERM.
+\* GN: one of descriptors 0 to 2 is a terminal that a session controls
+\* (t_session or t_pgrp set): cell_file_tty() in cell_exec_allowed().
+TtyHeld(p) == pr[p].fdk = "tty" /\ pr[p].fdlow /\ (tt.sess # NoProc \/ tt.pg # NoProc)
+\* cell_exec_allowed(): EPERM. M18 ("NoTtyCheck") drops GN's test.
 CredRefused(p) == 0 \in UIDsOf(p) \/ \E g \in GIDsOf(p) \cup pr[p].groups : g < MinGID
 EntryRefused(p) == /\ pr[p].cell = 0 /\ pr[p].next # 0
                    /\ \/ (Mutation # "NoAlone" /\ (Children(p) # {} \/ Orphans(p) # {}))
                       \/ (pr[p].sess = p /\ ~SessAlone(p))
+                      \/ (Mutation # "NoTtyCheck" /\ TtyHeld(p))
 ExecRefused(p) == AfterExec(p) # 0 /\ (CredRefused(p) \/ EntryRefused(p))
 \* cell_fork_allowed(): EAGAIN. M4 and M5 let a process with a next cell fork.
 ForkRefused(p) == IF pr[p].cell = 0
@@ -263,7 +279,7 @@ ForkCheck(p) ==
     /\ ~ForkRefused(p)
     /\ Cardinality(Unborn) > InFlightForks
     /\ pr' = [pr EXCEPT ![p].forking = @ + 1]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* process_new() copies ps_startcopy..ps_endcopy, which holds ps_cell, and
 \* zeroes ps_startzero..ps_endzero, which holds ps_cellnext, ps_celldying
@@ -291,8 +307,9 @@ ForkCommit(p) ==
                                    killed |-> kill, sess |-> pr[p].sess,
                                    fdk |-> pr[p].fdk, fdlow |-> pr[p].fdlow,
                                    fdown |-> pr[p].fdown, ktf |-> pr[p].ktf,
-                                   ktr |-> pr[p].ktr, kused |-> pr[p].kused]]
-    /\ UNCHANGED <<last, cap, used, kc>>
+                                   ktr |-> pr[p].ktr, kused |-> pr[p].kused,
+                                   kf |-> pr[p].kf, kin |-> pr[p].kin]]
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* __tfork(2) -> thread_fork() (kern_fork.c): cell_fork_allowed() before
 \* uvm_uarea_alloc() can sleep ...
@@ -302,7 +319,7 @@ ThreadCheck(p) ==
     /\ pr[p].nthr + pr[p].threading < MaxThreads
     /\ ~ForkRefused(p)
     /\ pr' = [pr EXCEPT ![p].threading = @ + 1]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* ... and cell_pending_done() once ps_threadcnt counts the new thread.
 ThreadCommit(p) ==
@@ -310,7 +327,7 @@ ThreadCommit(p) ==
     /\ Alive(p)
     /\ pr[p].threading >= 1
     /\ pr' = [pr EXCEPT ![p].threading = @ - 1, ![p].nthr = @ + 1]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* sys_execve() (kern_exec.c): single_thread_set(SINGLE_UNWIND |
 \* SINGLE_DEEP) waits until every other thread is parked, those asleep in
@@ -325,7 +342,7 @@ ExecCheck(p, f) ==
     /\ SingleThread => (pr[p].forking = 0 /\ pr[p].threading = 0)
     /\ ~ExecRefused(p)
     /\ pr' = [pr EXCEPT ![p].execing = TRUE, ![p].efile = f, ![p].estrip = (AfterExec(p) # 0)]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* Past the point of no return: single_thread_set(SINGLE_EXIT), then
 \* cell_exec_commit(): for an exec that enters, cell_exec_shed() (a
@@ -343,7 +360,11 @@ ExecCommit(p) ==
     /\ LET enter == pr[p].cell = 0 /\ pr[p].next # 0
            newcell == IF enter THEN pr[p].next ELSE pr[p].cell
            shed == enter /\ Mutation # "NoShed"
-           close == shed /\ (~pr[p].fdlow \/ pr[p].fdk = "kq")
+           \* GN's second look (e2fa94b): a terminal among 0 to 2 that a
+           \* session took while exec slept is closed and the process killed
+           \* (logged). M19 ("NoTtyRecheck") drops it.
+           ttykill == shed /\ Mutation # "NoTtyRecheck" /\ TtyHeld(p)
+           close == shed /\ (~pr[p].fdlow \/ pr[p].fdk = "kq" \/ ttykill)
            clear == shed /\ pr[p].fdlow /\ pr[p].fdk = "sock"
            e == IF pr[p].efile = "suid0" /\ ~pr[p].estrip THEN 0 ELSE pr[p].uid[2]
            g == IF pr[p].efile = "sgid0" /\ ~pr[p].estrip THEN 0
@@ -351,7 +372,7 @@ ExecCommit(p) ==
                 ELSE pr[p].gid[2]
            pp == [pr EXCEPT ![p].cell = newcell,
                               ![p].next = 0,
-                              ![p].killed = @ \/ (enter /\ ExecDyingKill /\ pr[p].dying),
+                              ![p].killed = @ \/ (enter /\ ExecDyingKill /\ pr[p].dying) \/ ttykill,
                               ![p].sess = IF enter /\ Mutation # "NoSession" THEN p ELSE @,
                               ![p].fdk = IF close THEN "none" ELSE @,
                               ![p].fdlow = IF close THEN FALSE ELSE @,
@@ -359,17 +380,24 @@ ExecCommit(p) ==
                               ![p].uid = <<@[1], e, e>>,
                               ![p].gid = <<@[1], g, g>>,
                               ![p].nthr = 1,
-                              ![p].execing = FALSE, ![p].efile = "plain", ![p].estrip = FALSE]
-       IN \* ktrclearstarted() (kern_ktrace.c), from cell_exec_shed(): every
-          \* trace p set on another process ends; p's own stays. M14
-          \* ("NoKtrClear") leaves them.
-          /\ pr' = IF shed /\ Mutation # "NoKtrClear"
-                   THEN [q \in Procs |-> IF q # p /\ pp[q].ktf # "none" /\ pp[q].ktr = p
-                                         THEN [pp[q] EXCEPT !.ktf = "none", !.ktr = NoProc]
-                                         ELSE pp[q]]
-                   ELSE pp
+                              ![p].execing = FALSE, ![p].efile = "plain", ![p].estrip = FALSE,
+                              ![p].kin = IF enter THEN @ \/ pr[p].kf # "none" ELSE @]
+           \* ktrclearstarted() (kern_ktrace.c), from cell_exec_shed(): every
+           \* trace p set on another process ends; p's own stays. M14
+           \* ("NoKtrClear") leaves them.
+           clr == shed /\ Mutation # "NoKtrClear"
+           \* GL: ktrclearvnode() (kern_ktrace.c), from cell_exec_shed(), for a
+           \* vnode p keeps among 0 to 2: every trace into that file ends, of
+           \* any process (p's own included), whoever set it. M17
+           \* ("NoKtrVnode") leaves them.
+           kv == IF shed /\ Mutation # "NoKtrVnode" THEN pr[p].kf ELSE "none"
+       IN /\ pr' = [q \in Procs |->
+                      IF pp[q].ktf # "none"
+                         /\ ((clr /\ q # p /\ pp[q].ktr = p) \/ (kv # "none" /\ pp[q].ktf = kv))
+                      THEN [pp[q] EXCEPT !.ktf = "none", !.ktr = NoProc]
+                      ELSE pp[q]]
           /\ used' = IF enter THEN used \cup {newcell} ELSE used
-    /\ UNCHANGED <<last, cap, kc>>
+    /\ UNCHANGED <<last, cap, kc, tt>>
 
 \* kern.pukara.cellnew read: pukara_sysctl() KERN_PUKARA_CELLNEW:
 \* privileged; ENOSPC (no step) once the counter is at its end; else
@@ -391,7 +419,7 @@ NewCell(p) ==
           /\ last' = v
           /\ pr' = [pr EXCEPT ![p].next = v,
                               ![p].dying = IF Mutation = "NewCellClearsMark" THEN FALSE ELSE @]
-    /\ UNCHANGED <<cap, used, kc>>
+    /\ UNCHANGED <<cap, used, kc, tt>>
 
 \* setresuid(2): unprivileged, each new ID is one of the three present ones.
 SetUid(p, r, e, s) ==
@@ -400,7 +428,7 @@ SetUid(p, r, e, s) ==
     /\ SUser(p) \/ {r, e, s} \subseteq UIDsOf(p)
     /\ <<r, e, s>> # pr[p].uid
     /\ pr' = [pr EXCEPT ![p].uid = <<r, e, s>>]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* setresgid(2): the same rule for group IDs.
 SetGid(p, r, e, s) ==
@@ -409,7 +437,7 @@ SetGid(p, r, e, s) ==
     /\ SUser(p) \/ {r, e, s} \subseteq GIDsOf(p)
     /\ <<r, e, s>> # pr[p].gid
     /\ pr' = [pr EXCEPT ![p].gid = <<r, e, s>>]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* setgroups(2): suser() only.
 SetGroups(p, G) ==
@@ -418,7 +446,7 @@ SetGroups(p, G) ==
     /\ SUser(p)
     /\ G # pr[p].groups
     /\ pr' = [pr EXCEPT ![p].groups = G]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* kern.pukara.cellkill: pukara_sysctl() KERN_PUKARA_CELLKILL ->
 \* cell_kill(): ESRCH (no step) for a number above cell_last; else every
@@ -437,7 +465,7 @@ Kill(p, c) ==
                 ELSE IF Alive(q) /\ pr[q].cell = 0 /\ pr[q].next = c /\ Mutation # "KillNoPending"
                 THEN [pr[q] EXCEPT !.dying = TRUE]
                 ELSE pr[q]]
-    /\ UNCHANGED <<last, cap, used>>
+    /\ UNCHANGED <<last, cap, used, tt>>
 
 \* kern.pukara.cellmaxproc write: only ever lowered.
 LowerCap(p, v) ==
@@ -446,7 +474,7 @@ LowerCap(p, v) ==
     /\ Privileged(p)
     /\ v < cap
     /\ cap' = v
-    /\ UNCHANGED <<pr, last, used, kc>>
+    /\ UNCHANGED <<pr, last, used, kc, tt>>
 
 \* exit1() (kern_exit.c): voluntary, or the pending SIGKILL taken.
 \* SINGLE_EXIT waits for threads asleep in fork1(), thread_fork() or an
@@ -468,7 +496,7 @@ Exit(p) ==
                                    !.opp = NoProc, !.tracer = NoProc]
                 ELSE [pr[q] EXCEPT !.parent = IF @ = p THEN InitProc ELSE @,
                                    !.opp = IF @ = p THEN NoProc ELSE @]]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* ptrace(PT_ATTACH) that succeeds: ps_opptr = ps_pptr, then
 \* process_reparent() to the tracer (sys_process.c).
@@ -477,7 +505,7 @@ TraceAttach(p, q) ==
     /\ CanStart(p)
     /\ AttachAns(p, q) = "OK"
     /\ pr' = [pr EXCEPT ![q].tracer = p, ![q].opp = pr[q].parent, ![q].parent = p]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* setsid(2): not for a process group leader (here: a session leader).
 SetSid(p) ==
@@ -485,7 +513,7 @@ SetSid(p) ==
     /\ CanStart(p)
     /\ pr[p].sess # p
     /\ pr' = [pr EXCEPT ![p].sess = p]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* open(2), socket(2), kqueue(2): a descriptor, among 0 to 2 or not.
 OpenFd(p, k, low) ==
@@ -493,17 +521,45 @@ OpenFd(p, k, low) ==
     /\ CanStart(p)
     /\ pr[p].fdk = "none"
     /\ pr' = [pr EXCEPT ![p].fdk = k, ![p].fdlow = low, ![p].fdown = NoProc]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* fcntl(F_SETOWN) on a socket or terminal that succeeds (sigio_setown()).
 SetOwn(p, q) ==
     /\ "Fd" \in Actions
     /\ CanStart(p)
-    /\ pr[p].fdk \in {"sock", "tty"}
+    /\ pr[p].fdk = "sock"
     /\ SetownAns(p, q) = "OK"
     /\ pr[p].fdown # q
     /\ pr' = [pr EXCEPT ![p].fdown = q]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
+
+\* F_SETOWN (or TIOCSPGRP) on the terminal: ttioctl() (tty.c) asks that it
+\* be the caller's controlling terminal (isctty()) and that q's group be in
+\* that session; it sets t_pgrp. (Until stage1-gk the model let F_SETOWN on
+\* a terminal through without the controlling-terminal test.)
+TtySetPgrp(p, q) ==
+    /\ "Fd" \in Actions
+    /\ CanStart(p)
+    /\ pr[p].fdk = "tty"
+    /\ tt.sess = pr[p].sess
+    /\ SetownAns(p, q) = "OK"
+    /\ tt.pg # q
+    /\ tt' = [tt EXCEPT !.pg = q]
+    /\ UNCHANGED <<pr, last, cap, used, kc>>
+
+\* TIOCSCTTY (tty.c): a session leader, whose session has no terminal yet,
+\* makes the terminal it holds, which no session controls, its controlling
+\* terminal; its group becomes the foreground group. The host's login
+\* session, led by no slot, may take it through any of its processes
+\* (its leader, the login shell, stands outside the model).
+TakeCtty(p) ==
+    /\ "Fd" \in Actions
+    /\ CanStart(p)
+    /\ pr[p].fdk = "tty"
+    /\ tt.sess = NoProc
+    /\ pr[p].sess \in {p, HostSess}
+    /\ tt' = [sess |-> pr[p].sess, pg |-> p]
+    /\ UNCHANGED <<pr, last, cap, used, kc>>
 
 \* kevent(2) EVFILT_PROC on q: filt_procattach() (kern_event.c), with the
 \* cell test.
@@ -514,7 +570,7 @@ KqWatch(p, q) ==
     /\ Alive(q) /\ Visible(p, q)
     /\ pr[p].fdown # q
     /\ pr' = [pr EXCEPT ![p].fdown = q]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* ktrace(2) KTROP_SET of q into file f that succeeds: ktrops() records p
 \* as the setter only if the file changes ("a request that adds to a
@@ -527,13 +583,25 @@ KtraceStart(p, q, f) ==
     /\ pr' = [pr EXCEPT ![q].ktr = IF pr[q].ktf # f THEN p ELSE @,
                         ![q].ktf = f,
                         ![p].kused = @ \cup {f}]
-    /\ UNCHANGED <<last, cap, used, kc>>
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
+
+\* open(2) of a trace file by its path, as one of descriptors 0 to 2 (so
+\* an exec that enters keeps it). File permissions are not modelled: any
+\* process may open any trace file. Opened inside a cell after entry, it
+\* is the route GL does not close (kin stays FALSE).
+KtrOpen(p, f) ==
+    /\ "KtrFile" \in Actions
+    /\ CanStart(p)
+    /\ pr[p].kf = "none"
+    /\ pr' = [pr EXCEPT ![p].kf = f, ![p].kin = FALSE]
+    /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 Init == /\ pr = InitProcs
         /\ last = InitLast
         /\ cap = InitCap
         /\ used = {pr[p].cell : p \in {q \in Procs : InitProcs[q].st = "alive"}} \ {0}
         /\ kc = {}
+        /\ tt = [sess |-> NoProc, pg |-> NoProc]
 
 Next == \/ \E p \in Procs : \/ ForkCheck(p) \/ ForkCommit(p)
                             \/ ThreadCheck(p) \/ ThreadCommit(p)
@@ -544,9 +612,11 @@ Next == \/ \E p \in Procs : \/ ForkCheck(p) \/ ForkCommit(p)
         \/ \E p \in Procs, G \in GroupSets : SetGroups(p, G)
         \/ \E p \in Procs, c \in Cells : Kill(p, c)
         \/ \E p \in Procs, v \in 1..InitCap : LowerCap(p, v)
-        \/ \E p \in Procs, q \in Procs : \/ TraceAttach(p, q) \/ SetOwn(p, q)
+        \/ \E p \in Procs : TakeCtty(p)
+        \/ \E p \in Procs, q \in Procs : \/ TraceAttach(p, q) \/ SetOwn(p, q) \/ TtySetPgrp(p, q)
                                          \/ KqWatch(p, q)
         \/ \E p \in Procs, q \in Procs, f \in KtrFiles : KtraceStart(p, q, f)
+        \/ \E p \in Procs, f \in KtrFiles : KtrOpen(p, f)
         \/ \E p \in Procs, k \in FdKinds \ {"none"}, low \in BOOLEAN : OpenFd(p, k, low)
 
 Spec == Init /\ [][Next]_vars
@@ -694,7 +764,26 @@ FdHoldOf(kinds) == \A p \in Procs :
                        /\ pr[p].fdown \in Procs /\ Alive(pr[p].fdown))
                           => Visible(p, pr[p].fdown)
 X5Fd  == FdHoldOf({"sock", "kq"})
-X5Tty == FdHoldOf({"tty"})
+\* X5Tty (GN with its second look, action): no process that runs a program
+\* in a cell holds, from entry, a terminal a session controlled at entry:
+\* an exec that enters with such a terminal kept among 0 to 2 leaves the
+\* process without it and with SIGKILL pending. (Until stage1-gk, X5Tty was
+\* FdHoldOf({"tty"}); on stage1-gn it was "free at commit".)
+X5Tty == [][\A p \in Procs : (Enters(p) /\ TtyHeld(p))
+                              => pr'[p].fdk # "tty" /\ pr'[p].killed]_vars
+\* X5TtyCheck (action): what cell_exec_allowed() promises, at the moment
+\* it runs: an ExecCheck that will enter a cell passes only if the kept
+\* terminal, if any, is controlled by no session and has no foreground group.
+X5TtyCheck == [][\A p \in Procs : (Alive(p) /\ ~pr[p].execing /\ pr'[p].execing
+                                   /\ pr[p].cell = 0 /\ pr[p].next # 0
+                                   /\ pr[p].fdk = "tty" /\ pr[p].fdlow)
+                                   => tt.sess = NoProc /\ tt.pg = NoProc]_vars
+\* X5TtyHold (state; what GN leaves open): a process in a cell that holds
+\* the terminal finds it controlled by no session or by its own, and its
+\* foreground group, if any, in its cell.
+X5TtyHold == \A p \in Procs : (Alive(p) /\ pr[p].cell # 0 /\ pr[p].fdk = "tty") =>
+                 /\ tt.sess \in {NoProc, pr[p].sess}
+                 /\ (tt.pg \in Procs /\ Alive(tt.pg)) => Visible(p, tt.pg)
 
 \* X6 Rule 18 (ktrclearstarted()): no process in a cell is the recorded
 \* setter of a living trace of a process it cannot see. X6File: no process
@@ -711,4 +800,18 @@ X6Entry == [][\A p \in Procs : Enters(p) =>
 \* process it cannot see.
 X6Ktr == \A q \in Procs : (Alive(q) /\ pr[q].ktr \in Procs /\ Alive(pr[q].ktr))
                               => Visible(pr[q].ktr, q)
+
+\* X6Kept (action; GL): when p enters a cell holding a trace file as one of
+\* descriptors 0 to 2, no process left outside the cell is traced into
+\* that file, whoever set the trace.
+X6Kept == [][\A p \in Procs : (Enters(p) /\ pr[p].kf # "none") =>
+                \A q \in Procs : (q # p /\ Alive(q) /\ pr'[q].cell # pr'[p].cell)
+                                  => pr'[q].ktf # pr[p].kf]_vars
+\* X6Path (state; the route GL leaves open): no process in a cell holds,
+\* opened by its path after entry, the file a process it cannot see is
+\* traced into by a trace another process set.
+X6Path == \A p, q \in Procs : (Alive(p) /\ pr[p].cell # 0 /\ pr[p].kf # "none" /\ ~pr[p].kin
+                                 /\ Alive(q) /\ pr[q].ktf = pr[p].kf
+                                 /\ pr[q].ktr \in Procs /\ pr[q].ktr # q)
+                                 => Visible(p, q)
 =============================================================================
