@@ -140,6 +140,16 @@ if [[ -x /usr/sbin/acpidump ]]; then
 fi
 """
 RC_LATE_NOW = "# PukaraBSD: savecore and acpidump ran earlier, before the securelevel rose.\n"
+# Decision CP: /bsd is immutable (rc.securelevel), with mode 600 from
+# install.site. /etc/rc runs "chmod og-rwx /bsd" at every boot, which fails
+# on an immutable file even when it changes nothing, and prints an error.
+# It now runs only when the mode is not 600, where its failure is worth
+# seeing.
+RC_CHMOD = "\nchmod og-rwx /bsd\n"
+RC_CHMOD_NOW = """
+# PukaraBSD: /bsd is immutable, with mode 600 from install.site.
+[[ $(stat -f %Lp /bsd) == 600 ]] || chmod og-rwx /bsd
+"""
 # /etc/rc rewrites the first line of /etc/motd at every boot. /etc/motd is
 # the release's file, checked by content and immutable (decision CV), so
 # that step goes.
@@ -577,11 +587,12 @@ def noop_relink_kit():
 def patch_rc(text):
     """OpenBSD's /etc/rc with the early load (RC_EARLY) after the mounts and
     the two steps it moves taken out of their old place."""
-    for anchor in (RC_MOUNTED, RC_LATE, RC_MOTD):
+    for anchor in (RC_MOUNTED, RC_LATE, RC_MOTD, RC_CHMOD):
         if text.count(anchor) != 1:
             die(f"/etc/rc of the release does not hold this exactly once: {anchor.strip()[:60]!r}")
     text = text.replace(RC_LATE, RC_LATE_NOW)
     text = text.replace(RC_MOTD, RC_MOTD_NOW)
+    text = text.replace(RC_CHMOD, RC_CHMOD_NOW)
     return text.replace(RC_MOUNTED, RC_MOUNTED + RC_EARLY)
 
 

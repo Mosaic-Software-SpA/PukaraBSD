@@ -38,6 +38,20 @@
 [ -n "$(find / -prune -flags -schg)" ] || chflags schg / ||
 	echo "pukara: could not make / immutable"
 
+# Decision CP, in part: the kernel files are immutable too, so that none
+# can be written to on a running system (the root directory's flag already
+# keeps them from being renamed, removed or replaced). Set here for the
+# same reason as that one; only where missing (above securelevel 0 the
+# kernel refuses a chflags on a file that has a flag). /bsd.booted is a
+# hard link of /bsd (/etc/rc makes it), so it has the flag of /bsd. The
+# kernel is not relinked (decision CG): the relink kit does nothing and
+# /usr/libexec/reorder_kernel only reads /bsd.
+for f in /bsd /bsd.base /bsd.rd /bsd.booted; do
+	[ -f $f ] || continue
+	[ -n "$(find $f -flags -schg)" ] || chflags schg $f ||
+		echo "pukara: could not make $f immutable"
+done
+
 # Decision CV: what the boot wrote into /etc (the keys it makes once) and
 # the directories below /etc become immutable, as the rest already is. The
 # securelevel is 1 here, so nothing can take a flag off again.

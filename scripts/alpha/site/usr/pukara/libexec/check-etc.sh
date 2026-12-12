@@ -262,6 +262,31 @@ else
 	rm -f /bsd.upgrade
 	refused "a new directory in /" mkdir /pkr-x
 	rmdir /pkr-x 2>/dev/null
+	# Decision CP, in part: the kernel files are immutable (rc.securelevel),
+	# so none can be written to.
+	for f in /bsd /bsd.base /bsd.rd /bsd.booted; do
+		[ "$(find $f -flags -schg 2>/dev/null)" = $f ] && ok "$f is immutable" ||
+		    wrong "$f is not immutable"
+	done
+	[ "$(stat -f %i /bsd)" = "$(stat -f %i /bsd.booted)" ] &&
+	    ok "/bsd.booted is /bsd (inode $(stat -f %i /bsd))" ||
+	    wrong "/bsd.booted is not a hard link of /bsd"
+	size=$(stat -f %z /bsd)
+	refused "appending to /bsd" sh -c 'echo x >>/bsd'
+	refused "clearing the flag of /bsd" chflags noschg /bsd
+	[ "$(stat -f %z /bsd)" = "$size" ] || wrong "/bsd changed size ($size bytes before)"
+	probe=$(mktemp /var/tmp/pkr-append.XXXXXXXXXX) &&
+	    echo a >>"$probe" && echo b >>"$probe" && [ "$(wc -l <"$probe" | tr -d ' ')" = 2 ] &&
+	    ok "control: an ordinary new file in /var/tmp can be appended to" ||
+	    wrong "control: a new file in /var/tmp could not be appended to"
+	rm -f "$probe"
+	# OpenBSD's kernel relinking: the kit does nothing (decision CG), and
+	# /usr/libexec/reorder_kernel only reads /bsd. What it said last.
+	line=$(grep 'reorder_kernel' /var/log/messages | tail -n 1)
+	case $line in
+	*"kernel relinking done"*) ok "the last line of reorder_kernel in /var/log/messages:${line#*reorder_kernel}" ;;
+	*) wrong "reorder_kernel did not say it was done: '${line:-nothing in /var/log/messages}'" ;;
+	esac
 	# The limit, and its control at once: /etc itself takes a new file.
 	if touch /etc/pkr-gate-probe 2>/dev/null; then
 		out=$($check 2>&1)
