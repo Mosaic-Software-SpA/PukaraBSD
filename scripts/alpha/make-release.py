@@ -300,12 +300,16 @@ class Scan:
     def __init__(self):
         self.files, self.dirs, self.symlinks, self.wanted = {}, set(), set(), {}
         self.links = {}   # symbolic link -> its target, as the archive has it
+        self.dirmodes = {}   # directory -> "UID:GID:MODE" (four octal digits), as the archive has it
 
     def merge(self, other):
         self.files.update(other.files)
         self.dirs |= other.dirs
         self.symlinks |= other.symlinks
         self.links.update(other.links)
+        for name, spec in other.dirmodes.items():
+            if self.dirmodes.setdefault(name, spec) != spec:
+                die(f"{name}: two archives give the directory different owners or modes")
         self.wanted.update(other.wanted)
 
     def all_dirs(self):
@@ -347,6 +351,9 @@ def scan_archive(tar, label, scan, want):
         name = member_path(info.name, label)
         if info.isdir():
             scan.dirs.add(name)
+            spec = f"{info.uid}:{info.gid}:{info.mode & 0o7777:04o}"
+            if scan.dirmodes.setdefault(name, spec) != spec:
+                die(f"{label}: the directory {name} comes twice, with different owners or modes")
             continue
         if info.issym():
             scan.symlinks.add(name)
@@ -635,19 +642,36 @@ def etc_class(rows, path):
 # other two.
 PATHS_ROOTS = (("/root", True), ("/var/cron/tabs", False), ("/var/cron/atjobs", False))
 PATHS_SOCKET = "/var/cron/tabs/.sock"
-# Directories that others than root write, as OpenBSD has them: owner,
-# group and mode (group 66 is crontab; crontab(1) and at(1) are set-group-ID
-# to it). The check at boot wants exactly these; every other directory
-# under a checked place must be root's, with no write bit for the group
-# or for others.
+# Decision GO: every directory under a checked place (the place itself
+# too) is in its table with owner, group and mode, from the sets (or, for a
+# directory the site set adds, as Site.write makes it), and the check at
+# boot compares each exactly. A directory the table does not have fails.
+# Cron's two must be as OpenBSD has them (group 66 is crontab; crontab(1)
+# and at(1) are set-group-ID to it): a guard against reading the sets wrong.
 PATHS_DIRS = (("/var/cron/tabs", "0:66:1730"), ("/var/cron/atjobs", "0:66:1770"))
+SITE_DIR = "0:0:0755"
+
+
+def dir_lines(dirs, roots):
+    """The DIR lines of a table: every directory in `dirs` (path -> spec)
+    that is one of `roots` or lies below one."""
+    lines = []
+    for path in sorted(dirs):
+        if any(path == root or path.startswith(root + "/") for root in roots):
+            if not re.fullmatch(r"/[A-Za-z0-9._/+@,-]+", path) or not re.fullmatch(r"\d+:\d+:[0-7]{4}", dirs[path]):
+                die(f"{path!r} {dirs[path]!r}: a directory a table cannot hold")
+            lines.append(f"DIR {path} {dirs[path]}\n")
+    for root in roots:
+        if root not in dirs:
+            die(f"{root} is not a directory of the sets: its table cannot give its owner and mode")
+    return lines
 
 
 def under_paths_roots(path):
     return any(path.startswith(root + "/") for root, _ in PATHS_ROOTS)
 
 
-def paths_manifest(files, links):
+def paths_manifest(files, links, dirs):
     """The second signed table /etc/pukara/rc.etc checks at boot: every
     file the sets put under PATHS_ROOTS, by content. Nothing else may be
     there but cron's socket."""
@@ -659,11 +683,14 @@ def paths_manifest(files, links):
             die(f"{path!r}: a name the second table cannot hold")
         lines.append(f"SHA256 ({path}) = {files[path]}\n")
     lines.append(f"CLASS socket {PATHS_SOCKET}\n")
-    lines.extend(f"DIR {path} {spec}\n" for path, spec in PATHS_DIRS)
+    for path, spec in PATHS_DIRS:
+        if dirs.get(path) != spec:
+            die(f"{path} is {dirs.get(path)} in the sets, not {spec}: look at it again")
+    lines.extend(dir_lines(dirs, [root for root, _ in PATHS_ROOTS]))
     return "".join(lines)
 
 
-def etc_manifest(rows, files, links):
+def etc_manifest(rows, files, links, dirs):
     """The signed table /etc/pukara/rc.etc checks at boot. `files`: path ->
     SHA-256 of every file the sets put under /etc; `links`: path -> target.
     A file or link that the hand-made table does not name is the release's
@@ -689,6 +716,7 @@ def etc_manifest(rows, files, links):
             die(f"{path} is a link in the sets, and scripts/alpha/etc-classes.conf calls it {kind}, not 'local ... link'")
     lines += [f"CLASS {kind} {pattern}\n" for kind, pattern in rows if kind != "need"]
     lines += [f"NEED {pattern}\n" for kind, pattern in rows if kind == "need"]
+    lines += dir_lines(dirs, ["/etc"])
     return "".join(lines)
 
 
@@ -929,9 +957,21 @@ def main():
     site.add("/etc/pukara/rc.conf.local", site.files["/etc/rc.conf.local"].data)
     # The second table (decision FU), before the table of /etc, which
     # holds it as a signed file.
+    # Decision GO: the directories, as the installer leaves them: those of
+    # the sets with their own owner and mode, and those the site set adds,
+    # as Site.write makes them. Every directory under a checked place must
+    # have an entry of its own in an archive (tar would choose the mode of
+    # one that has none).
+    known_dirs = base.all_dirs()
+    table_dirs = dict(base.dirmodes)
+    site_dirs = site.new_directories(known_dirs)
+    table_dirs.update((name, SITE_DIR) for name in site_dirs)
+    for name in known_dirs:
+        if (name == "/etc" or name.startswith("/etc/") or under_paths_roots(name)) and name not in table_dirs:
+            die(f"{name}: a directory of the sets without an entry of its own: its owner and mode are unknown")
     paths = paths_manifest(
         {name: e.digest for name, e in covered.items() if under_paths_roots(name)},
-        {name: target for name, target in base.links.items() if under_paths_roots(name)})
+        {name: target for name, target in base.links.items() if under_paths_roots(name)}, table_dirs)
     if not re.search(r"^SHA256 \(/var/cron/tabs/root\) = ", paths, re.M) or \
             not re.search(r"^SHA256 \(/root/\.profile\) = ", paths, re.M):
         die("the sets have no /var/cron/tabs/root or no /root/.profile: the second table would cover nothing")
@@ -952,7 +992,7 @@ def main():
                  "/etc/pukara/paths.manifest", "/etc/pukara/paths.manifest.sig"):
         if etc_class(classes, path) != "signed":
             die(f"scripts/alpha/etc-classes.conf does not call {path} signed")
-    table = etc_manifest(classes, etc_files, etc_links)
+    table = etc_manifest(classes, etc_files, etc_links, table_dirs)
     table_path = os.path.join(REPORT, "etc.manifest")
     write_text(table_path, table)
     subprocess.run([signify(), "-S", "-s", release_sec, "-m", table_path,
@@ -962,8 +1002,9 @@ def main():
         site.add("/etc/pukara/etc.manifest.sig", handle.read())
 
     site.check_against(base)
-    known_dirs = base.all_dirs()
     new_directories = site.new_directories(known_dirs)
+    if new_directories != site_dirs:
+        die("the site set adds directories that the tables do not have (decision GO)")
     site_name = f"site{SHORT}.tgz"
     site_path = os.path.join(SETS, site_name)
     site.write(site_path, new_directories)

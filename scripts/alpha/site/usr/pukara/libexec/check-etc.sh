@@ -141,13 +141,22 @@ must_see "/var/cron/atjobs/1234567890.c is in no class of the table" "a job of a
 fresh; echo x >"$scratch/var/cron/tabs/.sock"
 must_see "/var/cron/tabs/.sock is a file; it may only be a socket" "a file where cron's socket belongs"
 # Directories: whoever may write one adds and renames files in it, and
-# /etc and cron's two are not immutable on a running system.
+# /etc is not immutable on a running system. Decision GO: each is in the
+# table with its owner, group and mode, compared exactly.
 fresh; chmod 777 "$scratch/etc"
-must_see "/etc is a directory that root does not own, or that others can write: owner, group and mode 0:0:0777" "/etc made writable by everybody"
+must_see "/etc is a directory with owner, group and mode 0:0:0777; the release has 0:0:0755" "/etc made writable by everybody"
 fresh; chown 20007 "$scratch/etc"
-must_see "/etc is a directory that root does not own, or that others can write: owner, group and mode 20007:" "/etc given to another user"
+must_see "/etc is a directory with owner, group and mode 20007:0:0755; the release has 0:0:0755" "/etc given to another user"
 fresh; chmod 775 "$scratch/etc/ssh"
-must_see "/etc/ssh is a directory that root does not own, or that others can write" "a directory below /etc made writable by its group"
+must_see "/etc/ssh is a directory with owner, group and mode 0:0:0775; the release has 0:0:0755" "a directory below /etc made writable by its group"
+fresh; chmod 755 "$scratch/etc/ssl/private"
+must_see "/etc/ssl/private is a directory with owner, group and mode 0:0:0755; the release has 0:0:0700" "a directory the release ships closed (700) opened for reading (755)"
+fresh; chgrp 20007 "$scratch/etc/ssh"
+must_see "/etc/ssh is a directory with owner, group and mode 0:20007:0755; the release has 0:0:0755" "a directory below /etc given to another group"
+fresh; mkdir -m 755 "$scratch/etc/planted.d"
+must_see "/etc/planted.d is a directory the table does not have (owner, group and mode 0:0:0755)" "a new directory in /etc, empty, root's, mode 755"
+fresh; mkdir -m 700 "$scratch/root/.config"
+must_see "/root/.config is a directory the table does not have (owner, group and mode 0:0:0700)" "a new directory in /root, empty, root's, mode 700"
 fresh; chmod 1777 "$scratch/var/cron/tabs"
 must_see "/var/cron/tabs is a directory with owner, group and mode 0:66:1777; the release has 0:66:1730" "the crontab directory made writable by everybody"
 fresh; chgrp 20007 "$scratch/var/cron/atjobs"

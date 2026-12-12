@@ -15,6 +15,8 @@
 #                                   its content is NOT checked (plan 21)
 #   runtime                         as local, written while the system runs
 #   absent                          must not exist
+# Every directory, the checked one itself too, is in the table (a DIR line,
+# decision GO) and has exactly the owner, group and mode it gives.
 # Everything but runtime must also be immutable (schg), so that nothing
 # changes it while the system runs above securelevel 0. /etc/pukara/rc.vexec
 # runs this right after it has put load-time verification in force, and the
@@ -230,15 +232,13 @@ check)
 				bad(path " is not immutable")
 			seen++
 		}
-		# A directory belongs to root and only root writes it (owner
-		# 0, no write bit for the group or for others), unless the table
-		# gives its owner, group and mode: then it has exactly those.
+		# Decision GO: every directory is in the table with its owner,
+		# group and mode, and has exactly those.
 		for (path in dir) {
-			if (path in wantdir) {
-				if (dir[path] != wantdir[path])
-					bad(path " is a directory with owner, group and mode " dir[path] "; the release has " wantdir[path])
-			} else if (dir[path] !~ /^0:[0-9]+:[0-7][0-7][0145][0145]$/)
-				bad(path " is a directory that root does not own, or that others can write: owner, group and mode " dir[path])
+			if (!(path in wantdir))
+				bad(path " is a directory the table does not have (owner, group and mode " dir[path] ")")
+			else if (dir[path] != wantdir[path])
+				bad(path " is a directory with owner, group and mode " dir[path] "; the release has " wantdir[path])
 		}
 		for (path in wantdir)
 			if (!(path in dir))
