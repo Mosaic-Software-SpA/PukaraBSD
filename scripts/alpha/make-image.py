@@ -326,9 +326,11 @@ def installer_shell(vm):
     if vm.expect([r"boot> ", r"Access Denied"], timeout=timeout(600)) == 1:
         raise GuestError(f"{vm.name}: the firmware refused the boot loader; see {vm.log_path}")
     # Any key stops the loader's five-second countdown.
-    vm.sendline("set tty com0")
+    vm.loader_line("set tty com0")
     vm.expect(r"boot> ", timeout=timeout(60))
-    vm.sendline("boot")
+    # Typed until the loader shows it: keys were lost here on a busy host,
+    # and the loader then waited for the rest of the word.
+    vm.loader_line("boot")
     vm.expect(r"\(I\)nstall, \(U\)pgrade, \(A\)utoinstall or \(S\)hell\? ", timeout=timeout(900))
     vm.sendline("s")
     vm.expect(r"# ", timeout=timeout(60))
@@ -833,9 +835,9 @@ def first_boot_single(name, passphrase):
         if found != 0:
             raise GuestError(f"{name}: no boot> after the passphrase (an empty boot.conf boots only after "
                              f"its countdown); see {vm.log_path}")
-        vm.sendline("set tty com0")
+        vm.loader_line("set tty com0")
         vm.expect(r"boot> ", timeout=timeout(60))
-        vm.sendline("boot /bsd -s")
+        vm.loader_line("boot /bsd -s")
         found = vm.expect([r"Enter pathname of shell", r"[\r\n]panic: ", r"ddb\{\d+\}> ", r"root device"],
                           timeout=timeout(1800))
         if found != 0:

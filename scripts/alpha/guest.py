@@ -8,6 +8,7 @@
 # SPDX-License-Identifier: ISC
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -274,15 +275,37 @@ class Guest:
 
     # ---- steps common to several stages -------------------------------
 
+    def loader_line(self, command, tries=10):
+        """Type `command` at the boot loader's prompt, see the loader echo
+        all of it, and only then end the line. On a busy host keys typed at
+        the loader were lost several times (the echo stopped inside the
+        word, and the loader waited for the rest for as long as the script
+        did), so the line is typed again until the loader shows it.
+        Control-U first: the loader's "erase the line", for what an earlier
+        try left. Returns the number of tries."""
+        wanted = re.compile(re.escape(command.encode()))
+        for attempt in range(1, tries + 1):
+            self.send("\x15" + command)
+            try:
+                # Not scaled: the echo is there at once or the keys were lost.
+                self.expect(wanted, timeout=0.7)
+            except GuestEnded:
+                raise
+            except GuestError:
+                continue
+            self.send("\r")
+            return attempt
+        raise GuestError(f"{self.name}: the boot loader never showed the typed line {command!r}; see {self.log_path}")
+
     def boot_prompt_serial(self, timeout=300):
         """At the OpenBSD boot loader's prompt, move the console to the first
         serial port and boot. The loader starts on the firmware console, which
         QEMU also shows on the serial port (graphics=off)."""
         self.expect(r"boot> ", timeout=timeout)
         # Any key stops the loader's five-second countdown.
-        self.sendline("set tty com0")
+        self.loader_line("set tty com0")
         self.expect(r"boot> ", timeout=60)
-        self.sendline("boot")
+        self.loader_line("boot")
 
     def shell_prompt(self, timeout=60):
         self.expect(r"PKR> ", timeout=timeout)
