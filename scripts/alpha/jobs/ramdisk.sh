@@ -169,14 +169,30 @@ cat $OUT/signify-after.txt
 cat $OUT/install.sub.diff
 
 # ---- 5. the file system, made again ------------------------------------------
-# Everything about every file of a tree that must be the same in the new
-# image: kind, owner, group, mode, links, flags, a link's target, a file's
-# hash, a device's numbers. Not the times: those are what changes.
+# What must be the same in the new image, for every file of a tree: kind,
+# owner, group, mode, number of links, flags, a link's target, a file's
+# hash, a device's numbers, and which names are links to one file. Not in
+# the record: the times (they are what changes), the size a directory
+# takes, holes in a file, and the order of a directory's entries. makefs
+# writes the entries in the order the mounted tree gives them; that order
+# comes from OpenBSD's image and from the same changes made the same way,
+# so it is the same in every build, but nothing here makes it so.
+# Each part is written to a file first: a pipe would hide a failure of
+# mtree or of find, and two records cut short alike would compare equal.
 tree_record() {
-	(cd $1 &&
-	    mtree -c -n -k type,uid,gid,mode,nlink,link,sha256digest,flags -p . |
-	    grep -v '^#' &&
-	    find . \( -type c -o -type b \) -exec stat -f '%N %Sp %u %g %Hr %Lr' {} + | sort)
+	(cd $1 && mtree -c -n -k type,uid,gid,mode,nlink,link,sha256digest,flags -p .) >$W/record.mtree ||
+		{ echo "ramdisk: mtree failed on $1" >&2; exit 1; }
+	(cd $1 && find . \( -type c -o -type b \) -exec stat -f '%N %Sp %u %g %Hr %Lr' {} +) >$W/record.dev ||
+		{ echo "ramdisk: listing the devices of $1 failed" >&2; exit 1; }
+	(cd $1 && find . ! -type d -links +1 -exec stat -f '%i %N' {} +) >$W/record.links ||
+		{ echo "ramdisk: listing the links of $1 failed" >&2; exit 1; }
+	grep -v '^#' $W/record.mtree
+	sort $W/record.dev
+	# One line per file with more than one name: its names, without the
+	# inode number, which is another in the new image.
+	sort $W/record.links |
+	    awk '{ if ($1 != last) { if (line != "") print line; line = "links:"; last = $1 } line = line " " $2 }
+		END { if (line != "") print line }' | sort
 }
 umount $MNT
 mount -r /dev/${vnd}a $MNT
@@ -185,6 +201,9 @@ tree_record $MNT >$W/tree-edited.txt
 	die "the record of the changed tree names too few files to be one"
 [ "$(grep -c '^\./dev/' $W/tree-edited.txt)" -gt 20 ] ||
 	die "the record of the changed tree names too few devices to be one"
+# The install programs are one file with many names.
+[ "$(grep '^links: ' $W/tree-edited.txt | awk '{ if (NF - 1 > n) n = NF - 1 } END { print n + 0 }')" -gt 20 ] ||
+	die "the record of the changed tree has no file with many names"
 
 # The disk type and the label's ID of OpenBSD's image.
 dtype=$(awk '$1 == "disk:" { print $2 }' $OUT/ramdisk-disklabel.txt)
@@ -265,7 +284,7 @@ cmp -s $W/tree-edited.txt $W/tree-new.txt || {
 [ "$dates" = "$PUKARA_SOURCE_DATE_EPOCH" ] ||
 	die "the files of the new image are not all dated $PUKARA_SOURCE_DATE_EPOCH: $(echo $dates | cut -c1-200)"
 cp $W/tree-new.txt $OUT/ramdisk-tree.txt
-log "the new image holds the changed tree: $(grep -c 'sha256digest=' $W/tree-new.txt) files, $(grep -c '^\./dev/' $W/tree-new.txt) devices, all dated $PUKARA_SOURCE_DATE_EPOCH"
+log "the new image holds the changed tree: $(grep -c 'sha256digest=' $W/tree-new.txt) files, $(grep -c '^\./dev/' $W/tree-new.txt) devices, $(grep -c '^links: ' $W/tree-new.txt) files with more than one name, all dated $PUKARA_SOURCE_DATE_EPOCH"
 mv $W/new.fs $W/ramdisk.fs
 echo "ramdisk image  $(sha256 -q $W/ramdisk.fs)" >$OUT/ramdisk-image.sha256
 
