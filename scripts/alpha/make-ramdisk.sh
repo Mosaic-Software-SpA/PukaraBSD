@@ -56,6 +56,8 @@ cp "$DL/bsd.rd" "$UPSTREAM/SHA256.lock" "$job/"
 cp "$key" "$job/$key_name"
 cp "$kout/a/bsd" "$job/kernel.bsd"
 {
+	# PUKARA_SOURCE_DATE_EPOCH: the date every file of the ramdisk gets.
+	cat "$ALPHA_DIR/alpha.conf"
 	echo "REL=$REL"
 	echo "RELN=$RELN"
 	echo "ARCH=$ARCH"

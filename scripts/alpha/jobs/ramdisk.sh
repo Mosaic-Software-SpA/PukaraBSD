@@ -6,16 +6,26 @@
 # our release key and installs no set that did not verify (stages A3 and
 # A8, decision AI). The programs in the ramdisk stay OpenBSD's binaries.
 #
+# The file system is not changed in place: a mounted file system takes the
+# time of the build into every file touched and into its own records, and
+# no two builds would give the same bsd.rd. The changed tree is made into a
+# new image the way OpenBSD's distrib/amd64/ramdisk_cd/Makefile makes its
+# own (makefs, the disk type of the label, minfree=0, density=4096), with
+# one fixed date for everything in it (makefs -T) and the label's ID of
+# OpenBSD's image in place of the random one makefs writes.
+#
 # Handed over beside this script:
 #   job.conf      REL, RELN, ARCH, KEY_NAME (the public key's file name),
-#                 KERNEL_SHA256 (the hash the kernel job wrote)
+#                 KERNEL_SHA256 (the hash the kernel job wrote),
+#                 PUKARA_SOURCE_DATE_EPOCH (alpha.conf)
 #   bsd.rd        OpenBSD's install kernel, as downloaded
 #   SHA256.lock   its expected hash
 #   kernel.bsd    our RAMDISK_CD kernel, as the kernel job linked it
 #   $KEY_NAME     our public release key (in the alpha the TEST key)
 #
 # Brings back in /job/out: bsd.rd, install.sub.diff, signify-before.txt,
-# signify-after.txt, removed-keys.txt and a few records of what was found.
+# signify-after.txt, removed-keys.txt, ramdisk-tree.txt (every file of the
+# new image) and a few records of what was found.
 #
 # Copyright (c) 2026 Mosaic Software SpA
 # SPDX-License-Identifier: ISC
@@ -26,20 +36,27 @@ set -eu
 OUT=/job/out
 W=/tmp/ramdisk
 MNT=/tmp/ramdisk-mnt
+MNT2=/tmp/ramdisk-mnt2
 KEY=/etc/signify/$KEY_NAME
 
 log() { echo "== $(date -u +%H:%M:%S) $*"; }
 die() { echo "ramdisk: $*"; exit 1; }
 
 vnd=
+vnd2=
 cleanup() {
 	umount $MNT 2>/dev/null || true
+	umount $MNT2 2>/dev/null || true
 	[ -n "$vnd" ] && vnconfig -u $vnd 2>/dev/null || true
+	[ -n "$vnd2" ] && vnconfig -u $vnd2 2>/dev/null || true
 }
 trap cleanup EXIT
 
-rm -rf $W $MNT
-mkdir -p $W $MNT
+rm -rf $W $MNT $MNT2
+mkdir -p $W $MNT $MNT2
+case ${PUKARA_SOURCE_DATE_EPOCH:-} in
+''|*[!0-9]*) die "job.conf gives no PUKARA_SOURCE_DATE_EPOCH" ;;
+esac
 
 # ---- 1. the input -----------------------------------------------------------
 want=$(awk -v k="$REL/$ARCH/bsd.rd" '$2 == k { print $1 }' SHA256.lock)
@@ -151,17 +168,106 @@ log "/etc/signify after:"
 cat $OUT/signify-after.txt
 cat $OUT/install.sub.diff
 
-# ---- 5. back into the kernel ------------------------------------------------
+# ---- 5. the file system, made again ------------------------------------------
+# Everything about every file of a tree that must be the same in the new
+# image: kind, owner, group, mode, links, flags, a link's target, a file's
+# hash, a device's numbers. Not the times: those are what changes.
+tree_record() {
+	(cd $1 &&
+	    mtree -c -n -k type,uid,gid,mode,nlink,link,sha256digest,flags -p . |
+	    grep -v '^#' &&
+	    find . \( -type c -o -type b \) -exec stat -f '%N %Sp %u %g %Hr %Lr' {} + | sort)
+}
 umount $MNT
-fsck_ffs -n -f /dev/r${vnd}a >$OUT/ramdisk-fsck-after.txt 2>&1 ||
-	die "the changed ramdisk file system does not check clean"
+mount -r /dev/${vnd}a $MNT
+tree_record $MNT >$W/tree-edited.txt
+[ "$(grep -c 'sha256digest=' $W/tree-edited.txt)" -gt 20 ] ||
+	die "the record of the changed tree names too few files to be one"
+[ "$(grep -c '^\./dev/' $W/tree-edited.txt)" -gt 20 ] ||
+	die "the record of the changed tree names too few devices to be one"
+
+# The disk type and the label's ID of OpenBSD's image.
+dtype=$(awk '$1 == "disk:" { print $2 }' $OUT/ramdisk-disklabel.txt)
+duid=$(awk '$1 == "duid:" { print $2 }' $OUT/ramdisk-disklabel.txt)
+case $dtype in rdroot*) ;; *) die "the label of OpenBSD's image has disk type '$dtype'" ;; esac
+case $duid in
+[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+*) die "the label of OpenBSD's image has the ID '$duid'" ;;
+esac
+grep -q "^$dtype|" /etc/disktab || die "/etc/disktab has no disk type $dtype"
+
+makefs -T "$PUKARA_SOURCE_DATE_EPOCH" -o disklabel=$dtype,minfree=0,density=4096 \
+    $W/new.fs $MNT >$OUT/makefs.txt 2>&1 || { cat $OUT/makefs.txt; die "makefs failed"; }
+umount $MNT
+vnconfig -u $vnd
+vnd=
+[ "$(stat -f %z $W/new.fs)" = "$size" ] ||
+	die "the new image is $(stat -f %z $W/new.fs) bytes, not the $size the kernel reserves"
+
+# The label: makefs fills its ID with random bytes. OpenBSD's ID goes in
+# their place, and the label's checksum is made again. The label is read
+# as <sys/disklabel.h> lays it out; if that reading were wrong, the
+# checksum of the label as makefs wrote it would not come out as zero, and
+# this stops.
+perl -e '
+	my ($file, $duid) = @ARGV;
+	open(my $f, "+<", $file) or die "$file: $!\n";
+	binmode $f;
+	sysseek($f, 512, 0) == 512 or die "seek: $!\n";
+	sysread($f, my $l, 404) == 404 or die "the label is short\n";
+	unpack("V", substr($l, 0, 4)) == 0x82564557 && unpack("V", substr($l, 132, 4)) == 0x82564557
+	    or die "no disklabel in sector 1\n";
+	my $end = 148 + 16 * unpack("v", substr($l, 138, 2));
+	$end <= 404 or die "the label has too many partitions\n";
+	my $sum = sub { my $x = 0; $x ^= $_ for unpack("v*", substr($l, 0, $end)); $x };
+	$sum->() == 0 or die "the checksum of the label as makefs wrote it is not right\n";
+	substr($l, 64, 8) = pack("H16", $duid);
+	substr($l, 136, 2) = pack("v", 0);
+	substr($l, 136, 2) = pack("v", $sum->());
+	$sum->() == 0 or die "the new checksum is not right\n";
+	sysseek($f, 512, 0) == 512 or die "seek: $!\n";
+	syswrite($f, $l) == 404 or die "write: $!\n";
+	close($f) or die "close: $!\n";
+' $W/new.fs "$duid" || die "the label of the new image could not be given its ID"
+
+# The checks run on a copy, so that the image that goes into the kernel is
+# the one made above and nothing has mounted it.
+cp $W/new.fs $W/verify.fs
+vnd2=$(vnconfig -v $W/verify.fs)
+case $vnd2 in vnd[0-9]*) ;; *) die "vnconfig said: $vnd2" ;; esac
+disklabel $vnd2 >$OUT/ramdisk-disklabel-after.txt 2>&1 || true
+# The kernel reads the label only if its checksum is right; a label it
+# does not accept would come back without this ID.
+[ "$(awk '$1 == "duid:" { print $2 }' $OUT/ramdisk-disklabel-after.txt)" = "$duid" ] ||
+	die "the kernel does not read the ID $duid from the new image's label"
+# The two labels must say the same but for the line that names the device.
+[ "$(grep -v '^# /dev/' $OUT/ramdisk-disklabel.txt)" = "$(grep -v '^# /dev/' $OUT/ramdisk-disklabel-after.txt)" ] ||
+	die "the label of the new image is not the label of OpenBSD's image"
+fsck_ffs -n -f /dev/r${vnd2}a >$OUT/ramdisk-fsck-after.txt 2>&1 ||
+	die "the new ramdisk file system does not check clean"
 # fsck -n exits 0 even when it finds something. What it finds must be what
 # it found in OpenBSD's own image.
 findings() { grep -v -e '^\*\* ' -e ' files, .* used, ' "$1" || true; }
 [ "$(findings $OUT/ramdisk-fsck-before.txt)" = "$(findings $OUT/ramdisk-fsck-after.txt)" ] ||
-	die "fsck finds something in the changed ramdisk that it did not find before"
-vnconfig -u $vnd
-vnd=
+	die "fsck finds something in the new ramdisk that it did not find in OpenBSD's"
+mount -r /dev/${vnd2}a $MNT2
+tree_record $MNT2 >$W/tree-new.txt
+{ echo "# the new image"; df -k $MNT2; df -i $MNT2; } >>$OUT/ramdisk-df.txt
+# Every file of the new image carries the one date.
+dates=$(find $MNT2 -exec stat -f %m {} + | sort -u)
+umount $MNT2
+vnconfig -u $vnd2
+vnd2=
+cmp -s $W/tree-edited.txt $W/tree-new.txt || {
+	diff $W/tree-edited.txt $W/tree-new.txt | head -20
+	die "the new image does not hold the changed tree as it was"
+}
+[ "$dates" = "$PUKARA_SOURCE_DATE_EPOCH" ] ||
+	die "the files of the new image are not all dated $PUKARA_SOURCE_DATE_EPOCH: $(echo $dates | cut -c1-200)"
+cp $W/tree-new.txt $OUT/ramdisk-tree.txt
+log "the new image holds the changed tree: $(grep -c 'sha256digest=' $W/tree-new.txt) files, $(grep -c '^\./dev/' $W/tree-new.txt) devices, all dated $PUKARA_SOURCE_DATE_EPOCH"
+mv $W/new.fs $W/ramdisk.fs
+echo "ramdisk image  $(sha256 -q $W/ramdisk.fs)" >$OUT/ramdisk-image.sha256
 
 # ---- 6. our kernel ------------------------------------------------------------
 # Our kernel must reserve exactly the space of OpenBSD's (MINIROOTSIZE of
