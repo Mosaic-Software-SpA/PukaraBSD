@@ -30,6 +30,12 @@ struct Fixture {
     key: PathBuf,
     egress: PathBuf,
     signed: AtomicU32,
+    /// How long a worker may run. The workers of these tests are a few
+    /// lines of shell, but a busy machine has taken more than a second
+    /// over one (2026-12-13, a builder under load: two tests then saw
+    /// "timeout" where they wanted "exit:0"). So the limit is long, and
+    /// the one test of the limit itself sets a short one.
+    worker_timeout: Duration,
 }
 
 fn keygen(path: &Path) {
@@ -85,7 +91,16 @@ impl Fixture {
         );
         script(&bin.join("args.sh"), "for a in \"$@\"; do echo \"[$a]\"; done\nenv\npwd");
         let fixture =
-            Fixture { state: root.join("state"), workers: root.join("workers.table"), signers, key, egress, root, signed: AtomicU32::new(0) };
+            Fixture {
+            state: root.join("state"),
+            workers: root.join("workers.table"),
+            signers,
+            key,
+            egress,
+            root,
+            signed: AtomicU32::new(0),
+            worker_timeout: Duration::from_secs(120),
+        };
         fixture.write_table();
         fixture
     }
@@ -110,7 +125,7 @@ impl Fixture {
             state_dir: self.state.clone(),
             signers: self.signers.clone(),
             workers: self.workers.clone(),
-            worker_timeout: Duration::from_secs(1),
+            worker_timeout: self.worker_timeout,
         }
     }
 
@@ -251,7 +266,8 @@ fn a_failing_worker_still_costs_the_attempt() {
 
 #[test]
 fn a_worker_that_times_out_still_costs_the_attempt() {
-    let fx = Fixture::new("timeout");
+    let mut fx = Fixture::new("timeout");
+    fx.worker_timeout = Duration::from_secs(1);
     let mut broker = fx.open();
     let made = broker.request("web1", "cell-destroy", 1, 600, &[]).unwrap();
     fx.approve(&mut broker, &made.id, 1).unwrap();
