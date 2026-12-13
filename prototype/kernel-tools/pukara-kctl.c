@@ -1242,6 +1242,13 @@ try_answers(pid_t pid)
 	char byte;
 	int fds[2], fd, r;
 
+	/*
+	 * OpenBSD gives out process IDs at random, so the ID a test took as
+	 * unused can be the one this process was given. Then the answers
+	 * below are about this process, and the test must know.
+	 */
+	if (pid == getpid())
+		printf("note: %ld is this process's own ID\n", (long)pid);
 	answer("ptrace continue", ptrace(PT_CONTINUE, pid, (caddr_t)1, 0) == -1);
 	answer("ptrace detach", ptrace(PT_DETACH, pid, (caddr_t)1, 0) == -1);
 	io.piod_op = PIOD_READ_D;

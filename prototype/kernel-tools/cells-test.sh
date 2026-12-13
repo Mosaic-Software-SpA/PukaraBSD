@@ -222,15 +222,19 @@ sleep 1
 # unused ID, so the requests can tell the two apart.
 # The unused ID. Once (2026-12-10, in a run of the gate on another image)
 # the answers about it were those about a live process, and nothing showed
-# why; 400 repetitions of this control alone did not do it again. So, if it
-# happens: say what is at that ID, and take another one. A second time
-# fails the control.
-free=99990 tries=0
+# why; 400 repetitions of this control alone did not do it again. One way
+# it can happen without a fault: OpenBSD gives out process IDs at random,
+# and the process that asks can be given the very ID (about once in 100,000
+# times); the tool says so when it is. So, if it happens: say what is at
+# that ID, and take another one. A second time fails the control, and so
+# does a first time in which the asking process did not have the ID.
+free=99990 tries=0 own=0
 while :; do
 	while kill -0 $free 2>/dev/null || [ -n "$(ps -o pid= -p $free 2>/dev/null)" ]; do free=$((free - 1)); done
 	none=$($K as-user $U $U $K try-answers $free 2>&1)
 	[ "$(echo "$none" | grep -vc ': No such process$')" = 0 ] && break
 	tries=$((tries + 1))
+	case $none in "note: $free is this process's own ID"*) own=$((own + 1)) ;; esac
 	echo "info: the answers about the unused ID $free were not all 'No such process' (try $tries):" \
 	    "$(echo "$none" | tr '\n' ';')"
 	echo "info: at that ID now: ps '$(ps -o pid,ppid,user,stat,command -p $free 2>&1 | tail -n +2)';" \
@@ -238,7 +242,16 @@ while :; do
 	[ $tries -ge 2 ] && break
 	free=$((free - 7))
 done
-[ $tries = 0 ] || bad "control: an ID that kill and ps call unused answered as a live process $tries time(s): see the info lines"
+# The tool's note itself, on purpose: a shell that becomes the tool asks about its own ID.
+case $(/bin/sh -c "exec $K try-answers \$\$" 2>&1 | head -1) in
+"note: "*" is this process's own ID") ok "control: the tool says when the ID it is asked about is its own" ;;
+*) bad "control: the tool does not say when the ID it is asked about is its own" ;;
+esac
+if [ $tries = 1 ] && [ $own = 1 ]; then
+	echo "info: the asking process had been given the unused ID itself; another ID was taken"
+elif [ $tries != 0 ]; then
+	bad "control: an ID that kill and ps call unused answered as a live process $tries time(s), $own of them the asking process's own ID: see the info lines"
+fi
 there=$($K as-user $U $U $K try-answers $ph 2>&1)
 if [ -n "$there" ] && [ "$there" != "$none" ] &&
     [ "$(echo "$none" | grep -vc ': No such process$')" = 0 ]; then
