@@ -397,19 +397,42 @@ fn a_signature_file_that_is_not_a_signature_or_not_in_the_state_directory_is_ref
 
 #[test]
 fn an_expired_approval_is_refused() {
-    let fx = Fixture::new("expired");
-    let mut broker = fx.open();
-    let approved = broker.request("web1", ALLOW.0, 3, 2, ALLOW.1).unwrap();
-    let never = broker.request("web1", ALLOW.0, 3, 1, ALLOW.1).unwrap();
-    fx.approve(&mut broker, &approved.id, 3).unwrap();
-    assert_eq!(broker.dispatch(&approved.id).unwrap().left, 2);
-    let late = fx.sign(&approval_text_from_state(&fx.state, &never.id, 3).unwrap());
-    thread::sleep(Duration::from_millis(2300));
-    assert_eq!(code(broker.dispatch(&approved.id)), Code::Expired);
-    assert_eq!(code(broker.approve(&never.id, 3, &late)), Code::Expired);
-    assert_eq!(broker.status(&approved.id).unwrap().state, "expired");
-    // Two attempts were left; expiry does not hand them out.
-    assert_eq!(broker.status(&approved.id).unwrap().left, 2);
+    // A lifetime is counted in whole seconds of the clock, so one of `ttl`
+    // seconds ends between `ttl - 1` and `ttl` seconds after the request.
+    // Before the first use below a key signs and the broker checks the
+    // signature, each a new process. On a busy builder that alone has taken
+    // longer than a lifetime of 2 s, and the test failed on a refusal that
+    // was right (seen three times, never on a quiet machine). So: 2 s first,
+    // and a longer lifetime only when the machine took the shorter one up.
+    // A refusal that comes before the lifetime can have ended still fails.
+    for ttl in [2u64, 8, 30] {
+        let fx = Fixture::new(&format!("expired-{ttl}"));
+        let mut broker = fx.open();
+        let started = Instant::now();
+        let approved = broker.request("web1", ALLOW.0, 3, ttl, ALLOW.1).unwrap();
+        let never = broker.request("web1", ALLOW.0, 3, ttl - 1, ALLOW.1).unwrap();
+        let first = match fx.approve(&mut broker, &approved.id, 3) {
+            Ok(_) => broker.dispatch(&approved.id).map(|done| done.left),
+            Err(refusal) => Err(refusal),
+        };
+        match first {
+            Ok(left) => assert_eq!(left, 2),
+            Err(refusal) if refusal.code == Code::Expired && started.elapsed() >= Duration::from_secs(ttl - 1) => {
+                eprintln!("a lifetime of {ttl} s was over after {:?}, before the first use: trying a longer one", started.elapsed());
+                continue;
+            }
+            Err(refusal) => panic!("refused {:?} after the request, with a lifetime of {ttl} s: {refusal:?}", started.elapsed()),
+        }
+        let late = fx.sign(&approval_text_from_state(&fx.state, &never.id, 3).unwrap());
+        thread::sleep(Duration::from_secs(ttl) + Duration::from_millis(300));
+        assert_eq!(code(broker.dispatch(&approved.id)), Code::Expired);
+        assert_eq!(code(broker.approve(&never.id, 3, &late)), Code::Expired);
+        assert_eq!(broker.status(&approved.id).unwrap().state, "expired");
+        // Two attempts were left; expiry does not hand them out.
+        assert_eq!(broker.status(&approved.id).unwrap().left, 2);
+        return;
+    }
+    panic!("the machine was too slow for a lifetime of 30 s");
 }
 
 #[test]
