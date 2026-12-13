@@ -1,13 +1,13 @@
 WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
 Picked up JAVA_TOOL_OPTIONS: 
 TLC2 Version 2026.12.01.201816 (rev: faafd17)
-Running breadth-first search Model-Checking with fp 49 and seed 1491933499189485724 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 87 and seed 4761829541447486622 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file /model/MC.tla
 Parsing file /model/CellModel.tla
-Parsing file /tmp/tlc-8248049400318364365/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file /tmp/tlc-8248049400318364365/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
-Parsing file /tmp/tlc-8248049400318364365/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file /tmp/tlc-8248049400318364365/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-803181352081043062/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-803181352081043062/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-803181352081043062/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-803181352081043062/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -16,9 +16,9 @@ Semantic processing of module CellModel
 Semantic processing of module MC
 Linting of module CellModel
 Linting of module MC
-Starting... (2026-12-13 18:06:11)
+Starting... (2026-12-13 21:07:00)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-13 18:06:11.
+Finished computing initial states: 1 distinct state generated at 2026-12-13 21:07:01.
 Error: Invariant PendingMarked is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -46,6 +46,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -75,6 +76,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -104,6 +106,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -133,6 +136,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -144,7 +148,7 @@ State 1: <Initial predicate>
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 2: <Kill("p1",2) line 507, col 5 to line 518, col 40 of module CellModel>
+State 2: <Kill("p1",2) line 534, col 5 to line 545, col 40 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -169,6 +173,7 @@ State 2: <Kill("p1",2) line 507, col 5 to line 518, col 40 of module CellModel>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -198,6 +203,7 @@ State 2: <Kill("p1",2) line 507, col 5 to line 518, col 40 of module CellModel>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -227,6 +233,7 @@ State 2: <Kill("p1",2) line 507, col 5 to line 518, col 40 of module CellModel>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -256,6 +263,7 @@ State 2: <Kill("p1",2) line 507, col 5 to line 518, col 40 of module CellModel>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -267,7 +275,7 @@ State 2: <Kill("p1",2) line 507, col 5 to line 518, col 40 of module CellModel>
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {2}
 
-28 states generated, 27 distinct states found, 21 states left on queue.
-The depth of the complete state graph search is 3.
-Finished in 00s at (2026-12-13 18:06:11)
+32 states generated, 31 distinct states found, 25 states left on queue.
+The depth of the complete state graph search is 4.
+Finished in 00s at (2026-12-13 21:07:01)
 run-tlc.sh: TLC exit status 12

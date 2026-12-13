@@ -1,0 +1,40 @@
+WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
+Picked up JAVA_TOOL_OPTIONS: 
+TLC2 Version 2026.12.01.201816 (rev: faafd17)
+Running breadth-first search Model-Checking with fp 38 and seed 6982005964648270498 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /model/MC.tla
+Parsing file /model/CellModel.tla
+Parsing file /tmp/tlc-13889934872061294677/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-13889934872061294677/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-13889934872061294677/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-13889934872061294677/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module CellModel
+Semantic processing of module MC
+Linting of module CellModel
+Linting of module MC
+Starting... (2026-12-13 21:07:44)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-13 21:07:44.
+Progress(6) at 2026-12-13 21:07:47: 193,513 states generated (193,513 s/min), 38,425 distinct states found (38,425 ds/min), 32,269 states left on queue.
+Progress(9) at 2026-12-13 21:08:47: 10,789,928 states generated (10,596,415 s/min), 927,609 distinct states found (889,184 ds/min), 501,330 states left on queue.
+Progress(10) at 2026-12-13 21:09:47: 20,472,123 states generated (9,682,195 s/min), 1,584,354 distinct states found (656,745 ds/min), 698,441 states left on queue.
+Progress(10) at 2026-12-13 21:10:47: 30,635,270 states generated (10,163,147 s/min), 2,118,746 distinct states found (534,392 ds/min), 777,424 states left on queue.
+Progress(11) at 2026-12-13 21:11:47: 40,726,570 states generated (10,091,300 s/min), 2,538,429 distinct states found (419,683 ds/min), 718,486 states left on queue.
+Progress(11) at 2026-12-13 21:12:47: 50,029,139 states generated (9,302,569 s/min), 3,022,459 distinct states found (484,030 ds/min), 700,181 states left on queue.
+Progress(12) at 2026-12-13 21:13:47: 60,773,029 states generated (10,743,890 s/min), 3,381,031 distinct states found (358,572 ds/min), 601,140 states left on queue.
+Progress(13) at 2026-12-13 21:14:47: 70,625,962 states generated (9,852,933 s/min), 3,666,313 distinct states found (285,282 ds/min), 391,797 states left on queue.
+Progress(14) at 2026-12-13 21:15:47: 80,212,414 states generated (9,586,452 s/min), 3,890,848 distinct states found (224,535 ds/min), 117,587 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.7E-5
+  based on the actual fingerprints:  val = 4.8E-9
+83267457 states generated, 3924376 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 16.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 31 and the 95th percentile is 4).
+Finished in 08min 23s at (2026-12-13 21:16:07)
+run-tlc.sh: TLC exit status 0

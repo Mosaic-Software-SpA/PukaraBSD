@@ -1,13 +1,13 @@
 WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
 Picked up JAVA_TOOL_OPTIONS: 
 TLC2 Version 2026.12.01.201816 (rev: faafd17)
-Running breadth-first search Model-Checking with fp 122 and seed 7421339083632621831 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 103 and seed 3621676439119130420 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file /model/MC.tla
 Parsing file /model/CellModel.tla
-Parsing file /tmp/tlc-17726353934132504531/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file /tmp/tlc-17726353934132504531/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
-Parsing file /tmp/tlc-17726353934132504531/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file /tmp/tlc-17726353934132504531/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-567087744965086722/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-567087744965086722/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-567087744965086722/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-567087744965086722/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -16,9 +16,9 @@ Semantic processing of module CellModel
 Semantic processing of module MC
 Linting of module CellModel
 Linting of module MC
-Starting... (2026-12-13 18:06:09)
+Starting... (2026-12-13 21:06:57)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-13 18:06:09.
+Finished computing initial states: 1 distinct state generated at 2026-12-13 21:06:58.
 Error: Invariant NextUnique is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -46,6 +46,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -75,6 +76,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -86,7 +88,7 @@ State 1: <Initial predicate>
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 2: <NewCell("p1") line 460, col 5 to line 470, col 38 of module CellModel>
+State 2: <NewCell("p1") line 487, col 5 to line 497, col 38 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -111,6 +113,7 @@ State 2: <NewCell("p1") line 460, col 5 to line 470, col 38 of module CellModel>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -140,6 +143,7 @@ State 2: <NewCell("p1") line 460, col 5 to line 470, col 38 of module CellModel>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -151,7 +155,7 @@ State 2: <NewCell("p1") line 460, col 5 to line 470, col 38 of module CellModel>
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 3: <ForkCheck("p1") line 313, col 5 to line 318, col 44 of module CellModel>
+State 3: <ForkCheck("p1") line 333, col 5 to line 338, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -176,6 +180,7 @@ State 3: <ForkCheck("p1") line 313, col 5 to line 318, col 44 of module CellMode
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -205,6 +210,7 @@ State 3: <ForkCheck("p1") line 313, col 5 to line 318, col 44 of module CellMode
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -216,7 +222,7 @@ State 3: <ForkCheck("p1") line 313, col 5 to line 318, col 44 of module CellMode
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 4: <ForkCommit("p1") line 330, col 5 to line 353, col 44 of module CellModel>
+State 4: <ForkCommit("p1") line 350, col 5 to line 374, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -241,6 +247,7 @@ State 4: <ForkCommit("p1") line 330, col 5 to line 353, col 44 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -270,6 +277,7 @@ State 4: <ForkCommit("p1") line 330, col 5 to line 353, col 44 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -283,5 +291,5 @@ State 4: <ForkCommit("p1") line 330, col 5 to line 353, col 44 of module CellMod
 
 8 states generated, 8 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 4.
-Finished in 00s at (2026-12-13 18:06:09)
+Finished in 00s at (2026-12-13 21:06:58)
 run-tlc.sh: TLC exit status 12

@@ -8,7 +8,7 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 
 - TLC from `tla2tools.jar` v1.8.0. Its SHA-256, computed before the first run, is `71c10e61d3ffe3b55549a9915142f5e2da106449d83119ee5418524ac719aae7`, equal to the hash in the old `test-plan.md`. TLC reports `Version 2026.12.01.201816 (rev: faafd17)`. Breadth-first, 2 workers, `-deadlock` (deadlock not checked), at most two checks at a time.
 - It ran only through `run-tlc.sh`: docker, image `postgres:17`, `--network none --read-only --cap-drop ALL`, user 65534, the model and jar mounted read-only. That script, copied as instructed, still names the host's JDK directories (`/usr/lib/jvm/java-21-openjdk-amd64`, `/etc/java-21-openjdk`) as mount sources; no other file here holds a host path. The `/tmp/tlc-...` paths in `tlc/*.out` are inside the container.
-- Every `tlc/NAME.out` whose NAME has a `cfg/NAME.cfg`, except `Broad.out`, was run on 2026-12-13 on the model as it is now: the stage1-gn model with that day's corrections ("The model against the kernel", below), two at a time. `tlc/Broad.out` is older: a run of the stage1-gn model before those corrections, on 2026-12-12, for two hours, with 4 workers and a 6 GB heap (Broad does not use `KtrFile`, Ktrace or Fd). Three files are kept as evidence of the earlier model (stage1-gb) and say so in their names: `tlc/Broad-capadd-old.out`, `tlc/Broad-rest-old-killed.out`, `tlc/Broad-rest-old-stopped.out`.
+- Every `tlc/NAME.out` whose NAME has a `cfg/NAME.cfg`, except `Broad.out`, was run on 2026-12-13 on the model as it is now: the stage1-gn model with that day's corrections ("The model against the kernel" and "The model read against the source", below), two at a time; X6-inherit alone, with more room. Six configurations (`S-X5-*`, `S-X6-*`) have no output (below). `tlc/Broad.out` is older: a run of the stage1-gn model before those corrections, on 2026-12-12, for two hours, with 4 workers and a 6 GB heap (Broad does not use `KtrFile`, Ktrace or Fd). Three files are kept as evidence of the earlier model (stage1-gb) and say so in their names: `tlc/Broad-capadd-old.out`, `tlc/Broad-rest-old-killed.out`, `tlc/Broad-rest-old-stopped.out`.
 
 ## The model (against the old one)
 
@@ -47,7 +47,7 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 | P8b-fork | CapTest, concurrent forks | no error, 3 distinct, depth 3 | **VIOLATED** (old CapAdd) | gone |
 | P8b-exec | CapTest, exec that enters | no error, 8 distinct, depth 5 | **VIOLATED** (old CapAdd) | gone |
 | P8b-lower | CapTest, CapNeverRises, Authority with LowerCap | no error, 2 distinct, depth 2 | HOLDS, 2 | |
-| X1 | no group 0 or kmem in a cell | no error, 4207 distinct, depth 8 (1947 before the corrections of 2026-12-13) | **VIOLATED** | gone |
+| X1 | no group 0 or kmem in a cell | no error, 4207 distinct, depth 9 (1947 before the corrections of 2026-12-13) | **VIOLATED** | gone |
 | X2 | threads of a cell within the cap | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
 | X3-hold | kill, attach, kern.proc answer as an unused PID | no error, 1 distinct, depth 1 | HOLDS, 1 | |
 | X3-ktrace | the same for ktrace | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
@@ -74,13 +74,14 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 | X5-fd | a socket's SIGIO owner, or what a kqueue watches, is in the cell | no error, 588384 distinct, depth 16 (261546 before the corrections of 2026-12-13; 279034, depth 13 before GN: F_SETOWN on a terminal is now TtySetPgrp, and the terminal is shared) | |
 | X5-tty-check | X5TtyCheck (GN, as the code promises): an ExecCheck that will enter passes only if the terminal kept among 0-2 is controlled by no session and has no foreground group | no error, 588384 distinct, depth 16 | |
 | X5-tty | X5Tty, **reworded** for GN's second look (e2fa94b): no process that runs a program in a cell holds, from entry, a terminal a session controlled at entry (an exec that enters with one leaves the process without the descriptor and with SIGKILL pending) | no error, 588384 distinct, depth 16 (on stage1-gn, worded "free at commit", violated: the check-to-commit window) | |
-| X5-tty-late | X5TtyHold (the old X5Tty's meaning, as a state): a cell process holding the terminal finds it controlled by no session or its own, and its foreground group in its cell | **violated** (`Invariant X5TtyHold is violated`), 353754 distinct, depth 10 | (a): what GN leaves open, below |
-| X6-ktrace | X6Ktr: no process in a cell is the recorded setter of a living trace of a process it cannot see (p1 sets a trace on a host process, then enters) | no error, 15804 distinct, depth 12 | (was violated on stage1-gb; see point 3) |
-| X6-inherit | X6Ktr, with the traced host process forking (its child inherits trace and setter), two files, a host root that traces too | no error, 5701828 distinct, depth 19 | |
-| X6-entry | X6Entry: when p enters, no process left outside is traced into a file p named before | **violated** (`Action property X6Entry is violated`), 8643 distinct, depth 6 | (c)/filesystem: the path route at entry, still open after GL; below |
-| X6-kept | X6Kept (GL): when p enters holding a trace file as descriptor 0-2, no process left outside is traced into it, whoever set the trace; and X6Ktr. p1 given cell 1, host user p2, host root p3, two files | no error, 1185840 distinct, depth 17 | |
-| X6-path | X6Path: no process in a cell holds, opened by its path after entry, the file a process it cannot see is traced into by a trace another process set | **violated** (`Invariant X6Path is violated`), 861 distinct, depth 5 | (a)-like: the route GL leaves open, below |
-| X6-file | X6File: no process in a cell has named the file a process it cannot see is traced into, at any time | **violated** (`Invariant X6File is violated`), 6175 distinct, depth 6 | still open after GL; stronger than any rule; below |
+| X5-tty-late | X5TtyHold (the old X5Tty's meaning, as a state): a cell process holding the terminal finds it controlled by no session or its own, and its foreground group in its cell | **violated** (`Invariant X5TtyHold is violated`), 305676 distinct, depth 10 | (a): what GN leaves open, below |
+| X6-ktrace | X6Ktr: no process in a cell is the recorded setter of a living trace of a process it cannot see (p1 sets a trace on a host process, then enters) | no error, 26528 distinct, depth 15 | (was violated on stage1-gb; see point 3) |
+| X5-tty-sess | X5Tty, X5TtyCheck, X5TtyOwn, X5Sess: as X5-tty, with `setsid` among the steps, so that the process can lead a session of its own and make the terminal that session's (added 2026-12-13: until then no check had both a session of one's own and a terminal) | no error, 2557956 distinct, depth 17 | |
+| X6-inherit | X6Ktr, with the traced host process forking (its child inherits trace and setter), two files, a host root that traces too | no error, 12245828 distinct, depth 22 | |
+| X6-entry | X6Entry: when p enters, no process left outside is traced into a file p named before | **violated** (`Action property X6Entry is violated`), 7751 distinct, depth 6 | (c)/filesystem: the path route at entry, still open after GL; below |
+| X6-kept | X6Kept (GL): when p enters holding a trace file as descriptor 0-2, no process left outside is traced into it, whoever set the trace; and X6Ktr. p1 given cell 1, host user p2, host root p3, two files | no error, 1816272 distinct, depth 18 | |
+| X6-path | X6Path: no process in a cell holds, opened by its path after entry, the file a process it cannot see is traced into by a trace another process set | **violated** (`Invariant X6Path is violated`), 904 distinct, depth 5 | (a)-like: the route GL leaves open, below |
+| X6-file | X6File: no process in a cell has named the file a process it cannot see is traced into, at any time | **violated** (`Invariant X6File is violated`), 3849 distinct, depth 6 | still open after GL; stronger than any rule; below |
 
 ### Positive controls (mutations): each must be violated
 
@@ -103,9 +104,12 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 | M13 | GB: a number given twice | NextUnique | **violated** (`Invariant NextUnique`), depth 3 | NewCell(p1), NewCell(p2) |
 | M14 | `ktrclearstarted()` at entry | X6Ktr | **violated** (`Invariant X6Ktr`), depth 8 | NewCell, SetGid, SetGroups, SetUid, KtraceStart(p1,p2,"fA"), ExecCheck, ExecCommit |
 | M14b | the same, inherited trace configuration | X6Ktr | **violated** (`Invariant X6Ktr`), depth 5 | ForkCheck(p2), KtraceStart(p1,p2,"fA"), ExecCheck(p1), ExecCommit(p1) |
-| M17 | GL: `ktrclearvnode()` at entry | X6Kept | **violated** (`Action property X6Kept is violated`), 9195 distinct, depth 5 | KtraceStart(p2,p2,"fA"), KtrOpen(p1,"fA"), ExecCheck(p1), ExecCommit(p1): p2's trace into the file p1 keeps goes on |
-| M18 | GN: the terminal test in `cell_exec_allowed()` | X5TtyCheck | **violated** (`Action property X5TtyCheck is violated`), 146824 distinct, depth 8 | NewCell, setresgid, setgroups, setresuid (p1), OpenFd(p1,"tty",0-2), TakeCtty(p1), ExecCheck(p1) passes |
-| M19 | GN's second look in `cell_exec_shed()` (e2fa94b) | X5Tty | **violated** (`Action property X5Tty is violated`), 354140 distinct, depth 10 | the stage1-gn window: NewCell, setresgid, setgroups, setresuid (p1), OpenFd(p2,"tty"), OpenFd(p1,"tty",0-2), ExecCheck(p1), TakeCtty(p2), ExecCommit(p1) |
+| M17 | GL: `ktrclearvnode()` at entry | X6Kept | **violated** (`Action property X6Kept is violated`), 8535 distinct, depth 5 | KtraceStart(p2,p2,"fA"), KtrOpen(p1,"fA"), ExecCheck(p1), ExecCommit(p1): p2's trace into the file p1 keeps goes on |
+| M18 | GN: the terminal test in `cell_exec_allowed()` | X5TtyCheck | **violated** (`Action property X5TtyCheck is violated`), 149778 distinct, depth 8 | NewCell, setresgid, setgroups, setresuid (p1), OpenFd(p1,"tty",0-2), TakeCtty(p1), ExecCheck(p1) passes |
+| M19 | GN's second look in `cell_exec_shed()` (e2fa94b) | X5Tty | **violated** (`Action property X5Tty is violated`), 321273 distinct, depth 10 | the stage1-gn window: NewCell, setresgid, setgroups, setresuid (p1), OpenFd(p2,"tty"), OpenFd(p1,"tty",0-2), ExecCheck(p1), TakeCtty(p2), ExecCommit(p1) |
+| M20 | the cell's rule that set-ID bits are ignored (`check_exec()`: `cell_after_exec() != 0`) | NoRoot | **violated** (`Invariant NoRoot is violated`), 2751 distinct, depth 9 | NewCell, setresgid, setgroups, setresuid (p1), ExecCheck(p1,"suid0"), ExecCommit(p1): in the cell with effective ID 0 |
+| M20b | the same | NoPrivGroup | **violated** (`Invariant NoPrivGroup is violated`), 6503 distinct, depth 7 | the same with ExecCheck(p1,"sgid0"): in the cell with group 0 |
+| M21 | the terminal in `cell_session_alone()` | X5TtyOwn | **violated** (`Action property X5TtyOwn is violated`), 997768 distinct, depth 10 | NewCell, SetSid, setresgid, setgroups, setresuid (p1), OpenFd(p1,"tty", not among 0-2), TakeCtty(p1), ExecCheck(p1), ExecCommit(p1): in the cell, and the terminal still its session's |
 | M15 | NewCell's thread test (`EBUSY`) | PendingNoFork | **violated** (`Action property PendingNoFork`), depth 4 | ForkCheck(p1), NewCell(p1), ForkCommit(p1): the stage1-gb trace |
 | M16 | NewCell's mark test (`ECANCELED`); the mark cleared, as on stage1-gb | DyingStays | **violated** (`Action property DyingStays`), depth 5 | NewCell(p1), Kill(p1,2), NewCell(p1): the stage1-gb trace |
 
@@ -185,6 +189,43 @@ The 62 checks were run again on the model so changed: the same 62 verdicts (36 n
 
 Still only read, not played: every run with something between a check and its commit (the split steps are what most checks are about); the terminal; a ktrace that succeeds; a socket after a fork; more than one thread; set-ID programs.
 
+## The model read against the source (2026-12-13)
+
+The replay plays no run with something between a check and its commit, no terminal, no trace that succeeds, no second thread and no set-ID program. For those the model was read against `build/stage1/ksrc/sys/kern` by two readers that took no part in writing it (agents, each given the model, the source and a list of steps to compare, not the builder's conclusions): one for the rules of OpenBSD the model depends on (set-ID at exec, the calls that set IDs, what a fork inherits, `PT_ATTACH`, `cansignal()`, `ktrcanset()`, `exit1()`), one for the project's own (the request for a cell, the exec that enters and its two halves, fork and thread creation, the kill of a cell, the cap, the terminal). Every difference they named was then looked up in the source by the builder before the model was touched. Ten of the thirteen parts agree. Four differences hold; in each the model allowed more than the kernel does:
+
+| The kernel | The model before | Now |
+|---|---|---|
+| `proc_cansugid()` (`kern_prot.c`): a traced process gets no IDs from a set-ID program; `kern_exec.c` then clears `PS_SUGID`. | It got them, and `sugid`. | `setid` in `ExecCommit` wants `tracer = NoProc`. |
+| `kern_exec.c`: a set-ID exec ends the process's ktrace unless root set it (`KTRFAC_ROOT`). | The trace went on. | `ktend` in `ExecCommit`. |
+| `ktrcanset()` (`kern_ktrace.c`): a trace root set is closed to every caller but root. | Not modelled. | A field `ktroot`, set by a request of host root (`sys_ktrace()`: `suser()`), kept until the trace ends, inherited at fork with the trace. |
+| `cell_session_alone()` (`kern_pukara.c`): the session of a process that enters controls no terminal (`s_ttyvp`, `s_ttyp`), whichever descriptor the terminal is. | `SessAlone` left the terminal out: a process that leads its session, takes a terminal held above descriptor 2 and then execs was let in, and was in the cell with the terminal still its session's. | `SessAlone` wants `tt.sess # p`. New property X5TtyOwn, check X5-tty-sess, control M21. |
+
+Two things the reading showed about the checks, not the model:
+
+- **No check ran a set-ID program.** Every configuration had `ExecFiles = {"plain"}`, so the rule that a cell ignores set-ID bits, which the model has, was in no check. Now: `mk-setid.py` writes `cfg/S-NAME.cfg` from `cfg/NAME.cfg` with the set-ID programs added, for the 19 checks that exec and find no error; and M20 and M20b remove the rule and must be violated (they are: a process enters its cell and execs a program that is set-user-ID root, or set-group-ID 0).
+- **No check had both a session of one's own and a terminal.** The checks with terminals (X5-fd, X5-tty and theirs) have no `setsid` step, so the process stays in the host's session and the fourth difference could not show. X5-tty-sess has both.
+
+After these changes every check but Broad was run again (2026-12-13, the outputs in `tlc/`). The 62 checks there were: the same 62 verdicts. Of the 36 that find no error, 33 search exactly the states they did; X6-ktrace searches 26,528 (15,804 before), X6-kept 1,816,272 (1,185,840) and X6-inherit 12,245,828 (5,701,828), each because host root's request now changes a trace it adds to (17,695,364 distinct states in the 36, 10,510,208 before). X6-inherit no longer fits `run-tlc.sh`'s defaults (the container's memory limit ended it at 3.5 million states); its output is of a run with the states on disk, 4 workers and a 4 GB heap. The new ones:
+
+| Check | TLC (`tlc/NAME.out`) |
+|---|---|
+| S-M1, S-P3 | no error, 2955 distinct, depth 12 (the check without set-ID programs: 1763) |
+| S-P5-orphan | no error, 7250 distinct, depth 16 (165) |
+| S-P5, S-P5rest | no error, 6213632 distinct, depth 18 (3480) |
+| S-P6 | no error, 47894 distinct, depth 13 (2975) |
+| S-P7L-room | no error, 49442 distinct, depth 16 (1187) |
+| S-P8-exec, S-P8b-exec | no error, 32 distinct, depth 5 (8) |
+| S-X1 | no error, 8482 distinct, depth 8 (4207) |
+| S-X4 | no error, 184 distinct, depth 8 (32) |
+| S-G-unique | no error, 3924376 distinct, depth 16 (1815424) |
+| S-X5-sess | no error, 8297472 distinct, depth 19 (6968) |
+
+**Six of the 19 set-ID variants have no verdict**: S-X5-fd, S-X5-tty, S-X5-tty-check, S-X6-inherit, S-X6-kept and S-X6-ktrace. On `run-tlc.sh`'s defaults each ended on the 1 GB of state files or on the container's memory limit, between 2 and 5 million distinct states in, with no violation found until then. S-X5-tty was then started with the states on disk and was at 9,256,020 distinct states, level 10, no violation, when every job on the machine was stopped (the maintainer needed the machine). The other five were not started again. Their configurations are here; they have no output in `tlc/`.
+
+A set-ID program makes a check much larger because any host process can then become root again and take any IDs. The played runs are not touched by the changes: the 3,600 runs of `replay/`, made again from this model with the same seeds, are the same 57,080 steps with the same answers (three of the nine files are the same byte for byte; the other six were made before the answers got an eighteenth field and differ in that field's presence only). Broad has no ktrace step, no terminal and only plain programs, so its states are the same but for one field that stays FALSE.
+
+What the readers said they did not get to: the `FIOSETOWN` branch of the terminal code; whether `fork1()` holds the kernel lock between `process_new()` and `cell_fork_child()` (inferred from the assertions); whether `SINGLE_DEEP` waits for a thread asleep in `uvm_uarea_alloc()` (inferred). Two more places where the model allows more than the kernel were named and are left as they are, listed under the abstractions: the kernel counts a child twice for a moment at fork, and a descriptor marked close-on-fork is copied. One place where it allows less was named too: a process with SIGKILL pending starts no call in the model; it was tried without that (the abstractions, below).
+
 ## Faults found in the model, and fixed
 
 - X4Ppid compared the number 0 with the string `InitProc` ("Evaluating invariant X4Ppid failed"); the answer 0 is now the string `"zero"`.
@@ -200,10 +241,14 @@ Still only read, not played: every run with something between a check and its co
 - Not modelled from stage1-gk: decisions GK and GM (mounts, `/` immutable).
 - TLC with two workers does not always print the same shortest trace or the same state count for a violated check (it stops at the first violation found); the traces under X6-entry and X6-file below are from the stage1-gc runs, and the stage1-gn runs show the same kind with host root p3 setting the trace (`tlc/X6-entry.out`: ForkCheck(p2), KtraceStart(p1,p1,"fA"), ExecCheck(p1), KtraceStart(p3,p2,"fA"), ExecCommit(p1)).
 - System processes, `PTRACE_FORK`, `PT_TRACE_ME`, detach, vfork are not modelled; locks only as the check/commit splits.
+- Set-ID programs: one owner (ID 0) and groups 0 and 2. A file system mounted `nosuid`, and a descriptor table shared between processes (the other case of `proc_cansugid()`), are not modelled; both make the kernel ignore set-ID bits where the model honours them.
+- From the reading of 2026-12-13, left as they are, the model allowing more than the kernel in both: at a fork the kernel counts the child twice for a moment (itself, and the parent's count of forks in flight), which can only refuse a fork the model allows; a descriptor marked close-on-fork is copied to the child in the model.
+- **A process with SIGKILL pending starts no call in the model** (`CanStart`). In the kernel a thread can still begin one before the signal is taken: here the model allows less than the kernel, the direction that hides runs. Tried on 2026-12-13, not kept in the model: with `~pr[p].killed` taken out of `CanStart`, so that a killed process may start any number of calls (more than the kernel allows), 29 checks were run again (G-unique, M1, P2-pending, P2-seq, P2-thread, P3, P5, P5-orphan, P5rest, P6, P6-renew, P7, P7L-room, P7L-two, P8-exec, P8-fork, P8b-exec, P8b-fork, P8b-thread, X1, X2, X4, X5-fd, X5-sess, X5-tty, X5-tty-check, X5-tty-sess, X6-kept, X6-ktrace). 28 find no error, as before; 23 of them search exactly the states they did, and five a few more (P5-orphan 176 for 165; X5-fd, X5-tty and X5-tty-check 588,552 for 588,384; X5-tty-sess 2,558,376 for 2,557,956): the change adds steps, mostly between states that were there already. The one that is violated is the liveness check P7L-room (KillEnds): a killed process of the cell execs again and again and so never exits. That is the change's doing, not the kernel's: there the signal is taken when the call returns. The outputs are not in the repository; the change is the one line named here.
 
 ## NOT RUN, or stopped
 
-- **Broad** was stopped for time at two hours, in level 12 (the bound) with 111,180,517 distinct states and no violation; TLC did not print its own end, so the check is not finished, though it found no new state in its last five minutes (the states left on the queue are of the last level, and what follows them is beyond the bound). It ran with `TLC_STATES` on disk, 4 workers and a 6 GB heap. Fd and Ktrace were left out of it; their checks are X5 and X6.
+- **Broad on the corrected model** (2026-12-13, 6 workers, 8 GB heap, no time limit) was stopped with every other job when the maintainer needed the machine, 2 hours 50 minutes in: level 12 (the bound), 119,255,212 distinct states, 69,918,511 left on the queue, about 160 new states a minute, no violation. Not finished; its output is not in `tlc/`. `tlc/Broad.out` is still the run below.
+- **Broad** (the model before the corrections of 2026-12-13) was stopped for time at two hours, in level 12 (the bound) with 111,180,517 distinct states and no violation; TLC did not print its own end, so the check is not finished, though it found no new state in its last five minutes (the states left on the queue are of the last level, and what follows them is beyond the bound). It ran with `TLC_STATES` on disk, 4 workers and a 6 GB heap. Fd and Ktrace were left out of it; their checks are X5 and X6.
 - The stage1-gb broad runs are kept as evidence: `tlc/Broad-capadd-old.out` (CapAdd violated, depth 5); `tlc/Broad-rest-old-killed.out` (exit status 137 about 4 minutes in, level 9, 4,459,053 distinct; cause not shown in the output); `tlc/Broad-rest-old-stopped.out` (stopped at 10 minutes, level 10, 9,307,291 distinct).
 - No check of the same-file setter case read from the code (under X6-entry) on its own. Since GL it is closed when p keeps the file among 0-2 at entry, and open otherwise (the path route).
 - `KtrFile` is in no check but X6-kept, X6-path and M17; X6-inherit, X6-entry, X6-file run without it, as before.

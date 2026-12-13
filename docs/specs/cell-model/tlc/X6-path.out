@@ -1,13 +1,13 @@
 WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
 Picked up JAVA_TOOL_OPTIONS: 
 TLC2 Version 2026.12.01.201816 (rev: faafd17)
-Running breadth-first search Model-Checking with fp 71 and seed 3028931982722777076 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 90 and seed -6637433014087641464 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file /model/MC.tla
 Parsing file /model/CellModel.tla
-Parsing file /tmp/tlc-9915946079027700602/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file /tmp/tlc-9915946079027700602/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
-Parsing file /tmp/tlc-9915946079027700602/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file /tmp/tlc-9915946079027700602/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-16450017242252162289/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-16450017242252162289/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-16450017242252162289/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-16450017242252162289/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -16,9 +16,9 @@ Semantic processing of module CellModel
 Semantic processing of module MC
 Linting of module CellModel
 Linting of module MC
-Starting... (2026-12-13 18:12:13)
+Starting... (2026-12-13 21:39:48)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-13 18:12:13.
+Finished computing initial states: 1 distinct state generated at 2026-12-13 21:39:49.
 Error: Invariant X6Path is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -46,6 +46,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -75,6 +76,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -104,6 +106,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -115,7 +118,7 @@ State 1: <Initial predicate>
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 2: <ExecCheck("p1","plain") line 380, col 5 to line 386, col 44 of module CellModel>
+State 2: <ExecCheck("p1","plain") line 402, col 5 to line 408, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -140,6 +143,7 @@ State 2: <ExecCheck("p1","plain") line 380, col 5 to line 386, col 44 of module 
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -169,6 +173,7 @@ State 2: <ExecCheck("p1","plain") line 380, col 5 to line 386, col 44 of module 
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -198,6 +203,7 @@ State 2: <ExecCheck("p1","plain") line 380, col 5 to line 386, col 44 of module 
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -209,7 +215,7 @@ State 2: <ExecCheck("p1","plain") line 380, col 5 to line 386, col 44 of module 
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 3: <ExecCommit("p1") line 399, col 5 to line 448, col 38 of module CellModel>
+State 3: <ExecCommit("p1") line 423, col 5 to line 475, col 38 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -234,6 +240,7 @@ State 3: <ExecCommit("p1") line 399, col 5 to line 448, col 38 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -263,6 +270,7 @@ State 3: <ExecCommit("p1") line 399, col 5 to line 448, col 38 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -292,6 +300,7 @@ State 3: <ExecCommit("p1") line 399, col 5 to line 448, col 38 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -303,7 +312,7 @@ State 3: <ExecCommit("p1") line 399, col 5 to line 448, col 38 of module CellMod
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 4: <KtraceStart("p3","p2","fA") line 632, col 5 to line 639, col 44 of module CellModel>
+State 4: <KtraceStart("p3","p2","fA") line 661, col 5 to line 669, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -328,6 +337,7 @@ State 4: <KtraceStart("p3","p2","fA") line 632, col 5 to line 639, col 44 of mod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -357,6 +367,7 @@ State 4: <KtraceStart("p3","p2","fA") line 632, col 5 to line 639, col 44 of mod
         fdown |-> "none",
         ktf |-> "fA",
         ktr |-> "p3",
+        ktroot |-> TRUE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -386,6 +397,7 @@ State 4: <KtraceStart("p3","p2","fA") line 632, col 5 to line 639, col 44 of mod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {"fA"},
         kf |-> "none",
         kin |-> FALSE,
@@ -397,7 +409,7 @@ State 4: <KtraceStart("p3","p2","fA") line 632, col 5 to line 639, col 44 of mod
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 5: <KtrOpen("p1","fA") line 646, col 5 to line 650, col 44 of module CellModel>
+State 5: <KtrOpen("p1","fA") line 676, col 5 to line 680, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -422,6 +434,7 @@ State 5: <KtrOpen("p1","fA") line 646, col 5 to line 650, col 44 of module CellM
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "fA",
         kin |-> FALSE,
@@ -451,6 +464,7 @@ State 5: <KtrOpen("p1","fA") line 646, col 5 to line 650, col 44 of module CellM
         fdown |-> "none",
         ktf |-> "fA",
         ktr |-> "p3",
+        ktroot |-> TRUE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -480,6 +494,7 @@ State 5: <KtrOpen("p1","fA") line 646, col 5 to line 650, col 44 of module CellM
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {"fA"},
         kf |-> "none",
         kin |-> FALSE,
@@ -491,7 +506,7 @@ State 5: <KtrOpen("p1","fA") line 646, col 5 to line 650, col 44 of module CellM
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-2066 states generated, 861 distinct states found, 779 states left on queue.
+2580 states generated, 904 distinct states found, 814 states left on queue.
 The depth of the complete state graph search is 5.
-Finished in 00s at (2026-12-13 18:12:13)
+Finished in 01s at (2026-12-13 21:39:49)
 run-tlc.sh: TLC exit status 12

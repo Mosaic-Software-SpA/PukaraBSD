@@ -73,6 +73,22 @@
 (*    may not.                                                             *)
 (*  - A kqueue is not inherited at fork.                                   *)
 (*  - The exit of a tracer sends SIGKILL to what it traced.                *)
+(* The same day the model was read against the kernel source by a reader   *)
+(* that took no part in writing it, for the steps no played run reaches.   *)
+(* Three places allowed more than the kernel does:                         *)
+(*  - A traced process that execs a set-ID program gets no IDs from it     *)
+(*    (proc_cansugid(), kern_prot.c).                                      *)
+(*  - A set-ID exec ends the process's ktrace unless root set it           *)
+(*    (kern_exec.c).                                                       *)
+(*  - ktroot[q] (KTRFAC_ROOT): a trace root set is closed to every caller  *)
+(*    but root (ktrcanset()); it is inherited at fork with the trace.      *)
+(* A second reading, of the project's own rules, found one more:          *)
+(*  - A session that controls the terminal does not enter, whichever       *)
+(*    descriptor the terminal is (cell_session_alone()); the model had     *)
+(*    let it in when the terminal was not among descriptors 0 to 2, and    *)
+(*    the process was then in a cell with the terminal still its own.      *)
+(* Not modelled there: a descriptor table shared between processes (the    *)
+(* other case of proc_cansugid()), and a file system mounted nosuid.       *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, TLC
 
@@ -136,6 +152,7 @@ Rec == [st        : {"unborn", "alive", "dead"},
         fdown     : Procs \cup {NoProc},         \* ... SIGIO owner, or what a kqueue watches
         ktf       : {"none"} \cup KtrFiles,       \* the file its ktrace goes to
         ktr       : Procs \cup {NoProc},         \* ps_traceby: who set that trace
+        ktroot    : BOOLEAN,                     \* KTRFAC_ROOT: root set (or added to) it
         kused     : SUBSET KtrFiles,             \* the trace files it has named
         kf        : {"none"} \cup KtrFiles,       \* a trace file it holds as fd 0..2 (GL)
         kin       : BOOLEAN,                     \* history: kf was held at its entry
@@ -194,9 +211,11 @@ Inferior(q, p) == InferiorN(q, p, Cardinality(Procs))
 \* ps_children and ps_orphans (kern_exit.c process_reparent()).
 Children(p) == {q \in Procs : Alive(q) /\ pr[q].parent = p}
 Orphans(p) == {q \in Procs : Alive(q) /\ pr[q].opp = p /\ pr[q].parent # p}
-\* cell_session_alone(), without the terminal: p leads its session and no
-\* other process is in it.
-SessAlone(p) == pr[p].sess = p /\ \A q \in Procs : (q # p /\ Alive(q)) => pr[q].sess # p
+\* cell_session_alone(): p leads its session, no other process is in it,
+\* and it controls no terminal (s_ttyvp, s_ttyp), whichever descriptor
+\* the terminal is. M21 ("NoTtySess") drops the terminal from it.
+SessAlone(p) == /\ pr[p].sess = p /\ (tt.sess # p \/ Mutation = "NoTtySess")
+                /\ \A q \in Procs : (q # p /\ Alive(q)) => pr[q].sess # p
 
 \* GN: one of descriptors 0 to 2 is a terminal that a session controls
 \* (t_session or t_pgrp set): cell_file_tty() in cell_exec_allowed().
@@ -275,6 +294,7 @@ KtrCanset(p, q) == /\ Visible(p, q)
                    /\ \/ Euid(p) = 0
                       \/ /\ Euid(p) = pr[q].uid[1] /\ pr[q].uid[1] = pr[q].uid[3]
                          /\ pr[p].gid[1] = pr[q].gid[1] /\ pr[q].gid[1] = pr[q].gid[3]
+                         /\ ~pr[q].ktroot
                          /\ ~pr[q].sugid
 KtraceAns(p, q) == IF ~Alive(q) THEN "ESRCH"
                    ELSE IF ~Visible(p, q) THEN "ESRCH"
@@ -347,7 +367,8 @@ ForkCommit(p) ==
                                    fdlow |-> pr[p].fdk # "kq" /\ pr[p].fdlow,
                                    fdown |-> IF pr[p].fdk = "kq" THEN NoProc ELSE pr[p].fdown,
                                    ktf |-> pr[p].ktf,
-                                   ktr |-> pr[p].ktr, kused |-> pr[p].kused,
+                                   ktr |-> pr[p].ktr, ktroot |-> pr[p].ktroot,
+                                   kused |-> pr[p].kused,
                                    kf |-> pr[p].kf, kin |-> pr[p].kin,
                                    sugid |-> pr[p].sugid, sugidx |-> pr[p].sugidx]]
     /\ UNCHANGED <<last, cap, used, kc, tt>>
@@ -375,14 +396,15 @@ ThreadCommit(p) ==
 \* fork1() or thread_fork() included; PS_INEXEC is set; then
 \* cell_exec_allowed(): IDs (rule 4), and for an exec that enters,
 \* children and orphans (rule 16) and the session (rule 18); check_exec()
-\* ignores set-ID bits when cell_after_exec() is not 0.
+\* ignores set-ID bits when cell_after_exec() is not 0. M20 ("NoStrip")
+\* leaves them.
 ExecCheck(p, f) ==
     /\ "Exec" \in Actions
     /\ CanStart(p)
     /\ ~pr[p].execing
     /\ SingleThread => (pr[p].forking = 0 /\ pr[p].threading = 0)
     /\ ~ExecRefused(p)
-    /\ pr' = [pr EXCEPT ![p].execing = TRUE, ![p].efile = f, ![p].estrip = (AfterExec(p) # 0)]
+    /\ pr' = [pr EXCEPT ![p].execing = TRUE, ![p].efile = f, ![p].estrip = (AfterExec(p) # 0 /\ Mutation # "NoStrip")]
     /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* Past the point of no return: single_thread_set(SINGLE_EXIT), then
@@ -393,8 +415,10 @@ ExecCheck(p, f) ==
 \* if marked; ps_cellnext = 0 for every exec. Then the set-ID change and
 \* the saved IDs set to the effective ones. PS_SUGIDEXEC is set if the IDs
 \* differed before this exec or the program is set-ID, else cleared;
-\* PS_SUGID is set for a set-ID program, else cleared. M11 ("NoSession")
-\* keeps the session, M12 ("NoShed") the descriptor.
+\* PS_SUGID is set for a set-ID program, else cleared. A traced process
+\* gets nothing from a set-ID program (proc_cansugid()): its bits count as
+\* not there. A set-ID exec ends the process's own ktrace unless root set
+\* it. M11 ("NoSession") keeps the session, M12 ("NoShed") the descriptor.
 ExecCommit(p) ==
     /\ "Exec" \in Actions
     /\ Alive(p)
@@ -409,11 +433,12 @@ ExecCommit(p) ==
            ttykill == shed /\ Mutation # "NoTtyRecheck" /\ TtyHeld(p)
            close == shed /\ (~pr[p].fdlow \/ pr[p].fdk = "kq" \/ ttykill)
            clear == shed /\ pr[p].fdlow /\ pr[p].fdk = "sock"
-           e == IF pr[p].efile = "suid0" /\ ~pr[p].estrip THEN 0 ELSE pr[p].uid[2]
-           g == IF pr[p].efile = "sgid0" /\ ~pr[p].estrip THEN 0
-                ELSE IF pr[p].efile = "sgid2" /\ ~pr[p].estrip THEN 2
+           setid == pr[p].efile # "plain" /\ ~pr[p].estrip /\ pr[p].tracer = NoProc
+           e == IF pr[p].efile = "suid0" /\ setid THEN 0 ELSE pr[p].uid[2]
+           g == IF pr[p].efile = "sgid0" /\ setid THEN 0
+                ELSE IF pr[p].efile = "sgid2" /\ setid THEN 2
                 ELSE pr[p].gid[2]
-           setid == pr[p].efile # "plain" /\ ~pr[p].estrip
+           ktend == setid /\ ~pr[p].ktroot
            differ == \/ pr[p].uid[2] # pr[p].uid[1] \/ pr[p].uid[2] # pr[p].uid[3]
                      \/ pr[p].gid[2] # pr[p].gid[1] \/ pr[p].gid[2] # pr[p].gid[3]
            pp == [pr EXCEPT ![p].cell = newcell,
@@ -429,6 +454,8 @@ ExecCommit(p) ==
                               ![p].gid = <<@[1], g, g>>,
                               ![p].nthr = 1,
                               ![p].execing = FALSE, ![p].efile = "plain", ![p].estrip = FALSE,
+                              ![p].ktf = IF ktend THEN "none" ELSE @,
+                              ![p].ktr = IF ktend THEN NoProc ELSE @,
                               ![p].kin = IF enter THEN @ \/ pr[p].kf # "none" ELSE @]
            \* ktrclearstarted() (kern_ktrace.c), from cell_exec_shed(): every
            \* trace p set on another process ends; p's own stays. M14
@@ -442,7 +469,7 @@ ExecCommit(p) ==
        IN /\ pr' = [q \in Procs |->
                       IF pp[q].ktf # "none"
                          /\ ((clr /\ q # p /\ pp[q].ktr = p) \/ (kv # "none" /\ pp[q].ktf = kv))
-                      THEN [pp[q] EXCEPT !.ktf = "none", !.ktr = NoProc]
+                      THEN [pp[q] EXCEPT !.ktf = "none", !.ktr = NoProc, !.ktroot = FALSE]
                       ELSE pp[q]]
           /\ used' = IF enter THEN used \cup {newcell} ELSE used
     /\ UNCHANGED <<last, cap, kc, tt>>
@@ -627,14 +654,17 @@ KqWatch(p, q) ==
 
 \* ktrace(2) KTROP_SET of q into file f that succeeds: ktrops() records p
 \* as the setter only if the file changes ("a request that adds to a
-\* trace into the same file leaves the first one's name on it").
+\* trace into the same file leaves the first one's name on it"). A
+\* request of root marks the trace as root's (sys_ktrace(): suser()), and
+\* the mark stays until the trace ends (ktrsettrace() adds bits).
 KtraceStart(p, q, f) ==
     /\ "Ktrace" \in Actions
     /\ CanStart(p)
     /\ KtraceAns(p, q) = "OK"
-    /\ pr[q].ktf # f \/ f \notin pr[p].kused
+    /\ pr[q].ktf # f \/ f \notin pr[p].kused \/ (SUser(p) /\ ~pr[q].ktroot)
     /\ pr' = [pr EXCEPT ![q].ktr = IF pr[q].ktf # f THEN p ELSE @,
                         ![q].ktf = f,
+                        ![q].ktroot = @ \/ SUser(p),
                         ![p].kused = @ \cup {f}]
     /\ UNCHANGED <<last, cap, used, kc, tt>>
 
@@ -831,6 +861,11 @@ X5TtyCheck == [][\A p \in Procs : (Alive(p) /\ ~pr[p].execing /\ pr'[p].execing
                                    /\ pr[p].cell = 0 /\ pr[p].next # 0
                                    /\ pr[p].fdk = "tty" /\ pr[p].fdlow)
                                    => tt.sess = NoProc /\ tt.pg = NoProc]_vars
+\* X5TtyOwn (action): no process enters a cell as the leader of a session
+\* that controls the terminal, whichever descriptor the terminal is (the
+\* terminal part of cell_session_alone()). A process given a session at
+\* entry gets one without a terminal.
+X5TtyOwn == [][\A p \in Procs : Enters(p) => (tt.sess # p /\ tt'.sess # p)]_vars
 \* X5TtyHold (state; what GN leaves open): a process in a cell that holds
 \* the terminal finds it controlled by no session or by its own, and its
 \* foreground group, if any, in its cell.

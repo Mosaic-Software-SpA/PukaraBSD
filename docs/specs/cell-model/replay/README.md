@@ -116,6 +116,12 @@ Read with care:
 - `NoPending` shows nothing, and cannot: the rule is about a fork that is in flight while another starts, and this test never has a system call in flight when the next one begins ("Which runs"). It is the limit of the test, measured.
 - A control changes the model, not the kernel. It shows that the test sees a difference of that kind; it does not show that the test would see every fault a kernel could have.
 
+### Afterwards: the model was corrected again; the played runs still are its runs
+
+The same day the model was read against the kernel's source for what this test cannot play (`../results.md`, "The model read against the source"), and corrected in four places: set-ID programs run by a traced process, the end of a trace at a set-ID exec, a trace root set, and a session that controls a terminal. None of the four is in a played run (no set-ID program, no trace that succeeds, no terminal). To see that, the nine sets of 400 runs were made again from the corrected model with the same seeds and compared with the files that were played: the same 57,080 steps and the same answers. Three files are the same byte for byte; the other six were made before the answers got an eighteenth field per process and differ only in that field being there.
+
+The reading found a rule the kernel has and no test had played: a process whose session controls a terminal does not enter a cell, whichever descriptor the terminal is. It is now a check of the cell test in the boot test (`cells-test.sh`, 4a), with its control.
+
 ## How to run it
 
 ```

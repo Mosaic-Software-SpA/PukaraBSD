@@ -1,13 +1,13 @@
 WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
 Picked up JAVA_TOOL_OPTIONS: 
 TLC2 Version 2026.12.01.201816 (rev: faafd17)
-Running breadth-first search Model-Checking with fp 68 and seed -6777035675433280723 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 118 and seed 1165235542088297554 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file /model/MC.tla
 Parsing file /model/CellModel.tla
-Parsing file /tmp/tlc-1633960207204696082/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file /tmp/tlc-1633960207204696082/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
-Parsing file /tmp/tlc-1633960207204696082/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file /tmp/tlc-1633960207204696082/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-4220587412876393100/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-4220587412876393100/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-4220587412876393100/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-4220587412876393100/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -16,9 +16,9 @@ Semantic processing of module CellModel
 Semantic processing of module MC
 Linting of module CellModel
 Linting of module MC
-Starting... (2026-12-13 18:06:06)
+Starting... (2026-12-13 21:05:25)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-13 18:06:07.
+Finished computing initial states: 1 distinct state generated at 2026-12-13 21:05:25.
 Error: Invariant DyingKilled is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -46,6 +46,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -75,6 +76,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -104,6 +106,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -133,6 +136,7 @@ State 1: <Initial predicate>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -144,7 +148,7 @@ State 1: <Initial predicate>
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 2: <ForkCheck("p2") line 313, col 5 to line 318, col 44 of module CellModel>
+State 2: <ForkCheck("p2") line 333, col 5 to line 338, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -169,6 +173,7 @@ State 2: <ForkCheck("p2") line 313, col 5 to line 318, col 44 of module CellMode
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -198,6 +203,7 @@ State 2: <ForkCheck("p2") line 313, col 5 to line 318, col 44 of module CellMode
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -227,6 +233,7 @@ State 2: <ForkCheck("p2") line 313, col 5 to line 318, col 44 of module CellMode
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -256,6 +263,7 @@ State 2: <ForkCheck("p2") line 313, col 5 to line 318, col 44 of module CellMode
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -267,7 +275,7 @@ State 2: <ForkCheck("p2") line 313, col 5 to line 318, col 44 of module CellMode
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 3: <Kill("p1",1) line 507, col 5 to line 518, col 40 of module CellModel>
+State 3: <Kill("p1",1) line 534, col 5 to line 545, col 40 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -292,6 +300,7 @@ State 3: <Kill("p1",1) line 507, col 5 to line 518, col 40 of module CellModel>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -321,6 +330,7 @@ State 3: <Kill("p1",1) line 507, col 5 to line 518, col 40 of module CellModel>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -350,6 +360,7 @@ State 3: <Kill("p1",1) line 507, col 5 to line 518, col 40 of module CellModel>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -379,6 +390,7 @@ State 3: <Kill("p1",1) line 507, col 5 to line 518, col 40 of module CellModel>
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -390,7 +402,7 @@ State 3: <Kill("p1",1) line 507, col 5 to line 518, col 40 of module CellModel>
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {1}
 
-State 4: <ForkCommit("p2") line 330, col 5 to line 353, col 44 of module CellModel>
+State 4: <ForkCommit("p2") line 350, col 5 to line 374, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -415,6 +427,7 @@ State 4: <ForkCommit("p2") line 330, col 5 to line 353, col 44 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -444,6 +457,7 @@ State 4: <ForkCommit("p2") line 330, col 5 to line 353, col 44 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -473,6 +487,7 @@ State 4: <ForkCommit("p2") line 330, col 5 to line 353, col 44 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -502,6 +517,7 @@ State 4: <ForkCommit("p2") line 330, col 5 to line 353, col 44 of module CellMod
         fdown |-> "none",
         ktf |-> "none",
         ktr |-> "none",
+        ktroot |-> FALSE,
         kused |-> {},
         kf |-> "none",
         kin |-> FALSE,
@@ -513,7 +529,7 @@ State 4: <ForkCommit("p2") line 330, col 5 to line 353, col 44 of module CellMod
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {1}
 
-449 states generated, 223 distinct states found, 147 states left on queue.
+459 states generated, 243 distinct states found, 166 states left on queue.
 The depth of the complete state graph search is 6.
-Finished in 00s at (2026-12-13 18:06:07)
+Finished in 00s at (2026-12-13 21:05:25)
 run-tlc.sh: TLC exit status 12

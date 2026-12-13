@@ -18,7 +18,7 @@ Live(cell, next, cred, nthr, parent, sess) ==
      efile |-> "plain", estrip |-> FALSE, parent |-> parent, opp |-> NoProc,
      tracer |-> NoProc, killed |-> FALSE, sess |-> sess,
      fdk |-> "none", fdlow |-> FALSE, fdown |-> NoProc, ktf |-> "none",
-     ktr |-> NoProc, kused |-> {}, kf |-> "none", kin |-> FALSE,
+     ktr |-> NoProc, ktroot |-> FALSE, kused |-> {}, kf |-> "none", kin |-> FALSE,
      sugid |-> FALSE, sugidx |-> FALSE]
 Free == [Live(0, 0, User, 0, InitProc, HostSess) EXCEPT !.st = "unborn"]
 HostRoot(n) == Live(0, 0, Root, n, InitProc, HostSess)
