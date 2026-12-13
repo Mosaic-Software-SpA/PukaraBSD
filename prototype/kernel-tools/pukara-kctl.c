@@ -142,7 +142,7 @@ usage(void)
 	    "       pukara-kctl vexec-status | vexec-hashed | session\n"
 	    "       pukara-kctl try-attach pid | try-mprotect-exec file |\n"
 	    "           try-mmap-exec file\n"
-	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio|ktrace=pid:file:wait|ktracefd=pid:file:wait cell|host uid gid command [arg ...]\n"
+	    "       pukara-kctl cell-exec-holding none|child|tracee|attach=pid|nosession|leader|fds|sigio|ctty|ktrace=pid:file:wait|ktracefd=pid:file:wait cell|host uid gid command [arg ...]\n"
 	    "       pukara-kctl try-pending fork|kill|nokill|renew|renew-nokill|thread uid gid\n"
 	    "       pukara-kctl self\n"
 	    "       pukara-kctl try-mount-update path noexec|nosuid|nodev|rdonly\n"
@@ -837,23 +837,29 @@ try_mount_new(const char *path, const char *root)
 /*
  * For tests: what a process can tell of what it was given at exec. Its
  * cell; whether it leads its session and its process group; the login
- * name of its session; whether descriptor 0 has an owner for SIGIO; and
- * which of the descriptors 0 to 63 are open.
+ * name of its session; whether descriptor 0 has an owner for SIGIO;
+ * whether it has a controlling terminal; and which of the descriptors 0
+ * to 63 are open.
  */
 static int
 self(void)
 {
 	const char *login;
-	int cell, fd, n = 0;
+	int cell, ctty, fd, n = 0;
 
 	if (get_int(KERN_PUKARA_CELL, 0, 0, &cell) == -1)
 		err(1, "this kernel has no cells");
 	login = getlogin();
-	printf("cell=%d session=%s group=%s login=%s owner0=%s fds=", cell,
+	/* /dev/tty opens only for a process with a controlling terminal. */
+	if ((ctty = open("/dev/tty", O_RDWR | O_NOCTTY)) != -1)
+		close(ctty);
+	printf("cell=%d session=%s group=%s login=%s owner0=%s ctty=%s fds=",
+	    cell,
 	    getsid(0) == getpid() ? "own" : "other",
 	    getpgrp() == getpid() ? "own" : "other",
 	    login == NULL || *login == '\0' ? "none" : login,
-	    fcntl(0, F_GETOWN) > 0 ? "set" : "none");
+	    fcntl(0, F_GETOWN) > 0 ? "set" : "none",
+	    ctty != -1 ? "yes" : "no");
 	for (fd = 0; fd < 64; fd++)
 		if (fcntl(fd, F_GETFD) != -1)
 			printf("%s%d", n++ ? "," : "", fd);
@@ -879,6 +885,11 @@ self(void)
  * session, and keeps /dev/null open as descriptor 5 and event queues, each
  * with a filter on the parent process, as descriptors 6 and 0. "sigio"
  * makes descriptor 0 a socket whose SIGIO goes to the parent process.
+ * "ctty" starts a session and makes a new pseudo-terminal its controlling
+ * terminal, kept open as descriptors above 2 only (both sides: closing
+ * the controlling side would hang the session up): a session with a
+ * terminal is not "alone", so the kernel refuses that one too, though no
+ * terminal is among descriptors 0 to 2 for decision GN's test to find.
  * "ktrace=pid:file:wait" sets a trace of system calls, which children
  * inherit, on the host process pid, into the new file, and goes on once a
  * file named wait exists (decision GE: the kernel ends that trace as the
@@ -892,7 +903,8 @@ static __dead void
 cell_exec_holding(int argc, char **argv)
 {
 	int cell, child, own, status, tracee;
-	int session = 1, leader = 0, fds = 0, sigio = 0, kq, sv[2];
+	int session = 1, leader = 0, fds = 0, sigio = 0, ctty = 0, kq, sv[2];
+	const char *ptname;
 	char *ktfile = NULL, *ktwait = NULL, *ktspec = NULL;
 	pid_t ktpid = -1, helper;
 	int kthelper = 0;
@@ -921,6 +933,8 @@ cell_exec_holding(int argc, char **argv)
 		child = 0, tracee = 0, fds = 1;
 	else if (strcmp(argv[1], "sigio") == 0)
 		child = 0, tracee = 0, sigio = 1;
+	else if (strcmp(argv[1], "ctty") == 0)
+		child = 0, tracee = 0, ctty = 1;
 	else if (strncmp(argv[1], "ktrace=", 7) == 0 ||
 	    strncmp(argv[1], "ktracefd=", 9) == 0) {
 		child = 0, tracee = 0;
@@ -1033,6 +1047,21 @@ cell_exec_holding(int argc, char **argv)
 	drop_to(uid, gid);
 	if (closefrom(3) == -1 && errno != EBADF)
 		warn("closefrom");
+	if (ctty) {
+		/* Descriptors 3 and 4: the two sides of a new terminal. */
+		if ((kq = posix_openpt(O_RDWR | O_NOCTTY)) == -1)
+			err(1, "posix_openpt");
+		if (grantpt(kq) == -1 || unlockpt(kq) == -1 ||
+		    (ptname = ptsname(kq)) == NULL)
+			err(1, "the new terminal");
+		if ((own = open(ptname, O_RDWR | O_NOCTTY)) == -1)
+			err(1, "%s", ptname);
+		if (kq <= STDERR_FILENO || own <= STDERR_FILENO)
+			errx(1, "the new terminal is descriptor %d and %d",
+			    kq, own);
+		if (ioctl(own, TIOCSCTTY, NULL) == -1)
+			err(1, "cannot take the new terminal");
+	}
 	if (fds) {
 		if (open("/dev/null", O_RDONLY) != 3 || dup2(3, 5) == -1)
 			err(1, "descriptor 5");

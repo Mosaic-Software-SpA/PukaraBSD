@@ -630,6 +630,24 @@ got=$($K cell-exec-holding sigio cell $U $U $K self 2>&1)
 incell "$(field cell "$got")" && [ "$(field owner0 "$got")" = none ] && [ "$(field fds "$got")" = 0,1,2 ] &&
     ok "at entry the kernel clears a socket's owner for SIGIO and keeps the socket ($got)" ||
     bad "entering a cell with a socket whose SIGIO goes to a host process: '$got'"
+# 4a. A session that controls a terminal which is not among descriptors 0
+# to 2: decision GN's test of those descriptors finds nothing, and the
+# session test refuses the process, since a session with a terminal is not
+# "alone". (Found by reading the cell model against the kernel on
+# 2026-12-13: the model had let this one in. Its check X5-tty-sess.)
+got=$($K cell-exec-holding ctty host $U $U $K self 2>&1)
+[ "$(field cell "$got")" = 0 ] && [ "$(field session "$got")" = own ] && [ "$(field ctty "$got")" = yes ] &&
+    [ "$(field fds "$got")" = 0,1,2,3,4 ] &&
+    ok "control: without a cell, the launcher whose session controls a new terminal, kept as descriptors 3 and 4, runs the command ($got)" ||
+    bad "control: the launcher whose session controls a terminal, without a cell: '$got': the next check shows nothing"
+quiet
+got=$($K cell-exec-holding ctty cell $U $U $K self 2>&1)
+st=$?
+[ "$st:$got" = "126:pukara-kctl: exec $K: Operation not permitted" ] &&
+    ok "a process whose session controls a terminal does not enter a cell, though the terminal is none of descriptors 0 to 2" ||
+    bad "entering a cell as the leader of a session that controls a terminal: exit $st: '$got'"
+logged "the kernel logs why" \
+    "cell: refused exec into cell [0-9]* $said uid $U: it leads a process group, or a session it is not alone in\$"
 # 4b. A terminal of a host session (decision GN). The test was started from
 # one ($PKR_TEST_TTY) and runs without it; here it is handed over on
 # purpose. The control keeps the same terminal across an exec that enters
