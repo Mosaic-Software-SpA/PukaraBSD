@@ -8,7 +8,7 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 
 - TLC from `tla2tools.jar` v1.8.0. Its SHA-256, computed before the first run, is `71c10e61d3ffe3b55549a9915142f5e2da106449d83119ee5418524ac719aae7`, equal to the hash in the old `test-plan.md`. TLC reports `Version 2026.12.01.201816 (rev: faafd17)`. Breadth-first, 2 workers, `-deadlock` (deadlock not checked), at most two checks at a time.
 - It ran only through `run-tlc.sh`: docker, image `postgres:17`, `--network none --read-only --cap-drop ALL`, user 65534, the model and jar mounted read-only. That script, copied as instructed, still names the host's JDK directories (`/usr/lib/jvm/java-21-openjdk-amd64`, `/etc/java-21-openjdk`) as mount sources; no other file here holds a host path. The `/tmp/tlc-...` paths in `tlc/*.out` are inside the container.
-- Every `tlc/NAME.out` whose NAME has a `cfg/NAME.cfg`, except `Broad.out`, was run on the final (stage1-gn) model, at most four at a time. `tlc/Broad.out` is a run of the final model on 2026-12-12, for two hours, with 4 workers and a 6 GB heap (Broad does not use `KtrFile`, Ktrace or Fd). Three files are kept as evidence of the earlier model (stage1-gb) and say so in their names: `tlc/Broad-capadd-old.out`, `tlc/Broad-rest-old-killed.out`, `tlc/Broad-rest-old-stopped.out`.
+- Every `tlc/NAME.out` whose NAME has a `cfg/NAME.cfg`, except `Broad.out`, was run on 2026-12-13 on the model as it is now: the stage1-gn model with that day's corrections ("The model against the kernel", below), two at a time. `tlc/Broad.out` is older: a run of the stage1-gn model before those corrections, on 2026-12-12, for two hours, with 4 workers and a 6 GB heap (Broad does not use `KtrFile`, Ktrace or Fd). Three files are kept as evidence of the earlier model (stage1-gb) and say so in their names: `tlc/Broad-capadd-old.out`, `tlc/Broad-rest-old-killed.out`, `tlc/Broad-rest-old-stopped.out`.
 
 ## The model (against the old one)
 
@@ -25,7 +25,7 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 
 ## Verdicts
 
-**Counts** (the stage1-gn model with e2fa94b, from `tlc/*.out`; Broad apart, below): 62 checks. 36 find no error (M1 among them). 22 mutations: 21 found violated; M1 finds no error, as explained below. Known-limit violations, on purpose: 5 (P8-lower, X5-tty-late, X6-entry, X6-file, X6-path). No other check is violated.
+**Counts** (the stage1-gn model with e2fa94b and the corrections of 2026-12-13, from `tlc/*.out`; Broad apart, below): 62 checks. 36 find no error (M1 among them). 22 mutations: 21 found violated; M1 finds no error, as explained below. Known-limit violations, on purpose: 5 (P8-lower, X5-tty-late, X6-entry, X6-file, X6-path). No other check is violated.
 
 "TLC" is copied from `tlc/NAME.out`: verdict, distinct states, and "the depth of the complete state graph search" as TLC prints it. "Old" is the old model's verdict, from its `results.md`. "Kind": (a) a known limit the spec lists; (b) a fault in the model; (c) something in the kernel the spec does not list.
 
@@ -33,9 +33,9 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 
 | Check (`cfg/`) | Asserts | TLC (`tlc/NAME.out`) | Old | Kind |
 |---|---|---|---|---|
-| P3 | NoRoot (and no group below 1000), with Exec's check and commit interleaved with NewCell, SetCred and a second thread; NoPrivGroup; Containment; Authority; EnterOnce | no error, 774 distinct, depth 12 | HOLDS, 1294 | |
-| P5 | VisControl; TraceHold; ChildHold; AloneAtEntry | no error, 1542 distinct, depth 9 | **VIOLATED** (the tracer kept control) | gone |
-| P5rest | Visibility of kill, attach, memory, ktrace, kern.proc; NoRoot; Containment; Authority | no error, 1542 distinct, depth 9 | HOLDS, 1548 | |
+| P3 | NoRoot (and no group below 1000), with Exec's check and commit interleaved with NewCell, SetCred and a second thread; NoPrivGroup; Containment; Authority; EnterOnce | no error, 1763 distinct, depth 12 | HOLDS, 1294 | |
+| P5 | VisControl; TraceHold; ChildHold; AloneAtEntry | no error, 3480 distinct, depth 10 | **VIOLATED** (the tracer kept control) | gone |
+| P5rest | Visibility of kill, attach, memory, ktrace, kern.proc; NoRoot; Containment; Authority | no error, 3480 distinct, depth 10 | HOLDS, 1548 | |
 | P6 | DyingKilled; PendingMarked; NextUnique; NextFresh; DyingStays; Inheritance; PendingNoFork; Containment; Authority; EnterOnce | no error, 2975 distinct, depth 11 | HOLDS, 1984 | |
 | P7 | KillRoom: a cell with processes, or given to one, can be killed | no error, 50 distinct, depth 6 | **VIOLATED** (table full) | gone |
 | P7L-room | KillEnds (liveness), with a pending host process that enters and forks | no error, 1187 distinct, depth 12 | HOLDS, 1338 | |
@@ -47,14 +47,14 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 | P8b-fork | CapTest, concurrent forks | no error, 3 distinct, depth 3 | **VIOLATED** (old CapAdd) | gone |
 | P8b-exec | CapTest, exec that enters | no error, 8 distinct, depth 5 | **VIOLATED** (old CapAdd) | gone |
 | P8b-lower | CapTest, CapNeverRises, Authority with LowerCap | no error, 2 distinct, depth 2 | HOLDS, 2 | |
-| X1 | no group 0 or kmem in a cell | no error, 1947 distinct, depth 8 (same states; TLC printed depth 9 in the stage1-gk run, 8 before and now) | **VIOLATED** | gone |
+| X1 | no group 0 or kmem in a cell | no error, 4207 distinct, depth 8 (1947 before the corrections of 2026-12-13) | **VIOLATED** | gone |
 | X2 | threads of a cell within the cap | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
 | X3-hold | kill, attach, kern.proc answer as an unused PID | no error, 1 distinct, depth 1 | HOLDS, 1 | |
 | X3-ktrace | the same for ktrace | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
 | X3-setown | the same for F_SETOWN | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
 | X3-control | the same for ptrace control requests | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
 | X3-mem | the same for ptrace memory and registers | no error, 1 distinct, depth 1 | **VIOLATED** | gone |
-| X4 | the parent ID told to a process in a cell is 0, init, or of its cell | no error, 26 distinct, depth 6 | **VIOLATED** | gone |
+| X4 | the parent ID told to a process in a cell is 0, init, or of its cell | no error, 32 distinct, depth 6 | **VIOLATED** | gone |
 | Broad | every action except Fd and Ktrace together (3 slots, 2 cells); all invariants of P3, P5, P6, X4, X5-sess; Containment, Inheritance, Authority, CapNeverRises, CapTest, EnterOnce, AloneAtEntry; depth bound 12 | no violation reported; **stopped for time** at two hours (`timeout`), in level 12, which is the bound: 111,180,517 distinct states, 1,262,203,613 generated, 68,396,644 left on the queue (last progress line); no new distinct state in its last five minutes. A run before it the same day ended when its state files filled the disk, at 46,255,374 distinct states in level 11, no violation. The run of the stage1-gc model was stopped at 10 minutes in level 10 with 7,455,319 distinct states | no violation; stopped in level 9 at 3,672,984 distinct | |
 
 **Old checks that no longer make sense.** P7L-full and the table half of P7 needed a table of killed cells; P8-exec and P8b-exec needed a process given a cell that already had a process. Neither exists now. The replacements are named in the table. The old P6 "`dying` only grows" became the spec's per-process DyingStays plus PendingMarked. The old P2 "child gets the parent's next" is now "child gets next 0".
@@ -63,38 +63,38 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 
 | Check (`cfg/`) | Asserts | TLC (`tlc/NAME.out`) | Kind |
 |---|---|---|---|
-| G-unique | NextUnique, NextFresh, NoRoot, EnterOnce, Containment: two host roots ask for cells, drop root, enter | no error, 369718 distinct, depth 16 | |
+| G-unique | NextUnique, NextFresh, NoRoot, EnterOnce, Containment: two host roots ask for cells, drop root, enter | no error, 1815424 distinct, depth 17 | |
 | P2-seq | Inheritance, PendingNoFork, NextUnique: one thread, Fork and NewCell | no error, 6 distinct, depth 4 | |
 | P2-pending | the same, two threads | no error, 4 distinct, depth 4 | (was violated on stage1-gb; see point 1) |
 | P2-thread | PendingNoFork, thread creation and NewCell, two threads | no error, 3 distinct, depth 3 | (was violated on stage1-gb) |
 | P6-renew | DyingStays, DyingKilled, PendingMarked with NewCell and Kill | no error, 14 distinct, depth 6 | (was violated on stage1-gb; see point 2) |
-| P5-orphan | rule 16 with an orphan: TraceHold, ChildHold, VisControl, AloneAtEntry | no error, 112 distinct, depth 8 | |
+| P5-orphan | rule 16 with an orphan: TraceHold, ChildHold, VisControl, AloneAtEntry | no error, 165 distinct, depth 8 | |
 | P8b-thread | CapTest, ThreadCap, PopCap with forks and threads at once | no error, 5 distinct, depth 3 | |
-| X5-sess | no session shared with a process outside the cell | no error, 3088 distinct, depth 10 | |
-| X5-fd | a socket's SIGIO owner, or what a kqueue watches, is in the cell | no error, 261546 distinct, depth 16 (279034, depth 13 before GN: F_SETOWN on a terminal is now TtySetPgrp, and the terminal is shared) | |
-| X5-tty-check | X5TtyCheck (GN, as the code promises): an ExecCheck that will enter passes only if the terminal kept among 0-2 is controlled by no session and has no foreground group | no error, 261546 distinct, depth 16 | |
-| X5-tty | X5Tty, **reworded** for GN's second look (e2fa94b): no process that runs a program in a cell holds, from entry, a terminal a session controlled at entry (an exec that enters with one leaves the process without the descriptor and with SIGKILL pending) | no error, 261546 distinct, depth 16 (on stage1-gn, worded "free at commit", violated: the check-to-commit window) | |
-| X5-tty-late | X5TtyHold (the old X5Tty's meaning, as a state): a cell process holding the terminal finds it controlled by no session or its own, and its foreground group in its cell | **violated** (`Invariant X5TtyHold is violated`), 245116 distinct, depth 10 | (a): what GN leaves open, below |
-| X6-ktrace | X6Ktr: no process in a cell is the recorded setter of a living trace of a process it cannot see (p1 sets a trace on a host process, then enters) | no error, 11598 distinct, depth 12 | (was violated on stage1-gb; see point 3) |
+| X5-sess | no session shared with a process outside the cell | no error, 6968 distinct, depth 11 | |
+| X5-fd | a socket's SIGIO owner, or what a kqueue watches, is in the cell | no error, 588384 distinct, depth 16 (261546 before the corrections of 2026-12-13; 279034, depth 13 before GN: F_SETOWN on a terminal is now TtySetPgrp, and the terminal is shared) | |
+| X5-tty-check | X5TtyCheck (GN, as the code promises): an ExecCheck that will enter passes only if the terminal kept among 0-2 is controlled by no session and has no foreground group | no error, 588384 distinct, depth 16 | |
+| X5-tty | X5Tty, **reworded** for GN's second look (e2fa94b): no process that runs a program in a cell holds, from entry, a terminal a session controlled at entry (an exec that enters with one leaves the process without the descriptor and with SIGKILL pending) | no error, 588384 distinct, depth 16 (on stage1-gn, worded "free at commit", violated: the check-to-commit window) | |
+| X5-tty-late | X5TtyHold (the old X5Tty's meaning, as a state): a cell process holding the terminal finds it controlled by no session or its own, and its foreground group in its cell | **violated** (`Invariant X5TtyHold is violated`), 353754 distinct, depth 10 | (a): what GN leaves open, below |
+| X6-ktrace | X6Ktr: no process in a cell is the recorded setter of a living trace of a process it cannot see (p1 sets a trace on a host process, then enters) | no error, 15804 distinct, depth 12 | (was violated on stage1-gb; see point 3) |
 | X6-inherit | X6Ktr, with the traced host process forking (its child inherits trace and setter), two files, a host root that traces too | no error, 5701828 distinct, depth 19 | |
-| X6-entry | X6Entry: when p enters, no process left outside is traced into a file p named before | **violated** (`Action property X6Entry is violated`), 8185 distinct, depth 6 | (c)/filesystem: the path route at entry, still open after GL; below |
+| X6-entry | X6Entry: when p enters, no process left outside is traced into a file p named before | **violated** (`Action property X6Entry is violated`), 8643 distinct, depth 6 | (c)/filesystem: the path route at entry, still open after GL; below |
 | X6-kept | X6Kept (GL): when p enters holding a trace file as descriptor 0-2, no process left outside is traced into it, whoever set the trace; and X6Ktr. p1 given cell 1, host user p2, host root p3, two files | no error, 1185840 distinct, depth 17 | |
-| X6-path | X6Path: no process in a cell holds, opened by its path after entry, the file a process it cannot see is traced into by a trace another process set | **violated** (`Invariant X6Path is violated`), 864 distinct, depth 5 | (a)-like: the route GL leaves open, below |
-| X6-file | X6File: no process in a cell has named the file a process it cannot see is traced into, at any time | **violated** (`Invariant X6File is violated`), 2965 distinct, depth 5 | still open after GL; stronger than any rule; below |
+| X6-path | X6Path: no process in a cell holds, opened by its path after entry, the file a process it cannot see is traced into by a trace another process set | **violated** (`Invariant X6Path is violated`), 861 distinct, depth 5 | (a)-like: the route GL leaves open, below |
+| X6-file | X6File: no process in a cell has named the file a process it cannot see is traced into, at any time | **violated** (`Invariant X6File is violated`), 6175 distinct, depth 6 | still open after GL; stronger than any rule; below |
 
 ### Positive controls (mutations): each must be violated
 
 | Check | Guard removed | Must break | TLC (`tlc/NAME.out`) | Trace |
 |---|---|---|---|---|
-| M1 | `single_thread_set()` before the exec check | NoRoot | **no error**, 774 distinct, depth 12: NO LONGER FAILS | see below |
+| M1 | `single_thread_set()` before the exec check | NoRoot | **no error**, 1763 distinct, depth 12: NO LONGER FAILS | see below |
 | M1b | M1, and NewCell's thread test (M15) | NoRoot | **violated** (`Invariant NoRoot`), depth 5 | ExecCheck(p1), NewCell(p1) by the other thread, ExecCommit(p1) |
 | M2 | the kill in `cell_fork_child()` | DyingKilled | **violated** (`Invariant DyingKilled`), depth 6 | ForkCheck(p2), Kill(p1,1), ForkCommit(p2) |
-| M3 | SIGKILL in `cell_exec_commit()` | DyingKilled | **violated** (`Invariant DyingKilled`), depth 6 | ExecCheck(p3), Kill(p1,2), ExecCommit(p3) |
+| M3 | SIGKILL in `cell_exec_commit()` | DyingKilled | **violated** (`Invariant DyingKilled`), depth 5 | ExecCheck(p3), Kill(p1,2), ExecCommit(p3) |
 | M4 | next inherited at fork (and fork allowed) | NextUnique | **violated** (`Invariant NextUnique`), depth 4 | NewCell, ForkCheck, ForkCommit |
 | M5 | fork allowed with a pending cell | PendingNoFork | **violated** (`Action property PendingNoFork`), depth 4 | NewCell, ForkCheck, ForkCommit |
-| M6 | `cell_kill()` does not mark the pending process | PendingMarked | **violated** (`Invariant PendingMarked`), depth 4 | Kill(p1,2) |
+| M6 | `cell_kill()` does not mark the pending process | PendingMarked | **violated** (`Invariant PendingMarked`), depth 3 | Kill(p1,2) |
 | M7 | no `ps_cellpending` (the test ignores what is being made) | CapTest (and ThreadCap) | **violated** (`Action property CapTest`), depth 3 | ForkCheck(p1) twice: the second passes at 3 threads plus pending, cap 3 |
-| M8 | rule 16's test | TraceHold | **violated** (`Invariant TraceHold`), depth 9 | the old P5 trace |
+| M8 | rule 16's test | TraceHold | **violated** (`Invariant TraceHold`), depth 8 | the old P5 trace |
 | M8b | rule 16's test | ChildHold | **violated** (`Invariant ChildHold`), depth 4 | p1 enters with its host child |
 | M9 | `cell_ppid()` | X4Ppid | **violated** (`Invariant X4Ppid`), depth 4 | p2 enters and is told host root p1 |
 | M10 | rule 4: only group 0 refused | NoPrivGroup | **violated** (`Invariant NoPrivGroup`), depth 7 | NewCell, setresgid(2,2,2), setgroups({1000}), setresuid(1000), exec: kmem goes in |
@@ -103,9 +103,9 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 | M13 | GB: a number given twice | NextUnique | **violated** (`Invariant NextUnique`), depth 3 | NewCell(p1), NewCell(p2) |
 | M14 | `ktrclearstarted()` at entry | X6Ktr | **violated** (`Invariant X6Ktr`), depth 8 | NewCell, SetGid, SetGroups, SetUid, KtraceStart(p1,p2,"fA"), ExecCheck, ExecCommit |
 | M14b | the same, inherited trace configuration | X6Ktr | **violated** (`Invariant X6Ktr`), depth 5 | ForkCheck(p2), KtraceStart(p1,p2,"fA"), ExecCheck(p1), ExecCommit(p1) |
-| M17 | GL: `ktrclearvnode()` at entry | X6Kept | **violated** (`Action property X6Kept is violated`), 11893 distinct, depth 6 | KtraceStart(p2,p2,"fA"), KtrOpen(p1,"fA"), ExecCheck(p1), ExecCommit(p1): p2's trace into the file p1 keeps goes on |
-| M18 | GN: the terminal test in `cell_exec_allowed()` | X5TtyCheck | **violated** (`Action property X5TtyCheck is violated`), 134541 distinct, depth 8 | NewCell, setresgid, setgroups, setresuid (p1), OpenFd(p1,"tty",0-2), TakeCtty(p1), ExecCheck(p1) passes |
-| M19 | GN's second look in `cell_exec_shed()` (e2fa94b) | X5Tty | **violated** (`Action property X5Tty is violated`), 245483 distinct, depth 10 | the stage1-gn window: NewCell, setresgid, setgroups, setresuid (p1), OpenFd(p2,"tty"), OpenFd(p1,"tty",0-2), ExecCheck(p1), TakeCtty(p2), ExecCommit(p1) |
+| M17 | GL: `ktrclearvnode()` at entry | X6Kept | **violated** (`Action property X6Kept is violated`), 9195 distinct, depth 5 | KtraceStart(p2,p2,"fA"), KtrOpen(p1,"fA"), ExecCheck(p1), ExecCommit(p1): p2's trace into the file p1 keeps goes on |
+| M18 | GN: the terminal test in `cell_exec_allowed()` | X5TtyCheck | **violated** (`Action property X5TtyCheck is violated`), 146824 distinct, depth 8 | NewCell, setresgid, setgroups, setresuid (p1), OpenFd(p1,"tty",0-2), TakeCtty(p1), ExecCheck(p1) passes |
+| M19 | GN's second look in `cell_exec_shed()` (e2fa94b) | X5Tty | **violated** (`Action property X5Tty is violated`), 354140 distinct, depth 10 | the stage1-gn window: NewCell, setresgid, setgroups, setresuid (p1), OpenFd(p2,"tty"), OpenFd(p1,"tty",0-2), ExecCheck(p1), TakeCtty(p2), ExecCommit(p1) |
 | M15 | NewCell's thread test (`EBUSY`) | PendingNoFork | **violated** (`Action property PendingNoFork`), depth 4 | ForkCheck(p1), NewCell(p1), ForkCommit(p1): the stage1-gb trace |
 | M16 | NewCell's mark test (`ECANCELED`); the mark cleared, as on stage1-gb | DyingStays | **violated** (`Action property DyingStays`), depth 5 | NewCell(p1), Kill(p1,2), NewCell(p1): the stage1-gb trace |
 
@@ -169,6 +169,22 @@ A case TLC did not show separately, because it stops at the first violation, is 
 - P6-renew (NewCell cleared the mark): gone (point 2).
 - Broad CapAdd (a fork or thread in flight across LowerCap): reclassified with the reworded property (point 4); the old output is `tlc/Broad-capadd-old.out`.
 
+## The model against the kernel (2026-12-13)
+
+Until this date the model had been compared with the kernel only by reading. `replay/` now plays runs of the model against the kernel and compares every answer (`replay/README.md`: what is played, what is compared, what is not, the numbers). What it changed here:
+
+| The kernel (file under `sys/kern`) | The model before | Now |
+|---|---|---|
+| `fdcopy()` (`kern_descrip.c`) does not give a kqueue to the child of a fork. | The child held it. | `ForkCommit` leaves a kqueue out. |
+| `exit1()` (`kern_exit.c`) sends SIGKILL to every process its caller was tracing. | The traced process lived on. | `Exit` marks it killed. |
+| `ptrace_ctrl()` (`sys_process.c`), `PT_ATTACH`, rule (7): an ancestor of the caller, which a tracer is, cannot be attached to (`EINVAL`). | Allowed. | `AttachAns` has the kernel's tests in the kernel's order. |
+| The same, rule (5.5): any descendant (`inferior()`) may be attached to, and a traced process hangs under its tracer. | Only a child (`EPERM` otherwise). **The model refused what the kernel allows**, so no check had searched those runs. | `Inferior(q, p)`. |
+| The same, rule (5): a process that has set an ID since its exec (`PS_SUGID`), or whose IDs differed at it (`PS_SUGIDEXEC`), is not for another user; `cansignal()` (`kern_sig.c`) counts only the real ID of such a process; `ktrcanset()` (`kern_ktrace.c`) refuses it. | Not modelled. | Two fields, `sugid` and `sugidx`: set by `setresuid` and `setresgid` that change an ID and by every `setgroups`, inherited at fork, set or cleared at exec as `kern_exec.c` does. |
+
+The 62 checks were run again on the model so changed: the same 62 verdicts (36 no error, 26 violated, each as before). Of the 36 checks that find no error, 13 now search more states than before and none fewer (10,510,208 distinct states in all, 8,067,729 before); the tables above have the new numbers. For a violated check the number is where TLC stopped, which differs from run to run (two workers). Broad was not run again: `tlc/Broad.out` is of the model before these changes.
+
+Still only read, not played: every run with something between a check and its commit (the split steps are what most checks are about); the terminal; a ktrace that succeeds; a socket after a fork; more than one thread; set-ID programs.
+
 ## Faults found in the model, and fixed
 
 - X4Ppid compared the number 0 with the string `InitProc` ("Evaluating invariant X4Ppid failed"); the answer 0 is now the string `"zero"`.
@@ -191,4 +207,4 @@ A case TLC did not show separately, because it stops at the first violation, is 
 - The stage1-gb broad runs are kept as evidence: `tlc/Broad-capadd-old.out` (CapAdd violated, depth 5); `tlc/Broad-rest-old-killed.out` (exit status 137 about 4 minutes in, level 9, 4,459,053 distinct; cause not shown in the output); `tlc/Broad-rest-old-stopped.out` (stopped at 10 minutes, level 10, 9,307,291 distinct).
 - No check of the same-file setter case read from the code (under X6-entry) on its own. Since GL it is closed when p keeps the file among 0-2 at entry, and open otherwise (the path route).
 - `KtrFile` is in no check but X6-kept, X6-path and M17; X6-inherit, X6-entry, X6-file run without it, as before.
-- Nothing ran on the PukaraBSD image. No check with more than 4 slots or 3 cells.
+- Until 2026-12-13 nothing ran on the PukaraBSD image; since then `replay/` does (above). No check with more than 4 slots or 3 cells.

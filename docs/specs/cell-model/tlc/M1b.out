@@ -1,13 +1,13 @@
 WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
 Picked up JAVA_TOOL_OPTIONS: 
 TLC2 Version 2026.12.01.201816 (rev: faafd17)
-Running breadth-first search Model-Checking with fp 125 and seed 1130480611670957816 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 56 and seed -8075936398263061256 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file /model/MC.tla
 Parsing file /model/CellModel.tla
-Parsing file /tmp/tlc-16961644176938086170/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file /tmp/tlc-16961644176938086170/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
-Parsing file /tmp/tlc-16961644176938086170/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file /tmp/tlc-16961644176938086170/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-47317734687479531/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-47317734687479531/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-47317734687479531/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-47317734687479531/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -16,9 +16,9 @@ Semantic processing of module CellModel
 Semantic processing of module MC
 Linting of module CellModel
 Linting of module MC
-Starting... (2026-12-12 15:58:13)
+Starting... (2026-12-13 18:06:05)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-12 15:58:13.
+Finished computing initial states: 1 distinct state generated at 2026-12-13 18:06:05.
 Error: Invariant NoRoot is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -48,14 +48,16 @@ State 1: <Initial predicate>
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ] ]
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ] ]
 /\ cap = 2
 /\ last = 0
 /\ used = {}
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 2: <ExecCheck("p1","plain") line 339, col 5 to line 345, col 44 of module CellModel>
+State 2: <ExecCheck("p1","plain") line 380, col 5 to line 386, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -82,14 +84,16 @@ State 2: <ExecCheck("p1","plain") line 339, col 5 to line 345, col 44 of module 
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ] ]
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ] ]
 /\ cap = 2
 /\ last = 0
 /\ used = {}
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 3: <NewCell("p1") line 412, col 5 to line 422, col 38 of module CellModel>
+State 3: <NewCell("p1") line 460, col 5 to line 470, col 38 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -116,14 +120,16 @@ State 3: <NewCell("p1") line 412, col 5 to line 422, col 38 of module CellModel>
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ] ]
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ] ]
 /\ cap = 2
 /\ last = 1
 /\ used = {}
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 4: <ExecCommit("p1") line 356, col 5 to line 400, col 38 of module CellModel>
+State 4: <ExecCommit("p1") line 399, col 5 to line 448, col 38 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<0, 0, 0>>,
         gid |-> <<0, 0, 0>>,
@@ -150,14 +156,16 @@ State 4: <ExecCommit("p1") line 356, col 5 to line 400, col 38 of module CellMod
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ] ]
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ] ]
 /\ cap = 2
 /\ last = 1
 /\ used = {1}
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-2355 states generated, 315 distinct states found, 207 states left on queue.
+2429 states generated, 297 distinct states found, 170 states left on queue.
 The depth of the complete state graph search is 5.
-Finished in 00s at (2026-12-12 15:58:13)
+Finished in 00s at (2026-12-13 18:06:05)
 run-tlc.sh: TLC exit status 12

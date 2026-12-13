@@ -37,7 +37,8 @@
 (*    times. Failures after the check go back to a state reachable         *)
 (*    without the check, so they are left out.                             *)
 (*  - Signals are modelled by their answer, except the SIGKILLs that the   *)
-(*    cell code itself sends: the field "killed" (pending SIGKILL).        *)
+(*    cell code itself sends, and the one exit1() sends to the processes   *)
+(*    its caller was tracing: the field "killed" (pending SIGKILL).        *)
 (*  - A process holds at most one descriptor (fdk, fdlow, fdown); its      *)
 (*    SIGIO owner (or the process a kqueue watches) belongs to it. A file  *)
 (*    shared with another process after the fork is not modelled.          *)
@@ -58,6 +59,20 @@
 (*    that controls it (t_session) and its foreground group (t_pgrp,      *)
 (*    named by a process of that group). A descriptor of kind "tty" is   *)
 (*    that terminal (either side of a pseudo-terminal, or the console).  *)
+(*                                                                         *)
+(* Since 2026-12-13 runs of this model are played against the kernel       *)
+(* (replay/README.md). What that changed here, each where the kernel did   *)
+(* something else than the model:                                          *)
+(*  - sugid and sugidx (PS_SUGID, PS_SUGIDEXEC): a process that has set    *)
+(*    an ID since its exec, or whose IDs differed at it, is refused to     *)
+(*    another user's kill, ktrace and ptrace where the model let them      *)
+(*    through.                                                             *)
+(*  - ptrace(PT_ATTACH) follows the kernel's tests in the kernel's order:  *)
+(*    any descendant may be attached to, not only a child (the model       *)
+(*    refused what the kernel allows); an ancestor, which a tracer is,     *)
+(*    may not.                                                             *)
+(*  - A kqueue is not inherited at fork.                                   *)
+(*  - The exit of a tracer sends SIGKILL to what it traced.                *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, TLC
 
@@ -123,7 +138,9 @@ Rec == [st        : {"unborn", "alive", "dead"},
         ktr       : Procs \cup {NoProc},         \* ps_traceby: who set that trace
         kused     : SUBSET KtrFiles,             \* the trace files it has named
         kf        : {"none"} \cup KtrFiles,       \* a trace file it holds as fd 0..2 (GL)
-        kin       : BOOLEAN]                     \* history: kf was held at its entry
+        kin       : BOOLEAN,                     \* history: kf was held at its entry
+        sugid     : BOOLEAN,                     \* PS_SUGID: an ID set since the last exec
+        sugidx    : BOOLEAN]                     \* PS_SUGIDEXEC: the last exec found IDs that differ
 
 TypeOK == /\ pr \in [Procs -> Rec]
           /\ last \in 0..MaxCell
@@ -166,6 +183,14 @@ Visible(p, q) == pr[p].cell = 0 \/ pr[p].cell = pr[q].cell
 \* cell_after_exec().
 AfterExec(p) == IF pr[p].cell # 0 THEN pr[p].cell ELSE pr[p].next
 
+\* inferior() (kern_proc.c): q is p, or p is reached from q by ps_pptr
+\* before init is. (A traced process hangs under its tracer.)
+RECURSIVE InferiorN(_, _, _)
+InferiorN(q, p, n) == IF q = p THEN TRUE
+                      ELSE IF n = 0 \/ q \notin Procs THEN FALSE
+                      ELSE InferiorN(pr[q].parent, p, n - 1)
+Inferior(q, p) == InferiorN(q, p, Cardinality(Procs))
+
 \* ps_children and ps_orphans (kern_exit.c process_reparent()).
 Children(p) == {q \in Procs : Alive(q) /\ pr[q].parent = p}
 Orphans(p) == {q \in Procs : Alive(q) /\ pr[q].opp = p /\ pr[q].parent # p}
@@ -201,24 +226,34 @@ CanStart(p) == /\ Alive(p)
 (* Answers to queries from p about q; a query changes no state *)
 
 \* cansignal() in kern_sig.c: the cell test first, then root, itself, or
-\* matching user IDs. sys_kill() answers ESRCH when cell_visible() fails.
+\* matching user IDs; for a process that has set an ID since its exec
+\* (PS_SUGID) only its real ID counts (this is kill(pid, 0); the signals
+\* such a process cannot be sent at all are not modelled). sys_kill()
+\* answers ESRCH when cell_visible() fails.
 CanSignal(p, q) == \/ p = q
                    \/ Euid(p) = 0
-                   \/ {pr[p].uid[1], pr[p].uid[2]} \cap {pr[q].uid[1], pr[q].uid[3]} # {}
+                   \/ IF pr[q].sugid
+                      THEN pr[q].uid[1] \in {pr[p].uid[1], pr[p].uid[2]}
+                      ELSE {pr[p].uid[1], pr[p].uid[2]} \cap {pr[q].uid[1], pr[q].uid[3]} # {}
 SignalAns(p, q) == IF ~Alive(q) THEN "ESRCH"
                    ELSE IF ~Visible(p, q) THEN "ESRCH"
                    ELSE IF ~CanSignal(p, q) THEN "EPERM" ELSE "OK"
 \* ptrace(PT_ATTACH): ptrace_ctrl() (sys_process.c): the cell test after
-\* the target is found, for every request; then (1) itself, (2) system
-\* process (none here), (3) already traced, (4) in exec, (5) not owned and
-\* kern.global_ptrace = 0 (only descendants), unless root.
+\* the target is found, for every request; then, in the kernel's order,
+\* (1) itself, (2) system process (none here), (3) already traced, (4) in
+\* exec, (5) another real user ID, or IDs set since its exec or found to
+\* differ at it (PS_SUGID, PS_SUGIDEXEC), unless root, (5.5) not a
+\* descendant (kern.global_ptrace = 0), unless root, (6) init (not a
+\* slot), (7) an ancestor of the caller, which a tracer is.
 AttachAns(p, q) == IF ~Alive(q) THEN "ESRCH"
                    ELSE IF ~Visible(p, q) THEN "ESRCH"
                    ELSE IF q = p THEN "EINVAL"
                    ELSE IF pr[q].tracer # NoProc THEN "EBUSY"
                    ELSE IF pr[q].execing THEN "EAGAIN"
-                   ELSE IF ~(SUser(p) \/ (pr[p].uid[1] = pr[q].uid[1] /\ pr[q].parent = p))
+                   ELSE IF ~SUser(p) /\ (pr[p].uid[1] # pr[q].uid[1] \/ pr[q].sugid \/ pr[q].sugidx)
                         THEN "EPERM"
+                   ELSE IF ~SUser(p) /\ ~Inferior(q, p) THEN "EPERM"
+                   ELSE IF Inferior(p, q) THEN "EINVAL"
                    ELSE "OK"
 \* process_checktracestate(): ESRCH outside the cell first, then not traced
 \* EPERM, traced by another EBUSY.
@@ -240,6 +275,7 @@ KtrCanset(p, q) == /\ Visible(p, q)
                    /\ \/ Euid(p) = 0
                       \/ /\ Euid(p) = pr[q].uid[1] /\ pr[q].uid[1] = pr[q].uid[3]
                          /\ pr[p].gid[1] = pr[q].gid[1] /\ pr[q].gid[1] = pr[q].gid[3]
+                         /\ ~pr[q].sugid
 KtraceAns(p, q) == IF ~Alive(q) THEN "ESRCH"
                    ELSE IF ~Visible(p, q) THEN "ESRCH"
                    ELSE IF ~KtrCanset(p, q) THEN "EPERM" ELSE "OK"
@@ -284,7 +320,9 @@ ForkCheck(p) ==
 \* process_new() copies ps_startcopy..ps_endcopy, which holds ps_cell, and
 \* zeroes ps_startzero..ps_endzero, which holds ps_cellnext, ps_celldying
 \* and ps_cellpending (sys/sys/proc.h); the child joins its parent's
-\* process group and session, shares its descriptors, inherits its ktrace.
+\* process group and session, shares its descriptors (not a kqueue:
+\* fdcopy() in kern_descrip.c leaves it out), inherits its ktrace and
+\* PS_SUGID and PS_SUGIDEXEC.
 \* Then, with the kernel lock held, cell_fork_child() gives back the
 \* parent's ps_cellpending and, if the parent is marked, marks the child
 \* and sends it SIGKILL. M4 ("InheritNext") copies the next cell.
@@ -305,10 +343,13 @@ ForkCommit(p) ==
                                    execing |-> FALSE, efile |-> "plain", estrip |-> FALSE,
                                    parent |-> p, opp |-> NoProc, tracer |-> NoProc,
                                    killed |-> kill, sess |-> pr[p].sess,
-                                   fdk |-> pr[p].fdk, fdlow |-> pr[p].fdlow,
-                                   fdown |-> pr[p].fdown, ktf |-> pr[p].ktf,
+                                   fdk |-> IF pr[p].fdk = "kq" THEN "none" ELSE pr[p].fdk,
+                                   fdlow |-> pr[p].fdk # "kq" /\ pr[p].fdlow,
+                                   fdown |-> IF pr[p].fdk = "kq" THEN NoProc ELSE pr[p].fdown,
+                                   ktf |-> pr[p].ktf,
                                    ktr |-> pr[p].ktr, kused |-> pr[p].kused,
-                                   kf |-> pr[p].kf, kin |-> pr[p].kin]]
+                                   kf |-> pr[p].kf, kin |-> pr[p].kin,
+                                   sugid |-> pr[p].sugid, sugidx |-> pr[p].sugidx]]
     /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* __tfork(2) -> thread_fork() (kern_fork.c): cell_fork_allowed() before
@@ -350,8 +391,10 @@ ExecCheck(p, f) ==
 \* closed; among 0 to 2 a kqueue closed and the SIGIO owner of a socket or
 \* pipe cleared; a terminal's owner stays), ps_cell = ps_cellnext, SIGKILL
 \* if marked; ps_cellnext = 0 for every exec. Then the set-ID change and
-\* the saved IDs set to the effective ones. M11 ("NoSession") keeps the
-\* session, M12 ("NoShed") the descriptor.
+\* the saved IDs set to the effective ones. PS_SUGIDEXEC is set if the IDs
+\* differed before this exec or the program is set-ID, else cleared;
+\* PS_SUGID is set for a set-ID program, else cleared. M11 ("NoSession")
+\* keeps the session, M12 ("NoShed") the descriptor.
 ExecCommit(p) ==
     /\ "Exec" \in Actions
     /\ Alive(p)
@@ -370,7 +413,12 @@ ExecCommit(p) ==
            g == IF pr[p].efile = "sgid0" /\ ~pr[p].estrip THEN 0
                 ELSE IF pr[p].efile = "sgid2" /\ ~pr[p].estrip THEN 2
                 ELSE pr[p].gid[2]
+           setid == pr[p].efile # "plain" /\ ~pr[p].estrip
+           differ == \/ pr[p].uid[2] # pr[p].uid[1] \/ pr[p].uid[2] # pr[p].uid[3]
+                     \/ pr[p].gid[2] # pr[p].gid[1] \/ pr[p].gid[2] # pr[p].gid[3]
            pp == [pr EXCEPT ![p].cell = newcell,
+                              ![p].sugid = setid,
+                              ![p].sugidx = setid \/ differ,
                               ![p].next = 0,
                               ![p].killed = @ \/ (enter /\ ExecDyingKill /\ pr[p].dying) \/ ttykill,
                               ![p].sess = IF enter /\ Mutation # "NoSession" THEN p ELSE @,
@@ -422,12 +470,14 @@ NewCell(p) ==
     /\ UNCHANGED <<cap, used, kc, tt>>
 
 \* setresuid(2): unprivileged, each new ID is one of the three present ones.
+\* A call that changes an ID sets PS_SUGID; one that changes none returns
+\* before that (kern_prot.c), so it is no step.
 SetUid(p, r, e, s) ==
     /\ "SetCred" \in Actions
     /\ CanStart(p)
     /\ SUser(p) \/ {r, e, s} \subseteq UIDsOf(p)
     /\ <<r, e, s>> # pr[p].uid
-    /\ pr' = [pr EXCEPT ![p].uid = <<r, e, s>>]
+    /\ pr' = [pr EXCEPT ![p].uid = <<r, e, s>>, ![p].sugid = TRUE]
     /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* setresgid(2): the same rule for group IDs.
@@ -436,16 +486,16 @@ SetGid(p, r, e, s) ==
     /\ CanStart(p)
     /\ SUser(p) \/ {r, e, s} \subseteq GIDsOf(p)
     /\ <<r, e, s>> # pr[p].gid
-    /\ pr' = [pr EXCEPT ![p].gid = <<r, e, s>>]
+    /\ pr' = [pr EXCEPT ![p].gid = <<r, e, s>>, ![p].sugid = TRUE]
     /\ UNCHANGED <<last, cap, used, kc, tt>>
 
-\* setgroups(2): suser() only.
+\* setgroups(2): suser() only. It sets PS_SUGID whatever the groups were.
 SetGroups(p, G) ==
     /\ "SetCred" \in Actions
     /\ CanStart(p)
     /\ SUser(p)
-    /\ G # pr[p].groups
-    /\ pr' = [pr EXCEPT ![p].groups = G]
+    /\ G # pr[p].groups \/ ~pr[p].sugid
+    /\ pr' = [pr EXCEPT ![p].groups = G, ![p].sugid = TRUE]
     /\ UNCHANGED <<last, cap, used, kc, tt>>
 
 \* kern.pukara.cellkill: pukara_sysctl() KERN_PUKARA_CELLKILL ->
@@ -479,7 +529,9 @@ LowerCap(p, v) ==
 \* exit1() (kern_exit.c): voluntary, or the pending SIGKILL taken.
 \* SINGLE_EXIT waits for threads asleep in fork1(), thread_fork() or an
 \* exec. Children go to init; a tracee goes back to its parent before the
-\* trace (process_untrace()) or to init; the orphans' ps_opptr is cleared.
+\* trace (process_untrace()) or to init, and is sent SIGKILL ("traced
+\* processes are killed since their existence means someone is screwing
+\* up", exit1()); the orphans' ps_opptr is cleared.
 \* A trace the process set goes on (ktr kept; ktrclearstarted() compares
 \* the start time, so a later process with the same ID is not taken for it).
 Exit(p) ==
@@ -493,7 +545,8 @@ Exit(p) ==
                 ELSE IF pr[q].tracer = p
                 THEN [pr[q] EXCEPT !.parent = IF pr[q].opp \in Procs /\ pr[q].opp # p
                                               THEN pr[q].opp ELSE InitProc,
-                                   !.opp = NoProc, !.tracer = NoProc]
+                                   !.opp = NoProc, !.tracer = NoProc,
+                                   !.killed = @ \/ Alive(q)]
                 ELSE [pr[q] EXCEPT !.parent = IF @ = p THEN InitProc ELSE @,
                                    !.opp = IF @ = p THEN NoProc ELSE @]]
     /\ UNCHANGED <<last, cap, used, kc, tt>>

@@ -1,13 +1,13 @@
 WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
 Picked up JAVA_TOOL_OPTIONS: 
 TLC2 Version 2026.12.01.201816 (rev: faafd17)
-Running breadth-first search Model-Checking with fp 108 and seed -5358181880026405565 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 64 and seed 1506892715314088234 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file /model/MC.tla
 Parsing file /model/CellModel.tla
-Parsing file /tmp/tlc-12896770430696789182/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file /tmp/tlc-12896770430696789182/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
-Parsing file /tmp/tlc-12896770430696789182/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file /tmp/tlc-12896770430696789182/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-9652151202079741180/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-9652151202079741180/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-9652151202079741180/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-9652151202079741180/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -16,19 +16,19 @@ Semantic processing of module CellModel
 Semantic processing of module MC
 Linting of module CellModel
 Linting of module MC
-Starting... (2026-12-12 15:59:17)
+Starting... (2026-12-13 18:10:00)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-12 15:59:17.
-Progress(6) at 2026-12-12 15:59:20: 208,141 states generated (208,141 s/min), 38,915 distinct states found (38,915 ds/min), 29,195 states left on queue.
-Progress(11) at 2026-12-12 16:00:20: 6,751,999 states generated (6,543,858 s/min), 764,657 distinct states found (725,742 ds/min), 245,174 states left on queue.
-Progress(14) at 2026-12-12 16:01:20: 11,661,712 states generated (4,909,713 s/min), 1,171,140 distinct states found (406,483 ds/min), 47,094 states left on queue.
+Finished computing initial states: 1 distinct state generated at 2026-12-13 18:10:00.
+Progress(6) at 2026-12-13 18:10:03: 158,927 states generated (158,927 s/min), 31,531 distinct states found (31,531 ds/min), 24,058 states left on queue.
+Progress(11) at 2026-12-13 18:11:03: 6,937,912 states generated (6,778,985 s/min), 780,245 distinct states found (748,714 ds/min), 242,524 states left on queue.
+Progress(14) at 2026-12-13 18:12:03: 11,739,222 states generated (4,801,310 s/min), 1,175,660 distinct states found (395,415 ds/min), 37,386 states left on queue.
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
   because two distinct states had the same fingerprint:
   calculated (optimistic):  val = 6.9E-7
-  based on the actual fingerprints:  val = 7.0E-7
+  based on the actual fingerprints:  val = 7.1E-8
 11958913 states generated, 1185840 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 17.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 23 and the 95th percentile is 3).
-Finished in 02min 08s at (2026-12-12 16:01:25)
+Finished in 02min 07s at (2026-12-13 18:12:07)
 run-tlc.sh: TLC exit status 0

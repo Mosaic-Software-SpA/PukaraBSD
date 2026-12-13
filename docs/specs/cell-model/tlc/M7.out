@@ -1,13 +1,13 @@
 WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
 Picked up JAVA_TOOL_OPTIONS: 
 TLC2 Version 2026.12.01.201816 (rev: faafd17)
-Running breadth-first search Model-Checking with fp 75 and seed 6109744342344844115 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 19 and seed 3404609967984472346 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file /model/MC.tla
 Parsing file /model/CellModel.tla
-Parsing file /tmp/tlc-407105092701963432/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file /tmp/tlc-407105092701963432/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
-Parsing file /tmp/tlc-407105092701963432/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file /tmp/tlc-407105092701963432/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-12036202527501200657/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-12036202527501200657/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-12036202527501200657/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-12036202527501200657/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -16,9 +16,9 @@ Semantic processing of module CellModel
 Semantic processing of module MC
 Linting of module CellModel
 Linting of module MC
-Starting... (2026-12-12 15:58:17)
+Starting... (2026-12-13 18:06:12)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-12 15:58:17.
+Finished computing initial states: 1 distinct state generated at 2026-12-13 18:06:13.
 Error: Action property CapTest is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -48,7 +48,9 @@ State 1: <Initial predicate>
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ],
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ],
   p2 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -75,7 +77,9 @@ State 1: <Initial predicate>
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ],
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ],
   p3 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -102,14 +106,16 @@ State 1: <Initial predicate>
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ] ]
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ] ]
 /\ cap = 3
 /\ last = 1
 /\ used = {1}
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 2: <ForkCheck("p1") line 277, col 5 to line 282, col 44 of module CellModel>
+State 2: <ForkCheck("p1") line 313, col 5 to line 318, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -136,7 +142,9 @@ State 2: <ForkCheck("p1") line 277, col 5 to line 282, col 44 of module CellMode
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ],
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ],
   p2 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -163,7 +171,9 @@ State 2: <ForkCheck("p1") line 277, col 5 to line 282, col 44 of module CellMode
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ],
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ],
   p3 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -190,14 +200,16 @@ State 2: <ForkCheck("p1") line 277, col 5 to line 282, col 44 of module CellMode
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ] ]
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ] ]
 /\ cap = 3
 /\ last = 1
 /\ used = {1}
 /\ tt = [sess |-> "none", pg |-> "none"]
 /\ kc = {}
 
-State 3: <ForkCheck("p1") line 277, col 5 to line 282, col 44 of module CellModel>
+State 3: <ForkCheck("p1") line 313, col 5 to line 318, col 44 of module CellModel>
 /\ pr = [ p1 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -224,7 +236,9 @@ State 3: <ForkCheck("p1") line 277, col 5 to line 282, col 44 of module CellMode
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ],
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ],
   p2 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -251,7 +265,9 @@ State 3: <ForkCheck("p1") line 277, col 5 to line 282, col 44 of module CellMode
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ],
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ],
   p3 |->
       [ uid |-> <<1000, 1000, 1000>>,
         gid |-> <<1000, 1000, 1000>>,
@@ -278,7 +294,9 @@ State 3: <ForkCheck("p1") line 277, col 5 to line 282, col 44 of module CellMode
         ktr |-> "none",
         kused |-> {},
         kf |-> "none",
-        kin |-> FALSE ] ]
+        kin |-> FALSE,
+        sugid |-> FALSE,
+        sugidx |-> FALSE ] ]
 /\ cap = 3
 /\ last = 1
 /\ used = {1}
@@ -287,5 +305,5 @@ State 3: <ForkCheck("p1") line 277, col 5 to line 282, col 44 of module CellMode
 
 3 states generated, 3 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.
-Finished in 00s at (2026-12-12 15:58:17)
+Finished in 00s at (2026-12-13 18:06:13)
 run-tlc.sh: TLC exit status 13
