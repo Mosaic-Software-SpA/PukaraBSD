@@ -1048,7 +1048,7 @@ cell_exec_holding(int argc, char **argv)
 	if (closefrom(3) == -1 && errno != EBADF)
 		warn("closefrom");
 	if (ctty) {
-		/* Descriptors 3 and 4: the two sides of a new terminal. */
+		/* Two descriptors above 2: the two sides of a new terminal. */
 		if ((kq = posix_openpt(O_RDWR | O_NOCTTY)) == -1)
 			err(1, "posix_openpt");
 		if (grantpt(kq) == -1 || unlockpt(kq) == -1 ||

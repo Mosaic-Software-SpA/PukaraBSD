@@ -636,9 +636,12 @@ incell "$(field cell "$got")" && [ "$(field owner0 "$got")" = none ] && [ "$(fie
 # "alone". (Found by reading the cell model against the kernel on
 # 2026-12-13: the model had let this one in. Its check X5-tty-sess.)
 got=$($K cell-exec-holding ctty host $U $U $K self 2>&1)
+# The two sides of the new terminal are two descriptors above 2; which
+# two is the C library's business (4 and 5 on OpenBSD 8.0).
+pkr_above=$(field fds "$got" | tr ',' '\n' | awk '$1 > 2 { n++ } END { print n + 0 }')
 [ "$(field cell "$got")" = 0 ] && [ "$(field session "$got")" = own ] && [ "$(field ctty "$got")" = yes ] &&
-    [ "$(field fds "$got")" = 0,1,2,3,4 ] &&
-    ok "control: without a cell, the launcher whose session controls a new terminal, kept as descriptors 3 and 4, runs the command ($got)" ||
+    [ "$pkr_above" = 2 ] && case $(field fds "$got") in 0,1,2,*) true ;; *) false ;; esac &&
+    ok "control: without a cell, the launcher whose session controls a new terminal, kept as two descriptors above 2, runs the command ($got)" ||
     bad "control: the launcher whose session controls a terminal, without a cell: '$got': the next check shows nothing"
 quiet
 got=$($K cell-exec-holding ctty cell $U $U $K self 2>&1)
