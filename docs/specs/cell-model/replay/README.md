@@ -152,4 +152,6 @@ The step `cell-model-replay` of `scripts/alpha/boot-test.py` boots the image on 
 
 First run, commit `1e7e43c` (`boot-test-20261214T023400Z.txt`), securelevel 2, load-time verification enforcing: 14 of the 40 control runs differ (the fork the changed rule lets through is refused with `EAGAIN`, as in the table of controls above); 300 of 300 runs as the model says, 4,394 steps played, 205,178 answers compared, 366 s. The same two files played in single-user mode on the image of `37c5777` gave the same counts. Until this run the replay had only run in single-user mode.
 
+Two kernels changed on purpose were put under the step (2026-12-14; `docs/research/trials/r1-gate/mutations/kernel-gv.py`), and each fails it: with a cell that sees every process, 48 of the 300 runs differ, at a `kill` from a cell to a process outside it; with a fork allowed to a process that waits to enter a cell, all 300 differ in their first state. The control passed under both, under the second for other differences than the one it was made for: it shows only that the comparison can see a difference.
+
 What the step does not do: it plays only those runs; new random runs are still made and played by hand, as above. What the replay plays no run of (something between a check and its commit, a terminal, a trace that succeeds, a second thread, a set-ID program) is not played here either.
