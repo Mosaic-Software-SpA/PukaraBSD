@@ -1072,7 +1072,7 @@ def check_upgrade(args):
     /mnt. OpenBSD's installer, at that point, checks the file systems of the
     disk, mounts them and deletes parts of the system before it unpacks
     (docs/plans/README.md, "The installer's upgrade")."""
-    for path in (DISK, VARS, os.path.join(SECRETS_DIR, "passphrase")):
+    for path in (DISK, VARS, os.path.join(SECRETS_DIR, "passphrase"), os.path.join(SECRETS_DIR, "root-password")):
         if not os.path.exists(path):
             fail(f"{path} is missing: run make-image.py install")
     if not os.path.exists(RECORD):
@@ -1080,6 +1080,8 @@ def check_upgrade(args):
     check_medium(MEDIUM, read_record(RECORD)["medium_sha256"])
     with open(os.path.join(SECRETS_DIR, "passphrase"), encoding="utf-8") as handle:
         passphrase = handle.read().strip()
+    with open(os.path.join(SECRETS_DIR, "root-password"), encoding="utf-8") as handle:
+        password = handle.read().strip()
     work = os.path.join(WORK, "upgrade")
     remove(work)
     os.makedirs(work, mode=0o700)
@@ -1138,11 +1140,11 @@ def check_upgrade(args):
     try:
         with timed("check-upgrade: installer"):
             try:
-                (status, printed, mounts, file_systems, volume), _ = twice("check-upgrade", attempt)
+                status, printed, mounts, file_systems, volume = twice("check-upgrade", attempt)
             except GuestError as error:
                 fail(str(error))
         with timed("check-upgrade: secrets search"):
-            hygiene({"passphrase": passphrase})
+            hygiene({"root password": password, "passphrase": passphrase})
     finally:
         remove(work)
 
