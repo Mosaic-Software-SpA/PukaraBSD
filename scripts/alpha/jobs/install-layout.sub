@@ -3,11 +3,19 @@
 # (sbin/disklabel/editor.c, alloc_big, with the two sizes that grow with
 # the machine's memory as allocate_physmemincr() grows them), and one file
 # system more: /var/log, so that the kernel's record of refusals cannot
-# fill /var, nor /var starve the record. Its share comes off /home's. A
-# disk too small for it gets no layout: the smaller layouts of OpenBSD have
-# no /tmp, /var or /home of their own either, which this system needs.
+# fill /var, nor /var starve the record. Its share of the free space comes
+# off /home's; its least size comes off the space every share is taken
+# from. A disk too small for it gets no layout (disklabel then writes
+# nothing and fails): the smaller layouts of OpenBSD have no /tmp, /var or
+# /home of their own either, which this system needs.
+# The memory size is read from the kernel's boot messages, the same number
+# as hw.physmem, which the ramdisk's sysctl does not print. Without it
+# there is no layout.
 pukara_layout() {
-	local _m=$(($(sysctl -n hw.physmem) / 1048576)) _swap
+	local _m _swap
+	_m=$(dmesgtail | sed -n "s/^real mem = \([0-9]*\) .*/\1/p")
+	[[ $_m == +([0-9]) ]] || return 1
+	_m=$((_m / 1048576))
 	((_m > 0)) || return 1
 	_swap="80M-$((256 + _m))M"
 	((_m < 256)) && _swap="$((2 * _m))M"

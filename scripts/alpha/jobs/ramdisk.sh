@@ -147,14 +147,18 @@ cmp -s $KEY_NAME $MNT$KEY || die "our key did not land intact"
 # Decision GZ: the layout offered for the root disk is ours
 # (install-layout.sub, put in before disklabel_autolayout), in the two
 # lines that show and write the automatic layout; a line before them makes
-# it. Whoever answers (C)ustom, or names a template in a response file, lays
+# it. When it cannot be made, or the disk does not take it, an unattended
+# install stops there (it would ask the same questions for ever), and a
+# person is asked again. Whoever answers (C)ustom, or names a template in a response file, lays
 # the disk out themselves: the gate check-mounts.sh then says what is missing.
 cp $MNT/install.sub $W/install.sub.orig
 [ -s install-layout.sub ] || die "no install-layout.sub beside the job"
 LAYOUT=/tmp/i/pukara.layout
 awk -v key="$KEY" -v refuse="PukaraBSD installs no unverified set." \
     -v block=install-layout.sub -v layout="$LAYOUT" \
-    -v noupgrade="PukaraBSD does not upgrade an installed system from this medium." '
+    -v noupgrade="PukaraBSD does not upgrade an installed system from this medium." \
+    -v nolayout="PukaraBSD: the size of the memory was not found, so there is no disk layout." \
+    -v toosmall="PukaraBSD: the disk took no layout; it may be too small." '
 $0 == "PUB_KEY=/etc/signify/openbsd-${VERSION}-base.pub" {
 	print "PUB_KEY=" key; n++; next }
 $0 == "\t\t\tPUB_KEY=/mnt/etc/signify/openbsd-$((VERSION + 1))-base.pub" {
@@ -169,11 +173,11 @@ $0 == "disklabel_autolayout() {" {
 	while ((getline line < block) > 0) print line
 	print; n++; next }
 $0 == "\t_qst=\"Use (A)uto layout, (E)dit auto layout, or create (C)ustom layout?\"" {
-	print "\tpukara_layout >" layout " || return 1"; print; n++; next }
+	print "\tpukara_layout >" layout " || err_exit \"" nolayout "\""; print; n++; next }
 $0 == "\t\tdisklabel -h -A $_disk | egrep \"^#  |^  [${PARTITIONS}]:\"" {
 	print "\t\tdisklabel -h -A -T " layout " $_disk | egrep \"^#  |^  [${PARTITIONS}]:\""; n++; next }
 $0 == "\t\tdisklabel -F $_f $_op -A $_disk" {
-	print "\t\tdisklabel -F $_f $_op -A -T " layout " $_disk"; n++; next }
+	print "\t\tdisklabel -F $_f $_op -A -T " layout " $_disk || { $AI && err_exit \"" toosmall "\"; return 1; }"; n++; next }
 { print }
 END { if (n != 9) { print "matched " n " of 9 lines" > "/dev/stderr"; exit 1 } }
 ' $W/install.sub.orig >$W/install.sub.new || die "install.sub is not as expected"
