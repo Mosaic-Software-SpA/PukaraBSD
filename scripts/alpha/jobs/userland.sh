@@ -74,6 +74,21 @@ else
 	cat $OUT/build-pukara-kctl.log
 	failed_builds="$failed_builds pukara-kctl"
 fi
+
+log "cell-replay-agent"
+# The process the replay of the cell model's runs makes for each process of
+# the model (decision GV). A test tool: it goes to the tests of the image,
+# not to /usr/pukara/bin. Static for the same compiler and flags as above.
+mkdir -p $OUT/tests
+if as_build kernel-tools "cc -O2 -pipe -Wall -Wextra -Werror -static -pie -o cell-replay-agent cell-replay-agent.c -lpthread" \
+    >$OUT/build-cell-replay-agent.log 2>&1; then
+	cp $WORK/prototype/kernel-tools/cell-replay-agent $OUT/tests/
+	echo "cell-replay-agent build pass" | tee -a $OUT/tests.txt
+else
+	echo "cell-replay-agent build FAILED" | tee -a $OUT/tests.txt
+	cat $OUT/build-cell-replay-agent.log
+	failed_builds="$failed_builds cell-replay-agent"
+fi
 crates=$(cd $WORK/prototype && for d in */; do
 	[ -f "$d/Cargo.toml" ] && echo "${d%/}"; done)
 for crate in $crates; do
@@ -110,7 +125,8 @@ for crate in $crates; do
 	log "$crate: $(( $(date +%s) - start )) s"
 done
 (cd $OUT/bin && sha256 * ) >$OUT/bin.sha256 || true
-cat $OUT/bin.sha256
+(cd $OUT/tests && sha256 * ) >$OUT/tests.sha256 || true
+cat $OUT/bin.sha256 $OUT/tests.sha256
 
 # A pledge violation kills the process with SIGABRT. The kernel says which
 # promise was missing on the process's terminal (uprintf in kern_pledge.c),

@@ -32,6 +32,9 @@
 #   kernel-log-rotation           GP: a record of refusals over 1 MiB is moved
 #                                 aside at the next boot, immutable, and a new
 #                                 append-only one takes refusals
+#   cell-model-replay             GV: runs of the cell model are played against
+#                                 the kernel, which must answer as the model
+#                                 does; runs of a changed model must differ
 # --only takes these names, and "gates" or "prototypes" for all of a kind. A
 # step that needs the logged-in guest brings boot and shutdown with it.
 #
@@ -124,7 +127,7 @@ LISTEN_PORT = 2999
 
 FIXED = ("preflight", "secure-boot-refuses-unsigned", "boot", "kernel-identity",
          "installer-verified", "defaults", "vexec", "cells", "shutdown", "base-kernel-fallback",
-         "etc-fail-closed", "vexec-fail-closed")
+         "etc-fail-closed", "vexec-fail-closed", "kernel-log-rotation", "cell-model-replay")
 GROUPS = {"gates": "gate:", "prototypes": "prototype:"}
 NEEDS_NO_IMAGE = ("preflight", "secure-boot-refuses-unsigned")
 
@@ -252,7 +255,8 @@ def step_order(gates, crates):
     return (["preflight", "secure-boot-refuses-unsigned", "boot", "kernel-identity",
              "installer-verified", "defaults"] + [f"gate:{g}" for g in gates]
             + ["vexec", "cells"] + [f"prototype:{c}" for c in crates]
-            + ["shutdown", "base-kernel-fallback", "etc-fail-closed", "vexec-fail-closed"])
+            + ["shutdown", "base-kernel-fallback", "etc-fail-closed", "vexec-fail-closed",
+               "kernel-log-rotation", "cell-model-replay"])
 
 
 def session_names(run, first):
@@ -1804,6 +1808,87 @@ def kernel_log_rotation(run):
     run.report.add(step, result, note + (f"; {retried}" if retried else ""), detail)
 
 
+# ---- cell-model-replay (decision GV) -------------------------------------------
+
+REPLAY_RESULT = re.compile(r"^RESULT replay: runs=(\d+), as the model says=(\d+), differ=(\d+), "
+                           r"steps played=(\d+), answers compared=(\d+), seconds=(\d+)$", re.M)
+
+
+def cell_model_replay(run):
+    """Decision GV. A fixed file of runs of the cell model
+    (docs/specs/cell-model/replay/gate) is played against the kernel:
+    cell-replay.pl makes the system call each step of a run stands for and
+    asks the kernel, after each, everything the model answers there. Every
+    run must end as the model says. The control comes first: runs of the
+    model with one rule changed on purpose, of which at least one must
+    differ, or the comparison shows nothing. It is a boot of its own, on a
+    new layer over the image: the test lowers the kernel's cap on the
+    processes of a cell, which stays until the next boot."""
+    step, home = "cell-model-replay", f"{TESTS}/cell-replay"
+    run.report.begin(step)
+    if not run.selected(step):
+        return run.report.add(step, SKIP, NOT_SELECTED)
+    if run.missing or not run.tools_ok:
+        return run.report.add(step, SKIP, NO_IMAGE if run.missing else "host tools are missing (see preflight)")
+
+    def play(shell, name, timeout):
+        """(exit status, the RESULT line's six numbers or None, output)."""
+        status, output = shell.out(f"(cd /tmp && exec perl {home}/cell-replay.pl {home}/cell-replay-agent "
+                                   f"{home}/{name}) </dev/null 2>&1", timeout=timeout)
+        found = REPLAY_RESULT.findall(output)
+        return status, [int(n) for n in found[-1]] if found else None, output
+
+    def attempt(suffix):
+        vm, evidence, detail = boot_image(run, "replay" + suffix, fresh=True)
+        shell = Shell(run, vm)
+        shell.note(detail)
+        checks = Checks(shell)
+        try:
+            status, output = shell.out(f"test -x {home}/cell-replay-agent && test -f {home}/cell-replay.pl && "
+                                       f"grep -c '\"run\"' {home}/control.jsonl {home}/runs.jsonl")
+            counts = dict(re.findall(r"/(\w+)\.jsonl:(\d+)$", output, re.M))
+            if status != 0 or set(counts) != {"control", "runs"}:
+                checks.bad(f"the replay, its agent or its runs are not in this image ({home}): {last_line(output)}")
+            else:
+                want_control, want_runs = int(counts["control"]), int(counts["runs"])
+                status, got, output = play(shell, "control.jsonl", 1800)
+                if got is None:
+                    checks.bad(f"control: the replay of the changed model's runs gave no result "
+                               f"(exit {status}: {last_line(output)})")
+                else:
+                    first = re.search(r"^DIFFERENCE, .*$", output, re.M)
+                    checks.check(status == 1 and got[0] == want_control and got[2] >= 1 and bool(first),
+                                 f"control: of {got[0]} runs of the model with a rule changed, {got[2]} differ "
+                                 f"from the kernel (exit {status}; {first.group(0)[:160] if first else 'no DIFFERENCE line'})")
+                status, got, output = play(shell, "runs.jsonl", 3600)
+                if got is None:
+                    checks.bad(f"the replay gave no result (exit {status}: {last_line(output)})")
+                else:
+                    first = re.search(r"^DIFFERENCE, .*$", output, re.M)
+                    checks.check(status == 0 and got[0] == want_runs and got[1] == want_runs and got[2] == 0
+                                 and not first,
+                                 f"{got[1]} of {got[0]} runs of the model end as the model says: {got[3]} steps "
+                                 f"played, {got[4]} answers compared, {got[5]} s (exit {status}"
+                                 + (f"; {first.group(0)[:300]}" if first else "") + ")")
+            checks.ok(f"halt -p ended QEMU after {halt(run, vm)} s")
+        except GuestEnded as error:
+            if error.reason:
+                raise
+            checks.bad(str(error))
+        except GuestError as error:
+            checks.bad(str(error))
+        finally:
+            vm.stop()
+        result, note = checks.outcome()
+        return result, f"{evidence}; {note}", shell.take()
+
+    try:
+        (result, note, detail), retried = twice(step, attempt)
+    except GuestError as error:
+        return run.report.add(step, FAIL, str(error), console_tail(run.boot_log) if run.boot_log else "")
+    run.report.add(step, result, note + (f"; {retried}" if retried else ""), detail)
+
+
 # ---- the end -----------------------------------------------------------------
 
 def scrub_files(paths, secrets):
@@ -1927,7 +2012,7 @@ def main():
     interrupted = None
     try:
         for phase in (preflight, secure_boot, session, base_kernel, etc_fail_closed, vexec_fail_closed,
-                      kernel_log_rotation):
+                      kernel_log_rotation, cell_model_replay):
             try:
                 phase(run)
             except Exception as error:

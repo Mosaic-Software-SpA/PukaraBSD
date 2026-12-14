@@ -64,6 +64,8 @@ KEYS = os.path.join(BUILD, "test-keys")
 DL = os.path.join(BUILD, "upstream")
 SITE_SRC = os.path.join(ROOT, "scripts", "alpha", "site")
 PROTO = os.path.join(ROOT, "prototype")
+CELL_MODEL = os.path.join(ROOT, "docs", "specs", "cell-model")
+REPLAY_GATE = os.path.join(CELL_MODEL, "replay", "gate")
 
 
 def conf(path):
@@ -715,6 +717,23 @@ def under_paths_roots(path):
     return any(path.startswith(root + "/") for root, _ in PATHS_ROOTS)
 
 
+def replay_runs_stale():
+    """The files the gate's runs of the cell model were made from, by the
+    hashes make.sh wrote beside them: the names of those that are other
+    files now (or the list itself, if it names none)."""
+    stale, names = [], 0
+    with open(os.path.join(REPLAY_GATE, "made-from.sha256"), encoding="utf-8") as handle:
+        for line in handle:
+            match = re.fullmatch(r"([0-9a-f]{64})  ([\w./-]+)\n", line)
+            if not match or match.group(2).startswith("/") or ".." in match.group(2).split("/"):
+                return [f"made-from.sha256 has a line that is not a hash and a name: {line.strip()!r}"]
+            names += 1
+            path = os.path.join(CELL_MODEL, match.group(2))
+            if not os.path.isfile(path) or sha256_file(path) != match.group(1):
+                stale.append(match.group(2))
+    return stale if names else ["made-from.sha256 names no file"]
+
+
 def paths_manifest(files, links, dirs):
     """The second signed table /etc/pukara/rc.etc checks at boot: every
     file the sets put under PATHS_ROOTS, by content. Nothing else may be
@@ -930,6 +949,24 @@ def main():
         workers = os.path.join(PROTO, crate, "workers")
         if os.path.isdir(workers):
             site.add_tree(workers, f"{tests}/{crate}/workers", 0o555)
+
+    # Decision GV: the boot test plays a fixed file of runs of the cell model
+    # against the kernel. The runs are of one text of the model: if the model
+    # changed since they were made, they are refused here, not played.
+    stale = replay_runs_stale()
+    if stale:
+        die("the gate's runs of the cell model were made from another text of the model ("
+            + ", ".join(stale) + f"): make them again with {os.path.relpath(REPLAY_GATE, ROOT)}/make.sh")
+    agent = os.path.join(args.userland, "tests", "cell-replay-agent")
+    if not os.path.isfile(agent) or os.path.islink(agent):
+        die(f"{agent} is missing: run build-userland.sh")
+    with open(agent, "rb") as handle:
+        site.add(f"{tests}/cell-replay/cell-replay-agent", handle.read(), 0o555)
+    with open(os.path.join(PROTO, "kernel-tools", "cell-replay.pl"), "rb") as handle:
+        site.add(f"{tests}/cell-replay/cell-replay.pl", handle.read(), 0o555)
+    for name in ("runs.jsonl", "control.jsonl"):
+        with open(os.path.join(REPLAY_GATE, name), "rb") as handle:
+            site.add(f"{tests}/cell-replay/{name}", handle.read(), 0o444)
 
     kernel_hash = sha256_file(args.kernel)
     base_kernel_hash = sha256_file(args.base_kernel)
