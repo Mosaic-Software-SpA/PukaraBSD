@@ -15,7 +15,7 @@ It is a test of the model, and through it of the kernel: a difference means one 
 | `prototype/kernel-tools/cell-replay-agent.c` | One process of a run. It knows nothing of the model: it reads a request, makes one system call, answers `ok` or the error's name. |
 | `prototype/kernel-tools/cell-replay.pl` | The test. One agent per process of the model; for each step the system call it stands for; after each step every answer of `obs`, asked of the kernel through the agents. A run ends at its first difference. |
 
-The agent and the test are test tools, not part of the release. The test runs in single-user mode (securelevel 0, load-time verification off), as root outside every cell, on a system that does nothing else.
+The agent and the test are test tools. The rounds recorded below ran in single-user mode (securelevel 0, load-time verification off), as root outside every cell, on a system that does nothing else. Since decision GV the alpha image carries both among its tests, with a fixed file of runs, and the boot test plays them with the system up ("In the boot test", below).
 
 ## Which runs
 
@@ -135,4 +135,21 @@ perl cell-replay.pl /path/to/cell-replay-agent C3.jsonl
 
 The test prints one `DIFFERENCE` line per kind of difference with the first run that showed it (the run's steps, so it can be played by hand), `ALLOWED` lines for what it does not compare, and a `RESULT` line. It exits 0 only if every run went as the model says.
 
-It is not part of the boot test. It needs TLC for its input, and its input is random; whether a fixed set of runs belongs in the gate is not decided.
+## In the boot test (decision GV, 2026-12-14)
+
+The maintainer decided that a fixed file of runs is played in the boot test. `gate/` holds it:
+
+| File | What it is |
+|---|---|
+| `gate/runs.jsonl` | 300 random runs of 20 steps: 100 each from `J3-deep`, `H3-deep` and `K4-deep`, the three starting states beside a cell (seeds 20261214, 20261215, 20261216). |
+| `gate/control.jsonl` | 40 runs of `J3-InheritNext`, the model without one of its rules (seed 20261217). |
+| `gate/make.sh` | Makes both: `sh gate/make.sh JAR_DIR WORK_DIR`. TLC makes random runs with one worker, so the same model and TLC v1.8.0 give the same bytes; made twice, they were. |
+| `gate/made-from.sha256` | The files the runs depend on: the model, `MC.tla`, `Replay.tla`, the four configurations, `mkruns.py`, `run-tlc.sh`, `make.sh`. |
+
+`scripts/alpha/jobs/userland.sh` builds the agent with the release's compiler; `make-release.py` puts it, the test and the two files under `/usr/pukara/share/tests/cell-replay`, and refuses to build a release when a file named in `made-from.sha256` is another file now, so runs of an older text of the model are not played against the kernel as if they were the model's. After any change to one of those files, a comment included: run `make.sh` and commit the three files it writes.
+
+The step `cell-model-replay` of `scripts/alpha/boot-test.py` boots the image on a new layer (the test lowers the kernel's cap on a cell's processes, which stays until the next boot) and, logged in as root with the system up, plays the control and then the runs. It passes only if at least one control run differs from the kernel and every one of the 300 runs ends as the model says.
+
+First run, commit `1e7e43c` (`boot-test-20261214T023400Z.txt`), securelevel 2, load-time verification enforcing: 14 of the 40 control runs differ (the fork the changed rule lets through is refused with `EAGAIN`, as in the table of controls above); 300 of 300 runs as the model says, 4,394 steps played, 205,178 answers compared, 366 s. The same two files played in single-user mode on the image of `37c5777` gave the same counts. Until this run the replay had only run in single-user mode.
+
+What the step does not do: it plays only those runs; new random runs are still made and played by hand, as above. What the replay plays no run of (something between a check and its commit, a terminal, a trace that succeeds, a second thread, a set-ID program) is not played here either.
