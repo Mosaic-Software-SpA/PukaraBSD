@@ -1,0 +1,28 @@
+# PukaraBSD (decision GZ): the layout the installer offers for the root disk.
+# It is OpenBSD's automatic layout for a disk with more than 10 GB free
+# (sbin/disklabel/editor.c, alloc_big, with the two sizes that grow with
+# the machine's memory as allocate_physmemincr() grows them), and one file
+# system more: /var/log, so that the kernel's record of refusals cannot
+# fill /var, nor /var starve the record. Its share comes off /home's. A
+# disk too small for it gets no layout: the smaller layouts of OpenBSD have
+# no /tmp, /var or /home of their own either, which this system needs.
+pukara_layout() {
+	local _m=$(($(sysctl -n hw.physmem) / 1048576)) _swap
+	((_m > 0)) || return 1
+	_swap="80M-$((256 + _m))M"
+	((_m < 256)) && _swap="$((2 * _m))M"
+	cat <<__EOT
+/		150M-1G	5%
+swap		$_swap	10%
+/tmp		120M-4G	8%
+/var		80M-$((4096 + 2 * _m))M	13%
+/var/log	512M-4G	5%
+/usr		1500M-30G	10%
+/usr/X11R6	384M-1G	3%
+/usr/local	1G-20G	15%
+/usr/src	2G-5G	2%
+/usr/obj	8G-10G	4%
+/home		1G-300G	25%
+__EOT
+}
+

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gate (decisions CN, FQ, GC and GK): no file system of the host is mounted
+# Gate (decisions CN, FQ, GC, GK and GZ): no file system of the host is mounted
 # wxallowed, /etc/fstab asks for it nowhere, and at securelevel 2 root can
 # neither add it to a mounted file system nor mount a new one with it. A
 # program marked WXNEEDED then gets no memory that is writable and
@@ -10,6 +10,7 @@
 # and nodev. And a new file system goes on a directory directly in /mnt,
 # nowhere else (GK): over /etc or /usr/local it would put its own files
 # where the system reads immutable ones.
+# And the kernel's record of refusals is on a file system of its own (GZ).
 # install.site takes wxallowed off every line of /etc/fstab; the kernel
 # refuses the rest (patch 0102). Run as root on a booted system.
 # Prints one line per check; exits 1 if a check fails, 2 if the script
@@ -320,5 +321,43 @@ else
 	*)	echo "WRONG: the new mount with wxallowed failed, but not with EPERM: exit $st: $out"
 		status=1 ;;
 	esac
+fi
+
+# ---- decision GZ ------------------------------------------------------------
+# The kernel's record of refusals has a file system of its own: /var/log is
+# a mount point, with nodev, nosuid and noexec, and /var/log/kernel is on it
+# and not on the file system of /var. What a user can make the kernel write
+# (10 lines a second at most) then fills that file system and not /var.
+# device FILE: the device of the file system FILE is on, as df prints it.
+device() { df -P "$1" 2>/dev/null | awk 'NR == 2 { print $1 }'; }
+# The control: the test tells two file systems apart, and one from itself.
+if [ -n "$(device /tmp)" ] && [ "$(device /tmp)" != "$(device /)" ] &&
+    [ "$(device /etc)" = "$(device /)" ]; then
+	echo "ok: control: the test tells /tmp from / by the device, and finds /etc on the device of /"
+else
+	echo "WRONG: control: the test cannot tell file systems apart (/ $(device /), /tmp $(device /tmp), /etc $(device /etc))"
+	exit 2
+fi
+if mounted_on /var/log; then
+	echo "ok: /var/log is a file system of its own ($(device /var/log): $(options /var/log))"
+	for on in nodev nosuid noexec; do
+		if has /var/log $on; then
+			echo "ok: /var/log is mounted $on"
+		else
+			echo "WRONG: /var/log is mounted without $on ($(options /var/log))"
+			status=1
+		fi
+	done
+else
+	echo "WRONG: /var/log is not a file system of its own: the record of refusals shares $(device /var/log) with $(df -P /var/log | awk 'NR == 2 { print $6 }')"
+	status=1
+fi
+record=/var/log/kernel
+if [ -f $record ] && [ "$(device $record)" = "$(device /var/log)" ] &&
+    [ "$(device $record)" != "$(device /var)" ]; then
+	echo "ok: $record is on the file system of /var/log, not on that of /var ($(device /var))"
+else
+	echo "WRONG: $record is missing, or not on a file system apart from /var ($(device $record); /var is $(device /var))"
+	status=1
 fi
 exit $status

@@ -22,6 +22,7 @@
 #   SHA256.lock   its expected hash
 #   kernel.bsd    our RAMDISK_CD kernel, as the kernel job linked it
 #   $KEY_NAME     our public release key (in the alpha the TEST key)
+#   install-layout.sub  the function that prints the disk layout (GZ)
 #
 # Brings back in /job/out: bsd.rd, install.sub.diff, signify-before.txt,
 # signify-after.txt, removed-keys.txt, ramdisk-tree.txt (every file of the
@@ -121,9 +122,10 @@ done
 install -o root -g wheel -m 0644 $KEY_NAME $MNT$KEY
 cmp -s $KEY_NAME $MNT$KEY || die "our key did not land intact"
 
-# ---- 4. install.sub: our key, and no unverified set -------------------------
-# Four lines, each matched as a whole line with its leading tabs, so that a
-# changed install.sub fails here instead of being half edited.
+# ---- 4. install.sub: our key, no unverified set, no upgrade, our layout ------
+# Nine lines, each matched as a whole line with its leading tabs, so that a
+# changed install.sub fails here instead of being half edited: seven are
+# changed, and two say where lines are put in.
 # PUB_KEY, two assignments:
 #  - the default, used for every install and upgrade;
 #  - the bsd.rd-only upgrade (UPGRADE_BSDRD), which reads the NEXT release's
@@ -136,8 +138,23 @@ cmp -s $KEY_NAME $MNT$KEY || die "our key did not land intact"
 # abort branch, which is left as it was (clean up; `$AI && exit 1`; return).
 # "Fetching of ... failed. Continue anyway?" stays: going on there drops the
 # set, so nothing unverified is installed.
+# Decision GY: the installer does not upgrade. Every way to an upgrade (the
+# menu, "upgrade -af", an unattended or automatic upgrade) ends at one line
+# of the script's last case, which now refuses. An upgrade by OpenBSD's
+# installer deletes parts of the installed system before it finds that the
+# kernels are immutable, and one that gets through leaves a system that
+# does not boot (docs/plans/README.md, "The installer's upgrade").
+# Decision GZ: the layout offered for the root disk is ours
+# (install-layout.sub, put in before disklabel_autolayout), in the two
+# lines that show and write the automatic layout; a line before them makes
+# it. Whoever answers (C)ustom, or names a template in a response file, lays
+# the disk out themselves: the gate check-mounts.sh then says what is missing.
 cp $MNT/install.sub $W/install.sub.orig
-awk -v key="$KEY" -v refuse="PukaraBSD installs no unverified set." '
+[ -s install-layout.sub ] || die "no install-layout.sub beside the job"
+LAYOUT=/tmp/i/pukara.layout
+awk -v key="$KEY" -v refuse="PukaraBSD installs no unverified set." \
+    -v block=install-layout.sub -v layout="$LAYOUT" \
+    -v noupgrade="PukaraBSD does not upgrade an installed system from this medium." '
 $0 == "PUB_KEY=/etc/signify/openbsd-${VERSION}-base.pub" {
 	print "PUB_KEY=" key; n++; next }
 $0 == "\t\t\tPUB_KEY=/mnt/etc/signify/openbsd-$((VERSION + 1))-base.pub" {
@@ -146,9 +163,26 @@ $0 == "\t\t\t\tif ! ask_yn \"Checksum test for $_f failed. Continue anyway?\"; t
 	print "\t\t\t\tif echo \"Checksum test for $_f failed. " refuse "\"; then"; n++; next }
 $0 == "\t\t! ask_yn \"$_issue. Continue without verification?\"; then" {
 	print "\t\techo \"$_issue. " refuse "\"; then"; n++; next }
+$0 == "upgrade)\tdo_upgrade;;" {
+	print "upgrade)\techo \"" noupgrade "\"; exit 1;;"; n++; next }
+$0 == "disklabel_autolayout() {" {
+	while ((getline line < block) > 0) print line
+	print; n++; next }
+$0 == "\t_qst=\"Use (A)uto layout, (E)dit auto layout, or create (C)ustom layout?\"" {
+	print "\tpukara_layout >" layout " || return 1"; print; n++; next }
+$0 == "\t\tdisklabel -h -A $_disk | egrep \"^#  |^  [${PARTITIONS}]:\"" {
+	print "\t\tdisklabel -h -A -T " layout " $_disk | egrep \"^#  |^  [${PARTITIONS}]:\""; n++; next }
+$0 == "\t\tdisklabel -F $_f $_op -A $_disk" {
+	print "\t\tdisklabel -F $_f $_op -A -T " layout " $_disk"; n++; next }
 { print }
-END { if (n != 4) { print "matched " n " of 4 lines" > "/dev/stderr"; exit 1 } }
+END { if (n != 9) { print "matched " n " of 9 lines" > "/dev/stderr"; exit 1 } }
 ' $W/install.sub.orig >$W/install.sub.new || die "install.sub is not as expected"
+grep -n 'do_upgrade;;' $W/install.sub.new && die "install.sub still starts an upgrade"
+[ "$(grep -c -e "-A -T $LAYOUT " $W/install.sub.new)" = 2 ] || die "install.sub does not use our layout twice"
+# One line is left that lays a disk out another way: the template a response
+# file may name ("URL to autopartitioning template"), which is its writer's.
+[ "$(grep -c 'disklabel .*-A \$_disk' $W/install.sub.new)" = 1 ] ||
+    die "install.sub still writes or shows OpenBSD's automatic layout for a disk"
 grep -n 'openbsd-.*\.pub' $W/install.sub.new && die "install.sub still names an OpenBSD key"
 grep -n -e 'Continue without verification' -e 'Checksum test .* Continue anyway' \
     $W/install.sub.new && die "install.sub still offers to install an unverified set"
@@ -156,10 +190,15 @@ grep -n -e 'Continue without verification' -e 'Checksum test .* Continue anyway'
 cat $W/install.sub.new >$MNT/install.sub
 cmp -s $W/install.sub.new $MNT/install.sub || die "install.sub did not land intact"
 diff -u $W/install.sub.orig $MNT/install.sub >$OUT/install.sub.diff || true
-[ "$(grep -c '^[-+][^-+]' $OUT/install.sub.diff)" = 8 ] ||
-	die "install.sub.diff does not change exactly four lines"
+# Seven lines changed (a line out and a line in each), and the lines put in:
+# the layout function and the one line that calls it.
+put_in=$(( $(wc -l <install-layout.sub) + 1 ))
+[ "$(grep -c '^-[^-]' $OUT/install.sub.diff)" = 7 ] &&
+    [ "$(grep -c -E '^\+([^+]|$)' $OUT/install.sub.diff)" = $((7 + put_in)) ] ||
+	die "install.sub.diff does not change exactly seven lines and add $put_in"
 grep -n PUB_KEY $MNT/install.sub >$OUT/install.sub.pub_key.txt
 grep -n 'installs no unverified set' $MNT/install.sub >>$OUT/install.sub.pub_key.txt
+grep -n -e 'does not upgrade' -e 'pukara' $MNT/install.sub >$OUT/install.sub.gy-gz.txt
 
 (cd $MNT/etc/signify && ls -l) >$OUT/signify-after.txt
 key_refs after >>$OUT/key-references.txt

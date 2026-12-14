@@ -13,7 +13,9 @@
 #                               once to a root shell
 #   make-image.py check-tamper  stage A3's check: the installer must refuse
 #                               the medium whose site set was changed
-#   make-image.py all           the three, in that order
+#   make-image.py check-upgrade decision GY: on a layer over the installed
+#                               image, the installer must refuse to upgrade
+#   make-image.py all           the four, in that order
 #   --timeout-scale N           multiply every timeout by N
 #   install --no-serial-console as on a machine without a serial console: the
 #                               installer is told not to make com0 the
@@ -1055,6 +1057,119 @@ def check_tamper(args):
     return True
 
 
+# ---- check-upgrade (decision GY) -----------------------------------------------------
+
+UPGRADE_REFUSAL = "PukaraBSD does not upgrade an installed system from this medium."
+
+
+def check_upgrade(args):
+    """Decision GY: the installer does not upgrade. On a new layer over the
+    installed image, so that nothing this does reaches the image, the medium
+    is booted and the encrypted disk opened in the installer's shell, as
+    whoever wants an upgrade must do; then `upgrade` is run with a response
+    file that answers every question it could ask. It must print the
+    refusal, end with an error, unpack nothing and leave nothing mounted on
+    /mnt. OpenBSD's installer, at that point, checks the file systems of the
+    disk, mounts them and deletes parts of the system before it unpacks
+    (docs/plans/README.md, "The installer's upgrade")."""
+    for path in (DISK, VARS, os.path.join(SECRETS_DIR, "passphrase")):
+        if not os.path.exists(path):
+            fail(f"{path} is missing: run make-image.py install")
+    if not os.path.exists(RECORD):
+        fail(f"{RECORD} is missing: run make-image.py medium")
+    check_medium(MEDIUM, read_record(RECORD)["medium_sha256"])
+    with open(os.path.join(SECRETS_DIR, "passphrase"), encoding="utf-8") as handle:
+        passphrase = handle.read().strip()
+    work = os.path.join(WORK, "upgrade")
+    remove(work)
+    os.makedirs(work, mode=0o700)
+    layer, vars_path = os.path.join(work, "layer.qcow2"), os.path.join(work, "vars.fd")
+
+    def attempt(number):
+        remove(layer, vars_path)
+        subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", DISK, layer], check=True)
+        shutil.copyfile(VARS, vars_path)
+        vm = Guest(attempt_name("pukara-upgrade", number), [(layer, "qcow2", False), (MEDIUM, "raw", True)],
+                   memory=INSTALL_MEMORY, smp=INSTALL_SMP, uefi_vars=vars_path, secure_boot=True, boot_disk=1)
+        with running(vm):
+            installer_shell(vm)
+            vm.must("cd /dev && sh MAKEDEV sd0 sd1 sd2 sd3 && cd /", timeout=timeout(120))
+            _, found = capture(vm, "for d in sd0 sd1; do disklabel $d 2>/dev/null | grep -q RAID && "
+                                   "echo RAIDDISK=$d; done")
+            match = re.search(r"RAIDDISK=(sd[01])", found)
+            if not match:
+                raise GuestError(f"{vm.name}: no disk with a RAID partition: the layer is not the installed image")
+            disk = match.group(1)
+            medium_disk = "sd1" if disk == "sd0" else "sd0"
+            vm.sendline(f"bioctl -c C -l {disk}a softraid0; echo PKRSTATUS=$?=")
+            vm.expect(r"Passphrase: ", timeout=timeout(120))
+            send_secret(vm, passphrase + "\r")
+            vm.expect(rb"PKRSTATUS=(\d+)=", timeout=timeout(180))
+            unlocked = int(vm.child.match.group(1))
+            vm.shell_prompt(timeout=timeout(60))
+            _, volumes = capture(vm, "bioctl softraid0")
+            volume = next((w for w in volumes.split() if re.fullmatch(r"sd\d", w) and w != disk), None)
+            if unlocked != 0 or volume is None:
+                raise GuestError(f"{vm.name}: the encrypted disk did not open (bioctl exit {unlocked}), "
+                                 "so there is nothing an upgrade could be tried on")
+            # The control: there is a system here that an installer could upgrade.
+            _, label = capture(vm, f"cd /dev && sh MAKEDEV {volume}; cd /; disklabel {volume} | grep -c 4.2BSD")
+            answers = [f"Which disk is the root disk = {volume}",
+                       "Force checking of clean non-root filesystems = no",
+                       "Location of sets = disk",
+                       "Is the disk partition already mounted = no",
+                       f"Which disk contains the install media = {medium_disk}",
+                       f"Which {medium_disk} partition has the install sets = a",
+                       f"Pathname to the sets = {REL}/{ARCH}",
+                       f"INSTALL.{ARCH} not found. Use sets found here anyway = yes",
+                       "Set name(s) = +site*"]
+            vm.must("rm -f /tmp/u.conf; " + "; ".join(f"echo '{line}' >>/tmp/u.conf" for line in answers),
+                    timeout=timeout(120))
+            vm.sendline("upgrade -af /tmp/u.conf; echo PKRUPGRADE=$?=")
+            vm.expect(rb"PKRUPGRADE=(\d+)=", timeout=timeout(1800))
+            status = int(vm.child.match.group(1))
+            printed = vm.child.before
+            vm.shell_prompt(timeout=timeout(60))
+            _, mounts = capture(vm, "mount")
+            vm.sendline("reboot")
+            vm.wait_exit(timeout(600))
+        return status, printed, mounts, label.strip().split("\n")[-1].strip(), volume
+
+    try:
+        with timed("check-upgrade: installer"):
+            try:
+                (status, printed, mounts, file_systems, volume), _ = twice("check-upgrade", attempt)
+            except GuestError as error:
+                fail(str(error))
+        with timed("check-upgrade: secrets search"):
+            hygiene({"passphrase": passphrase})
+    finally:
+        remove(work)
+
+    lines = screen_lines(printed)
+    reasons = []
+    if not (file_systems.isdigit() and int(file_systems) > 0):
+        reasons.append(f"the control failed: no file system was found on {volume} for an upgrade to work on")
+    if UPGRADE_REFUSAL.encode() not in printed:
+        reasons.append(f"the installer did not print \"{UPGRADE_REFUSAL}\"")
+    if status == 0:
+        reasons.append("the installer exited 0")
+    if re.search(rb"Installing\s|CONGRATULATIONS|upgrade the sets|Checking root filesystem|Mounting root", printed):
+        reasons.append("the installer began an upgrade")
+    if re.search(r" on /mnt", mounts):
+        reasons.append("something is mounted under /mnt after the refusal")
+    print_lines("check-upgrade: what the installer printed", [l for l in lines if l.strip()][-12:])
+    print(f"    PKRUPGRADE={status}=")
+    print_lines("check-upgrade: mount, after the installer stopped", mounts.rstrip().split("\n"))
+    if reasons:
+        print(f"check-upgrade: FAIL: {'; '.join(reasons)} (console log {RUN_LOGS[-1]})")
+        return False
+    print(f"check-upgrade: PASS: with the installed system's disk opened as {volume} ({file_systems} file "
+          f"systems in its label), `upgrade` printed the refusal, exited {status}, and mounted and unpacked "
+          f"nothing (console log {RUN_LOGS[-1]})")
+    return True
+
+
 # ---- main ---------------------------------------------------------------------------
 
 def report_timings():
@@ -1068,7 +1183,7 @@ def report_timings():
 def main():
     global SCALE
     parser = argparse.ArgumentParser(description="Make the PukaraBSD alpha disk image.")
-    parser.add_argument("command", choices=("medium", "install", "check-tamper", "all"))
+    parser.add_argument("command", choices=("medium", "install", "check-tamper", "check-upgrade", "all"))
     parser.add_argument("--timeout-scale", type=float, default=1.0,
                         help="multiply every timeout by this (default 1)")
     parser.add_argument("--no-serial-console", action="store_true",
@@ -1089,6 +1204,8 @@ def main():
             install(args)
         if args.command in ("check-tamper", "all"):
             passed = check_tamper(args)
+        if args.command in ("check-upgrade", "all"):
+            passed = check_upgrade(args) and passed
     finally:
         report_timings()
     sys.exit(0 if passed else 1)

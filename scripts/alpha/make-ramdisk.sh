@@ -52,6 +52,7 @@ out=$WORK/$name-out
 rm -rf "$job" "$out"
 mkdir -p "$job"
 cp "$ALPHA_DIR/jobs/ramdisk.sh" "$job/job.sh"
+cp "$ALPHA_DIR/jobs/install-layout.sub" "$job/"
 cp "$DL/bsd.rd" "$UPSTREAM/SHA256.lock" "$job/"
 cp "$key" "$job/$key_name"
 cp "$kout/a/bsd" "$job/kernel.bsd"
