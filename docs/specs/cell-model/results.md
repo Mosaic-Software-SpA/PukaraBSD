@@ -8,7 +8,7 @@ Files: `CellModel.tla` (the model), `MC.tla` (the processes each check starts wi
 
 - TLC from `tla2tools.jar` v1.8.0. Its SHA-256, computed before the first run, is `71c10e61d3ffe3b55549a9915142f5e2da106449d83119ee5418524ac719aae7`, equal to the hash in the old `test-plan.md`. TLC reports `Version 2026.12.01.201816 (rev: faafd17)`. Breadth-first, 2 workers, `-deadlock` (deadlock not checked), at most two checks at a time.
 - It ran only through `run-tlc.sh`: docker, image `postgres:17`, `--network none --read-only --cap-drop ALL`, user 65534, the model and jar mounted read-only. That script, copied as instructed, still names the host's JDK directories (`/usr/lib/jvm/java-21-openjdk-amd64`, `/etc/java-21-openjdk`) as mount sources; no other file here holds a host path. The `/tmp/tlc-...` paths in `tlc/*.out` are inside the container.
-- Every `tlc/NAME.out` whose NAME has a `cfg/NAME.cfg`, except `Broad.out`, was run on 2026-12-13 on the model as it is now: the stage1-gn model with that day's corrections ("The model against the kernel" and "The model read against the source", below), two at a time; X6-inherit alone, with more room. Six configurations (`S-X5-*`, `S-X6-*`) have no output (below). `tlc/Broad.out` is older: a run of the stage1-gn model before those corrections, on 2026-12-12, for two hours, with 4 workers and a 6 GB heap (Broad does not use `KtrFile`, Ktrace or Fd). Three files are kept as evidence of the earlier model (stage1-gb) and say so in their names: `tlc/Broad-capadd-old.out`, `tlc/Broad-rest-old-killed.out`, `tlc/Broad-rest-old-stopped.out`.
+- Every `tlc/NAME.out` whose NAME has a `cfg/NAME.cfg`, except `Broad.out`, was run on 2026-12-13 on the model as it is now: the stage1-gn model with that day's corrections ("The model against the kernel" and "The model read against the source", below), two at a time; X6-inherit alone, with more room. `S-X6-ktrace.out` was run on 2026-12-14 with more room, and five configurations (`S-X5-*`, `S-X6-*`) have no output of a finished run (below). `tlc/Broad.out` is older: a run of the stage1-gn model before those corrections, on 2026-12-12, for two hours, with 4 workers and a 6 GB heap (Broad does not use `KtrFile`, Ktrace or Fd). Three files are kept as evidence of the earlier model (stage1-gb) and say so in their names: `tlc/Broad-capadd-old.out`, `tlc/Broad-rest-old-killed.out`, `tlc/Broad-rest-old-stopped.out`.
 
 ## The model (against the old one)
 
@@ -219,8 +219,20 @@ After these changes every check but Broad was run again (2026-12-13, the outputs
 | S-X4 | no error, 184 distinct, depth 8 (32) |
 | S-G-unique | no error, 3924376 distinct, depth 16 (1815424) |
 | S-X5-sess | no error, 8297472 distinct, depth 19 (6968) |
+| S-X6-ktrace | no error, 38388736 distinct, depth 20 (26528) |
 
-**Six of the 19 set-ID variants have no verdict**: S-X5-fd, S-X5-tty, S-X5-tty-check, S-X6-inherit, S-X6-kept and S-X6-ktrace. On `run-tlc.sh`'s defaults each ended on the 1 GB of state files or on the container's memory limit, between 2 and 5 million distinct states in, with no violation found until then. S-X5-tty was then started with the states on disk and was at 9,256,020 distinct states, level 10, no violation, when every job on the machine was stopped (the maintainer needed the machine). The other five were not started again. Their configurations are here; they have no output in `tlc/`.
+**Five of the 19 set-ID variants have no verdict**: S-X5-fd, S-X5-tty, S-X5-tty-check, S-X6-inherit and S-X6-kept. On `run-tlc.sh`'s defaults these five and S-X6-ktrace each ended on the 1 GB of state files or on the container's memory limit, between 2 and 5 million distinct states in, with no violation found until then. On 2026-12-14 they were run again one at a time with the states on disk, 4 workers and a 4 GB heap, each stopped if still running after 75 minutes:
+
+| Check | What the run with more room gave |
+|---|---|
+| S-X6-ktrace | no error, 38388736 distinct, depth 20, in 29 minutes (plain: 26528) |
+| S-X5-tty | **stopped** at 75 minutes: level 13, 126,207,525 distinct states, 64,549,908 on the queue, no violation (`tlc/S-X5-tty-stopped.out`) |
+| S-X5-fd | **stopped** by the builder after 18 minutes, at 43,454,973 distinct states, level 12, no violation: it searches the states S-X5-tty does (the plain three search 588,384 each), and that run had not ended at three times as many |
+| S-X5-tty-check | **not run**, for the same reason |
+| S-X6-kept | **stopped** at 75 minutes: level 15, 89,692,882 distinct states, 30,763,894 on the queue, no violation (`tlc/S-X6-kept-stopped.out`) |
+| S-X6-inherit | **stopped** at 75 minutes: level 12, 86,268,667 distinct states, 55,268,992 on the queue, no violation (`tlc/S-X6-inherit-stopped.out`) |
+
+A stopped run is no verdict: it says only that nothing was found in the states reached. How many states these checks have is not known; S-X6-ktrace has about 1,450 times its plain check's. The five configurations are here; three have the output of the stopped run in `tlc/`, named so.
 
 A set-ID program makes a check much larger because any host process can then become root again and take any IDs. The played runs are not touched by the changes: the 3,600 runs of `replay/`, made again from this model with the same seeds, are the same 57,080 steps with the same answers (three of the nine files are the same byte for byte; the other six were made before the answers got an eighteenth field and differ in that field's presence only). Broad has no ktrace step, no terminal and only plain programs, so its states are the same but for one field that stays FALSE.
 
