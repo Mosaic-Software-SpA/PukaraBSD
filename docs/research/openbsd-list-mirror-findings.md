@@ -354,10 +354,14 @@ base tools under a fuzzer with them enabled.
 
 ## Not covered
 
-- `bugs@` after October 2018, and 412 marked threads before it.
+- `bugs@` after October 2018, and 412 marked threads before it, in this
+  pass. The [second pass](openbsd-bugs-list-second-pass.md) read 171 threads
+  from the later years and 334 of the 412.
 - All of `tech@`, `misc@` and `source-changes@`.
 - `announce@` errata notices from 2020 to 2025 (about 150), and the 2026
-  notices for X, expat, network daemons and drivers. Release announcements
+  notices for X, expat, network daemons and drivers. The
+  [errata history](openbsd-errata-history.md) counts every errata page and
+  links 17 kernel notices of 2020 to 2025. Release announcements
   for OpenSSH, LibreSSL, OpenBGPD, OpenSMTPD and rpki-client (about 240) were
   not read.
 - The errata patch files. The errata pages of every release are on disk (see

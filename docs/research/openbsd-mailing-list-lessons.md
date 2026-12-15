@@ -20,7 +20,10 @@ excerpts held; four entries gained detail and say so.
 
 Cases read from complete messages in the local Gmane mirror (`bugs@` 2002 to
 2018 and the 2026 `announce@` errata notices) are in the
-[list mirror findings](openbsd-list-mirror-findings.md).
+[list mirror findings](openbsd-list-mirror-findings.md). The
+[second pass](openbsd-bugs-list-second-pass.md) continues to December 2026,
+and the [errata history](openbsd-errata-history.md) counts every errata page
+since 2.0.
 
 ## Cases
 

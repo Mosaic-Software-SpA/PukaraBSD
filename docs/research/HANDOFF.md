@@ -14,9 +14,9 @@ message; always link original sources for findings. The upstream index is
 
 Respect archive servers: use sequential, conservative direct requests, check
 applicable robots and terms, honor rate limits and `Retry-After`, and back off
-or stop on errors. No month or year has been exhaustively reviewed: the
-2026-12-15 pass read 142 keyword-selected `bugs@` threads out of 14,841 on
-disk.
+or stop on errors. No month or year has been exhaustively reviewed: the two
+passes of 2026-12-15 read 647 keyword-selected `bugs@` threads out of about
+18,600 on disk, and nothing of `tech@` or `misc@`.
 
 ## Research and limitations
 
@@ -29,6 +29,20 @@ disk.
   errata notices on `announce@`, matched to commits, and 142 `bugs@` threads
   from 2002 to 2018 in seven groups, with a list of what was not read. All 91
   messages it cites were resolved to permanent marc.info links on 2026-12-15.
+- [Second pass over bugs@](openbsd-bugs-list-second-pass.md) (2026-12-15):
+  171 threads from October 2018 to December 2026, once the mirror of `bugs@`
+  was complete, and 334 of the older marked threads the first pass left. It
+  covers pledge and unveil after the rollout, kernel lifetime and input
+  bugs, the hypervisor boundary, network daemons, userland memory errors,
+  filesystem images as input, and how reports were handled, including the
+  machine-found reports of 2026. One follow-up it cites (Gmane `bugs@` 42274,
+  sent 2026-12-15) was in no public archive yet; add its marc.info link with
+  `build/mail-triage/pass2/resolve.py` when it appears.
+- [Errata history](openbsd-errata-history.md) (2026-12-15): all 61 errata
+  pages, 2.0 to 8.0, counted by label, year, component and defect class with
+  a keyword classifier whose measured error is stated; the sandboxing
+  errata since 2006; 17 kernel errata of 2020 to 2025 linked to their
+  `announce@` notices and matched to commits; errata that corrected errata.
 - **Access status (2026-12-15):** the maintainer allowed all the archive
   hosts that day: marc.info, www.mail-archive.com, www.openbsd.org,
   ftp.openbsd.org, lists.openbsd.org, www.openwall.com, mail-index.netbsd.org,
@@ -38,8 +52,8 @@ disk.
   queries, with a crawl delay of one second; ftp.openbsd.org refuses all
   robots, so the errata patch files have not been fetched;
   www.mail-archive.com and www.openwall.com allow message pages. All requests
-  so far were sequential, three seconds apart: about 150 to marc.info and
-  three elsewhere. marc.info's `?i=MESSAGE-ID` lookup redirects to the
+  so far were sequential, three seconds apart: about 440 to marc.info and
+  five elsewhere, with no error or rate-limit answer. marc.info's `?i=MESSAGE-ID` lookup redirects to the
   permanent link, but not for messages before about 2004; those have to be
   found through the month and thread listings. GitHub (API, git transport
   and raw.githubusercontent.com) works only while the sandbox holds a valid
@@ -108,7 +122,9 @@ Treat its scripts as untrusted reference code.
    130,502, `gmane.os.netbsd.devel.kernel` 60,194, `gmane.os.netbsd.devel.pkgsrc.bugs`
    67,599, `gmane.os.openbsd.announce` 591 (complete) and `gmane.os.openbsd.bugs` 25,110
    of 42,210 (articles 1 to 28147, to October 2018). No `tech@` or `misc@` yet: most of
-   the quota went to NetBSD groups. When resuming, name the groups, for example
+   the quota went to NetBSD groups. The fetch was restarted on the host on
+   2026-12-15 for the OpenBSD groups without a quota error: `bugs@` is complete (39,241
+   articles, 1 to 42278) and `tech@` was in progress. When resuming, name the groups, for example
    `scripts/fetch-bsd-lists.sh --only 'openbsd\.(tech|bugs)' --yes`. The OpenBSD groups
    have been indexed and partly read (see the findings above); the NetBSD groups have
    not been parsed. Each article is
@@ -120,20 +136,28 @@ Treat its scripts as untrusted reference code.
    marc.info used only to resolve links and fill gaps.
 2. Research incrementally and respectfully. Save findings with original message
    links, verified fix links where available, and precise uncertainty.
-3. Classify errata before 7.9, and run a `git log --grep` pass over a commits-only
-   clone. The errata pages of all 61 releases, 2.0 to 8.0, were saved on 2026-12-15 from
+3. Errata before 7.9 are classified (see the errata history). Still open: match more
+   errata to commits, since only 21 were, and run a `git log --grep` pass over a
+   commits-only clone. The errata pages of all 61 releases, 2.0 to 8.0, were saved on 2026-12-15 from
    the `openbsd/www` mirror at commit `a57cd7d` into the git-ignored
    `build/www-errata/a57cd7d7c6911c87f67a9c2683df81d67d3d6cc4/`, so this needs no network.
    To match an erratum to its commit, read the commit notices on the commit
    list (`https://marc.info/?l=openbsd-cvs&r=1&b=YYYYMM`, 30 per page, newest
    first) for the erratum's date: the notice of a stable-branch commit ends
    "this is errata/N.N/NNN_name.patch.sig" and repeats the message of the
-   commit on the main branch. Erratum 7.8/016 was matched this way.
+   commit on the main branch. Errata 7.8/016 and 6.6/033 were matched this way;
+   the second showed that an erratum's name ("shmget") can differ from the file
+   its commit changes. The working files are in `build/mail-triage/pass2/errata/`.
 3a. Continue the mirror pass. The working files of the 2026-12-15 pass are in the
    git-ignored `build/mail-triage/2026-12-15/`: the article index (`idx.jsonl`), the 554
    marked threads (`cand.txt`), the 142 read (`selected.txt`), the readers' rules and
    reports (`RULES.md`, `out/`), and the scripts that print articles, check quoted lines
-   against the mirror and build the links. Still unread: 412 marked `bugs@` threads, the
-   `announce@` errata notices of 2020 to 2025, and the release announcements.
+   against the mirror and build the links. The second pass has the same layout in
+   `build/mail-triage/pass2/` (older threads) and `build/mail-triage/pass2/new/` (2018
+   to 2026), with `resolve.py` for the marc.info lookups. Still unread: 78 marked
+   `bugs@` threads before October 2018, 255 marked threads after, the release
+   announcements, and all of `tech@`. The Gmane fetch restarted on 2026-12-15
+   finished `bugs@` (articles 1 to 42278) and was downloading `tech@` (107,265
+   articles) when this was written; index it with `pass2/index2.py` when it is done.
 4. Update relevant plans and suggestions where evidence warrants it, validate
    documentation and publish as appropriate.
