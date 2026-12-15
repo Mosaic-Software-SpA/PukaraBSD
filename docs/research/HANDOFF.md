@@ -114,8 +114,10 @@ Treat its scripts as untrusted reference code.
    unavailable, report the blocker rather than claiming exhaustive coverage.
 2. Research incrementally and respectfully. Save findings with original message
    links, verified fix links where available, and precise uncertainty.
-3. Classify errata before 7.9 from the `openbsd/www` mirror, and run a
-   `git log --grep` pass over a commits-only clone.
+3. Classify errata before 7.9, and run a `git log --grep` pass over a commits-only
+   clone. The errata pages of all 61 releases, 2.0 to 8.0, were saved on 2026-12-15 from
+   the `openbsd/www` mirror at commit `a57cd7d` into the git-ignored
+   `build/www-errata/a57cd7d7c6911c87f67a9c2683df81d67d3d6cc4/`, so this needs no network.
 3a. Continue the mirror pass. The working files of the 2026-12-15 pass are in the
    git-ignored `build/mail-triage/2026-12-15/`: the article index (`idx.jsonl`), the 554
    marked threads (`cand.txt`), the 142 read (`selected.txt`), the readers' rules and

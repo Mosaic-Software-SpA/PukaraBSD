@@ -39,11 +39,12 @@ are in the [plans index](../plans/README.md).
 ## 1. Errata notices on announce@ in 2026: pledge, unveil and nearby kernel code
 
 The notices are a few lines each and point at the errata pages. The erratum
-descriptions below come from `errata78.html` and `errata80.html` in the
-[`openbsd/www` mirror](https://github.com/openbsd/www), read on 2026-12-15
-through a fetch tool that relays page text: short quotes for 7.8, paraphrase
-for 8.0. The errata patch files themselves were not read; the commits are the
-matching changes in `-current`.
+numbers and descriptions below come from
+[`errata78.html`](https://github.com/openbsd/www/blob/a57cd7d7c6911c87f67a9c2683df81d67d3d6cc4/errata78.html) and
+[`errata80.html`](https://github.com/openbsd/www/blob/a57cd7d7c6911c87f67a9c2683df81d67d3d6cc4/errata80.html) in the
+`openbsd/www` mirror at commit `a57cd7d`, fetched on 2026-12-15. The errata
+patch files themselves were not read; the commits are the matching changes in
+`-current`.
 
 - **pledge "tmppath" removed.** Three notices in six days
   ([announce@ 2026-02-27, Gmane 565](https://marc.info/?i=aaIIoedkCA1NAaZx@t430s.bluhm.invalid), [announce@ 2026-03-02, Gmane 566](https://marc.info/?i=aaX0-b5Hh1XrWOJO@t430s.bluhm.invalid), [announce@ 2026-03-04, Gmane 567](https://marc.info/?i=aahjxEglo9D4fPe3@t430s.bluhm.invalid)) cover 7.8 errata 015, 017 and 018. Base programs
@@ -53,7 +54,8 @@ matching changes in `-current`.
   commit calls "a little bit like a TOCTOU", while refusing `..` under the
   zoneinfo directory ([afd18cc2b3](https://github.com/openbsd/src/commit/afd18cc2b31ac8698af53366d0d3b9ef5f9bfa11) (2026-03-02)). The new check had a wrongly nested
   `break`, fixed the next day ([2693b9a5a1](https://github.com/openbsd/src/commit/2693b9a5a16d48c2fe67fc4886f35938f13c77c4) (2026-03-03)). The third notice warns that
-  ports may need updating before the new kernel is used. Within a week the
+  ports may need updating before the new kernel is used; erratum 018 lists 16
+  ports, among them Firefox and Chromium, that had to be rebuilt first. Within a week the
   libc special files moved behind a separate `__pledge_open(2)` entry point
   whose descriptors cannot be written, changed or passed
   ([5dbe1e3f45](https://github.com/openbsd/src/commit/5dbe1e3f450a186975449ab61d7f4a5bc9c6e6a8) (2026-03-08), [a13048d8f4](https://github.com/openbsd/src/commit/a13048d8f4539e63d23a77a5d72f5c4cb92ca928) (2026-03-09)).
@@ -350,5 +352,5 @@ base tools under a fuzzer with them enabled.
   notices for X, expat, network daemons and drivers. Release announcements
   for OpenSSH, LibreSSL, OpenBGPD, OpenSMTPD and rpki-client (about 240) were
   not read.
-- The errata patch files, and the full text of the 7.7, 7.8 and 8.0 errata
-  pages.
+- The errata patch files. The errata pages of every release are on disk (see
+  the handoff), but only the entries cited above were read.
