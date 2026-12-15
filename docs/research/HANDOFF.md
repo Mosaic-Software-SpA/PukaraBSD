@@ -27,7 +27,7 @@ disk.
 - [List mirror findings](openbsd-list-mirror-findings.md) (2026-12-15): the
   first pass over mail on disk. It covers the 2026 pledge, unveil and kernel
   errata notices on `announce@`, matched to commits, and 142 `bugs@` threads
-  from 2002 to 2018 in eight groups, with a list of what was not read. Its
+  from 2002 to 2018 in seven groups, with a list of what was not read. Its
   message links are marc.info Message-ID lookups built from the mirrored
   headers; none has been opened, because marc.info is still blocked.
 - **Access status (re-probed 2026-12-15):** marc.info, www.mail-archive.com,
