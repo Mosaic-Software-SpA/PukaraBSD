@@ -323,8 +323,29 @@ reads columns that `llvm-objdump -h` does not print, by reading).
 - HA: the machine that builds a release installs the optional set with
   the legacy toolchain; installed systems do not carry it. That set is not
   built yet.
-- HB: perl is built with the option like the rest of userland. A trial
-  patch and perl's own tests are still to do.
+- HB: perl is built with the option like the rest of userland. Tried the
+  same day; see below.
 - HC: `strings(1)` leaves base with nothing in its place.
 - HD: the BIOS boot blocks stay as OpenBSD has them; `installboot` is not
   changed.
+
+### perl with the option (HB, 2026-12-15)
+
+`patches/base-trial/0006-fi-perl-zero-auto-vars.patch` hands the option to
+perl's `Configure` as an addition to `ccflags`, after the hints.
+`patches/base-trial/perl-job.sh`, on the layer and disks of the whole-base
+job, with 8 emulated processors:
+
+| Step | Result |
+|---|---|
+| perl's own tests (`test_harness`, 8 at a time) on perl as the whole-base job built it; `ccflags` without the option (the control) | 2,920 test files, 1,343,275 tests, 2,231 s. One file fails: `cpan/Test-Harness/t/source_handler.t` (tests 18 and 19 of 76 run, 82 planned) |
+| Patch 6, perl built again from nothing | 1,323 s; all 162 compile lines carry the option; `perl -V:ccflags` has it |
+| The tests again | 2,920 test files, 1,343,289 tests, 2,186 s. The same one file fails, the same way; no file fails only with the option, and none only without |
+
+So the option changes no result of perl's tests. The one failing file
+fails on perl as OpenBSD's source builds it here too; why was not looked
+for (the tests ran as the build user, in the builder guest, under
+emulation). The 14 tests more in the second run were not traced to their
+files. The times are an emulator's and say nothing of the option's cost.
+Not done: the rebuilt perl is not installed and not in a set, and nothing
+of base that runs perl was tried with it.

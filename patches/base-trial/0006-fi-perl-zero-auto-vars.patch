@@ -1,0 +1,30 @@
+PukaraBSD base trial patch 6: perl zeroes its local variables too
+
+Status: TRIAL ONLY, not part of the release. Decisions FI and HB
+(docs/research/trials/base-build.md, "The whole base").
+Applies to: OpenBSD 8.0 source (src.tar.gz) with trial patch 2, patch -p1
+in /usr/src.
+
+Patch 2 puts -ftrivial-auto-var-init=zero into the default CFLAGS of
+share/mk/sys.mk. perl's wrapper runs perl's own Configure and does not
+pass CFLAGS on, so perl was the one program of base built without the
+option (162 compile lines in the whole-base trial). This hands the option
+to Configure as an addition to ccflags.
+
+--- a/gnu/usr.bin/perl/Makefile.bsd-wrapper
++++ b/gnu/usr.bin/perl/Makefile.bsd-wrapper
+@@ -9,6 +9,14 @@
+ CONFIGURE_ARGS+= -Doptimize="${DEBUG}"
+ .endif
+ 
++# PukaraBSD trial (decisions FI and HB): perl's own makefiles do not take
++# CFLAGS from sys.mk, so the option that zeroes local variables is handed to
++# Configure, which adds it to ccflags after the hints: perl, its extensions
++# and what is built against it later are then compiled with it.
++.if !empty(AUTOVARINIT)
++CONFIGURE_ARGS+= -Accflags="${AUTOVARINIT}"
++.endif
++
+ .if !exists(${.OBJDIR}/config.over)
+ CONFIGURE_ARGS+= -Dmksymlinks
+ .endif
