@@ -14,6 +14,10 @@ archive access failed in this environment. Commits were inspected separately.
 This is a small, non-exhaustive sample; indexed excerpts are not complete
 threads. Do not equate a proposed patch with a merged fix without corroboration.
 
+Cases read from complete messages in the local Gmane mirror (`bugs@` 2002 to
+2018 and the 2026 `announce@` errata notices) are in the
+[list mirror findings](openbsd-list-mirror-findings.md).
+
 ## Cases
 
 ### find(1): terminator at the allocation boundary
@@ -173,7 +177,9 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
 - The full history has **not** been searched: direct archive and robots access
   were blocked; search-index queries are incomplete and provide excerpts only.
   No monthly archive or year is certified fully reviewed. Research to date
-  includes selected indexed messages from 2004, 2022, 2023, 2025 and 2026.
+  includes selected indexed messages from 2004, 2022, 2023, 2025 and 2026,
+  and, from the local mirror, 142 keyword-selected `bugs@` threads from 2002
+  to 2018.
 - Several searches previously rate-limited were retried sequentially via the
   search index; the semaphore commit still lacks a located original list
   message and is excluded from this mailing-list findings document until one

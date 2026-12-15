@@ -1,6 +1,6 @@
 # PukaraBSD research handoff
 
-Research resumed on 2026-11-30. This file records what has been researched, what
+Research resumed on 2026-11-30; last updated 2026-12-15. This file records what has been researched, what
 could not be reached, and what remains. Design decisions are in the
 [plans index](../plans/README.md), not here.
 
@@ -14,7 +14,9 @@ message; always link original sources for findings. The upstream index is
 
 Respect archive servers: use sequential, conservative direct requests, check
 applicable robots and terms, honor rate limits and `Retry-After`, and back off
-or stop on errors. No month or year has been exhaustively reviewed.
+or stop on errors. No month or year has been exhaustively reviewed: the
+2026-12-15 pass read 142 keyword-selected `bugs@` threads out of 14,841 on
+disk.
 
 ## Research and limitations
 
@@ -22,14 +24,23 @@ or stop on errors. No month or year has been exhaustively reviewed.
   sample, largely indexed excerpts, and explicitly describe known limitations.
   Findings include the CVS server, reference-count tracing and MPLS cases;
   the last uses an oss-security message, not an OpenBSD project list.
-- **Access status (2026-11-30):** GitHub (API, git transport and
-  raw.githubusercontent.com) works. marc.info, www.mail-archive.com,
-  www.openbsd.org, www.openwall.com, the OpenBSD patch mirrors, osv.dev and
-  the CVE API all return the sandbox proxy's "Approval required" 403. These
-  are pending sandbox approvals on the host (`sbx policy approval ls`), not
-  DNS failures. Server-side web search works but returns index excerpts only.
-  Unauthenticated GitHub API quota is 60 requests per hour. Use the git
-  transport for bulk history instead.
+- [List mirror findings](openbsd-list-mirror-findings.md) (2026-12-15): the
+  first pass over mail on disk. It covers the 2026 pledge, unveil and kernel
+  errata notices on `announce@`, matched to commits, and 142 `bugs@` threads
+  from 2002 to 2018 in eight groups, with a list of what was not read. Its
+  message links are marc.info Message-ID lookups built from the mirrored
+  headers; none has been opened, because marc.info is still blocked.
+- **Access status (re-probed 2026-12-15):** marc.info, www.mail-archive.com,
+  www.openbsd.org, lists.openbsd.org, www.openwall.com, mail-index.netbsd.org,
+  api.osv.dev and cveawg.mitre.org all still return the sandbox proxy's
+  "Approval required" 403. These are pending sandbox approvals on the host
+  (`sbx policy approval ls`), not DNS failures. Server-side web search works
+  but returns index excerpts only. GitHub (API, git transport and
+  raw.githubusercontent.com) works only while the sandbox holds a valid
+  GitHub App token; with an expired one, as on 2026-12-15, the API returns
+  401 and raw files 404, while `github.com/OWNER/REPO/blob/...` pages can
+  still be read through the web fetch tool, which relays text and does not
+  give exact copies. Use the local clones for history.
 - The semaphore commit
   <https://github.com/openbsd/src/commit/1957873d2063db11dab780eca75b5e629d1e838d>
   is now recorded as commit-only evidence in [OpenBSD lessons](openbsd-lessons.md).
@@ -85,10 +96,17 @@ Treat its scripts as untrusted reference code.
 0. `scripts/fetch-bsd-lists.sh` mirrors `gmane.os.openbsd.*`, `gmane.os.netbsd.*` and
    `gmane.comp.security.openssh.*` over NNTP into the git-ignored `mail-archive/`
    directory. It is meant to run on the host, because the sandbox has no NNTP egress.
-   It was tested against a local mock server; a real run on the host was in progress on
-   2026-11-30 (about 62,000 articles fetched at roughly 2 per second, with
-   `gmane.os.netbsd.announce` complete and `gmane.os.netbsd.bugs` under way). Nothing
-   downloaded has been parsed yet. Each article is
+   It was tested against a local mock server. The real run on the host stopped on
+   2026-12-02 when Gmane answered "400 Permission denied: Download quota exceeded";
+   retries that day got the same answer, and how the quota resets is not known. On disk
+   (284,754 articles, 1.8 GB): `gmane.os.netbsd.announce` 758, `gmane.os.netbsd.bugs`
+   130,502, `gmane.os.netbsd.devel.kernel` 60,194, `gmane.os.netbsd.devel.pkgsrc.bugs`
+   67,599, `gmane.os.openbsd.announce` 591 (complete) and `gmane.os.openbsd.bugs` 25,110
+   of 42,210 (articles 1 to 28147, to October 2018). No `tech@` or `misc@` yet: most of
+   the quota went to NetBSD groups. When resuming, name the groups, for example
+   `scripts/fetch-bsd-lists.sh --only 'openbsd\.(tech|bugs)' --yes`. The OpenBSD groups
+   have been indexed and partly read (see the findings above); the NetBSD groups have
+   not been parsed. Each article is
    stored as `mail-archive/gmane/<group>/articles/<n/1000>/<n>.eml`, with overview
    TSVs alongside and `fetch.log` in `mail-archive/`.
 1. Approve archive hosts in the sandbox policy, or provide a permitted local
@@ -98,5 +116,11 @@ Treat its scripts as untrusted reference code.
    links, verified fix links where available, and precise uncertainty.
 3. Classify errata before 7.9 from the `openbsd/www` mirror, and run a
    `git log --grep` pass over a commits-only clone.
+3a. Continue the mirror pass. The working files of the 2026-12-15 pass are in the
+   git-ignored `build/mail-triage/2026-12-15/`: the article index (`idx.jsonl`), the 554
+   marked threads (`cand.txt`), the 142 read (`selected.txt`), the readers' rules and
+   reports (`RULES.md`, `out/`), and the scripts that print articles, check quoted lines
+   against the mirror and build the links. Still unread: 412 marked `bugs@` threads, the
+   `announce@` errata notices of 2020 to 2025, and the release announcements.
 4. Update relevant plans and suggestions where evidence warrants it, validate
    documentation and publish as appropriate.
