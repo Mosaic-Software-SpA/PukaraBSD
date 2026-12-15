@@ -83,7 +83,7 @@ disk.
   is deliberately not indexed: it is reference-only (decision A) and would not
   fit the index database beside OpenBSD. Search it with `grep` and `git log`.
 
-## Bulk archive sources (surveyed 2026-11-30, none reachable from the sandbox yet)
+## Bulk archive sources (surveyed 2026-11-30; the web hosts are reachable since 2026-12-15, NNTP was not tried again)
 
 | Source | Bulk access | Header quality | Notes |
 |---|---|---|---|
@@ -124,6 +124,11 @@ Treat its scripts as untrusted reference code.
    clone. The errata pages of all 61 releases, 2.0 to 8.0, were saved on 2026-12-15 from
    the `openbsd/www` mirror at commit `a57cd7d` into the git-ignored
    `build/www-errata/a57cd7d7c6911c87f67a9c2683df81d67d3d6cc4/`, so this needs no network.
+   To match an erratum to its commit, read the commit notices on the commit
+   list (`https://marc.info/?l=openbsd-cvs&r=1&b=YYYYMM`, 30 per page, newest
+   first) for the erratum's date: the notice of a stable-branch commit ends
+   "this is errata/N.N/NNN_name.patch.sig" and repeats the message of the
+   commit on the main branch. Erratum 7.8/016 was matched this way.
 3a. Continue the mirror pass. The working files of the 2026-12-15 pass are in the
    git-ignored `build/mail-triage/2026-12-15/`: the article index (`idx.jsonl`), the 554
    marked threads (`cand.txt`), the 142 read (`selected.txt`), the readers' rules and
