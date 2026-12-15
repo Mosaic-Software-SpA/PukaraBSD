@@ -1,0 +1,35 @@
+PukaraBSD base trial patch 4: the readline headers are libedit's
+
+Status: TRIAL ONLY, not part of the release. Decision FF; the builder's
+choice among several, not a decision (docs/research/trials/base-build.md).
+Applies to: OpenBSD 8.0 source (src.tar.gz), patch -p1 in /usr/src.
+
+With GNU readline out of base (patch 1) nothing puts headers into
+/usr/include/readline, and bgplgsh, which links libedit, does not compile.
+lib/libedit carries its own readline.h in readline/, whose SUBDIR line is
+commented out; this turns it on, and lets "make includes" reach it.
+/usr/include/readline then holds readline.h and a link history.h, both
+libedit's.
+
+--- a/lib/libedit/Makefile
++++ b/lib/libedit/Makefile
+@@ -34,7 +34,9 @@
+ GENERATED=	${AHDR} fcns.h func.h help.h
+ CLEANFILES+=	${GENERATED}
+ 
+-#SUBDIR+=	readline
++# PukaraBSD trial (decision FF): with GNU readline out of base, the
++# headers in /usr/include/readline are libedit's own.
++SUBDIR+=	readline
+ HOST_SH=	sh
+ 
+ .PHONY: generated
+@@ -73,7 +75,7 @@
+ tc1:	libedit.a tc1.o
+ 	${CC} ${LDFLAGS} ${.ALLSRC} -o ${.TARGET} libedit.a ${LDADD} -lcurses
+ 
+-includes:
++includes: _SUBDIRUSE
+ 	-cd ${.CURDIR}; cmp -s histedit.h ${DESTDIR}/usr/include/histedit.h > \
+ 		/dev/null 2>&1 || \
+ 	${INSTALL} ${INSTALL_COPY} -o ${BINOWN} -g ${BINGRP} -m 444 histedit.h \

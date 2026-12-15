@@ -1,8 +1,10 @@
 # Trial: building OpenBSD 8.0's base for decisions FF and FI
 
 TRIAL ONLY. Nothing here is part of the release; the alpha still installs
-OpenBSD's own binary sets. Patches: `patches/base-trial/` (0001: FF, 0002:
-FI, `job.sh`: the builder job). Numbers marked *estimate* come from no test.
+OpenBSD's own binary sets. Patches: `patches/base-trial/` (0001 and 0004:
+FF, 0002 and 0003: FI, `job.sh`: the builder job of parts 2 and 3,
+`whole-base-job.sh`: the job of "The whole base", at the end). Numbers
+marked *estimate* come from no test.
 
 ## Part 1, by reading (OpenBSD 8.0 src.tar.gz, sys.tar.gz, base80.tgz)
 
@@ -211,3 +213,107 @@ Not done: a boot to multi-user mode with it (the file is on the
 verification list by its hash); the archive `ld.so.a` that OpenBSD relinks
 `ld.so` from; a release that carries it; any measurement.
 
+## The whole base, as release(8) builds it (2026-12-13 to 2026-12-15)
+
+`patches/base-trial/whole-base-job.sh`, in the builder guest (OpenBSD 8.0,
+under QEMU without hardware virtualisation; 6 to 8 emulated processors,
+8 GB), on a kept layer with disks of its own for the source, the objects
+and the destination. The source is OpenBSD 8.0's with its errata, the four
+trial patches (0001 to 0004) and the kernel patches `patches/0001` to
+`0007`. What FF takes out was also moved out of the guest (the two
+libraries, the readline headers, texinfo, and every program of the legacy
+toolchain: `gdb objcopy strings as ld.bfd objdump readelf addr2line
+c++filt`), so that nothing could run or link it. That is stricter than FF,
+which moves them to an optional set; it is what found the first three
+points below.
+
+Stages and their time in the guest: unpack 806 s, obj 783 s, includes
+210 s, lib 4,306 s, gnu/lib 996 s, all 80,338 s (22 hours 19 minutes; it
+stopped at the boot blocks, with everything before them built, and five
+short runs finished it), install 668 s, distribution 737 s, kernels
+3,221 s, sets 271 s. The times are an emulator's.
+
+### What the build of the boot code needs from the legacy toolchain
+
+Each stopped the build in `sys/arch/amd64/stand`, one after the other:
+
+| Tool | Who calls it | What happened without it |
+|---|---|---|
+| GNU `objcopy` | the UEFI loader (`efiboot`: `objcopy --target=efi-app-x86_64`), the BIOS blocks, the release makefiles | With llvm-objcopy in its place (trial patch 5): `mbr` and `cdbr` built; at `BOOTX64.EFI`, `objcopy: error: invalid output format: 'efi-app-x86_64'`. llvm-objcopy cannot write the loader this system boots by. Patch 5 is withdrawn |
+| GNU `as` | `biosboot`, `boot`, `pxeboot`, `cdboot`: their `.S` files are assembled with `-no-integrated-as` | `cc: error: unable to execute command`. The guest's `as` needs `libiberty.so.13.0` to start (`can't load library`) |
+| GNU `objdump` | `boot`'s check (`check-boot.pl`: `/usr/bin/objdump -h`), the UEFI loader's link rule (`objdump -t`, undefined symbols), the kernel's check of `locore.o` (`objdump -D`) | `Can't exec "/usr/bin/objdump"` at `boot` |
+
+The kernel's makefile passes `-no-integrated-as` too, but only to the
+script that makes a header from compiler output (`genassym.sh`). The same
+script ran for `mbr` and `cdbr` while there was no `as`, and they built.
+The kernels themselves were built after `as` was back, so this run does
+not show that they build without it.
+
+To reach the later stages, the guest's own three programs and
+`libiberty.so.13.0` were put back (the job records each by its hash), and
+patch 5 was taken out of the tree. So what was built after that point,
+the boot code and the kernels among it, was built with GNU `objcopy`,
+`as` and `objdump` at hand, as on OpenBSD; nothing in the tree links
+either library (no `-lreadline` or `-liberty` in any log).
+
+What follows from it: FF as it is worded holds for what is installed, but
+a machine that builds a release needs the legacy toolchain and
+`libiberty.so` on it. `installboot` reads `/usr/mdec/biosboot` on every
+run and writes `/usr/mdec/boot` into an encrypted volume, so the BIOS
+blocks cannot simply be left out of base either. OpenBSD builds
+`llvm-objdump` and `llvm-readelf` in base; whether they can take
+`objdump`'s place in the three checks was not tried (`check-boot.pl`
+reads columns that `llvm-objdump -h` does not print, by reading).
+
+### What came out
+
+- The sets: `base80.tgz` (546,065,163 bytes; OpenBSD's is 530 MB),
+  `comp80.tgz`, `man80.tgz`, `game80.tgz`, `bsd`, `bsd.mp`, and the boot
+  files (`BOOTX64.EFI` 152,576 bytes). 18,224 files in the destination.
+- `checkflist`: 118 files that the set lists name are not in the
+  destination, and no file in the destination is missing from the lists.
+  The 118 are FF's: 16 programs (`addr2line as c++filt gdb info infokey
+  install-info ld.bfd makeinfo objcopy objdump readelf strings texi2dvi
+  texi2pdf texindex`), the two libraries in their three forms, 6 readline
+  headers, 49 linker scripts, 18 info files, 4 files of texinfo and 19
+  manual pages. `maketars` says the same of the two shared libraries.
+- No executable or shared object in the destination needs `libreadline`
+  or `libiberty` (llvm-readelf over each; the control: it finds `libedit`
+  in `bc`). The first time this check ran it used the hidden GNU
+  `readelf`, found nothing and its control failed; it was run again.
+- `bgplgsh` is built, against libedit's own `readline.h` (patch 4, which
+  turns on a directory OpenBSD has commented out). `/usr/include/readline`
+  then holds `readline.h` and `history.h`.
+- `ld.so` has its own `memset`, local and hidden (patch 3, decision GT),
+  and is in the set.
+- Zero-initialised stack variables (FI, patch 2): of the 12,038 compile
+  lines of the long run (lib, gnu/lib, all), 11,876 carry
+  `-ftrivial-auto-var-init=zero`, all 5,511 C++ lines among them. The 162
+  without it are all perl's: its own makefiles do not take the flag from
+  `sys.mk`. In the later stages (the short runs of all, the kernels), 83
+  of 11,509 lines are without it, all in the boot blocks
+  (`sys/arch/amd64/stand`).
+- `strings(1)` is not in the sets and has nothing in its place.
+
+### Faults of the trial's job, each of which stopped a run
+
+- It built the whole tree before it installed anything, where `make
+  build` installs each top directory before the next is built. The boot
+  blocks then found no `objcopy` at all, 22 hours in.
+- Its check that the `as` put back runs tested the status of the wrong
+  command, so a run was spent finding that `as` needs `libiberty.so`.
+- Root's install ran without the umask of `make build` (007), so the
+  build user could not write the script that links `sshd` again; the
+  distribution stage stopped there.
+
+### Not done
+
+- No install and no boot of these sets. A release with this `base80.tgz`
+  in place of OpenBSD's, its image and the boot test need about 5 GB on
+  the build's disk, which had 3 GB free when the sets were made.
+- The stages after `checkflist` (`distrib`: the ramdisks and the install
+  media from this tree; `sha`).
+- perl with the option; the set lists changed to match; the optional set
+  that would carry the legacy toolchain; an `xenocara` build.
+- The sets are not reproducible builds as far as anyone has checked: they
+  were made once.

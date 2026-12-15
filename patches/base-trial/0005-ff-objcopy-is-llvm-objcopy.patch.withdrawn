@@ -1,0 +1,29 @@
+PukaraBSD base trial patch 5: objcopy is llvm-objcopy
+
+Status: WITHDRAWN on 2026-12-14; kept as a record, under a name the
+trial's job does not apply. It does not hold: llvm-objcopy cannot write the
+UEFI boot loader ("objcopy: error: invalid output format:
+'efi-app-x86_64'" at sys/arch/amd64/stand/efiboot/bootx64, BOOTX64.EFI),
+which is the loader this system boots by. It was a trial patch for decision
+FF, the builder's choice (docs/research/trials/base-build.md, "The whole
+base").
+Applies to: OpenBSD 8.0 source (src.tar.gz), patch -p1 in /usr/src.
+
+GNU objcopy leaves base with binutils-2.17 (patch 1), and the boot blocks
+(sys/arch/amd64/stand), the kernel's ctfstrip and the release makefiles
+(distrib/amd64) call objcopy. llvm-objcopy is built already and installed
+as strip; it is installed as objcopy too. strings(1) gets nothing in its
+place.
+
+--- a/gnu/usr.bin/clang/llvm-objcopy/Makefile
++++ b/gnu/usr.bin/clang/llvm-objcopy/Makefile
+@@ -14,6 +14,9 @@
+ 
+ .if ${LINKER_VERSION:L} == "lld"
+ LINKS=	${BINDIR}/llvm-objcopy ${BINDIR}/strip
++# PukaraBSD trial (decision FF): GNU objcopy leaves base with
++# binutils-2.17; the boot blocks and the release makefiles call objcopy.
++LINKS+=	${BINDIR}/llvm-objcopy ${BINDIR}/objcopy
+ MAN+=	strip.1
+ .endif
+ 
