@@ -27,25 +27,30 @@ disk.
 - [List mirror findings](openbsd-list-mirror-findings.md) (2026-12-15): the
   first pass over mail on disk. It covers the 2026 pledge, unveil and kernel
   errata notices on `announce@`, matched to commits, and 142 `bugs@` threads
-  from 2002 to 2018 in seven groups, with a list of what was not read. Its
-  message links are marc.info Message-ID lookups built from the mirrored
-  headers; none has been opened, because marc.info is still blocked.
-- **Access status (re-probed 2026-12-15):** marc.info, www.mail-archive.com,
-  www.openbsd.org, lists.openbsd.org, www.openwall.com, mail-index.netbsd.org,
-  api.osv.dev and cveawg.mitre.org all still return the sandbox proxy's
-  "Approval required" 403. These are pending sandbox approvals on the host
-  (`sbx policy approval ls`), not DNS failures. Server-side web search works
-  but returns index excerpts only. GitHub (API, git transport and
-  raw.githubusercontent.com) works only while the sandbox holds a valid
-  GitHub App token; with an expired one, as on 2026-12-15, the API returns
-  401 and raw files 404, while `github.com/OWNER/REPO/blob/...` pages can
-  still be read through the web fetch tool, which relays text and does not
-  give exact copies. Use the local clones for history.
+  from 2002 to 2018 in seven groups, with a list of what was not read. All 91
+  messages it cites were resolved to permanent marc.info links on 2026-12-15.
+- **Access status (2026-12-15):** the maintainer allowed all the archive
+  hosts that day: marc.info, www.mail-archive.com, www.openbsd.org,
+  ftp.openbsd.org, lists.openbsd.org, www.openwall.com, mail-index.netbsd.org,
+  api.osv.dev and cveawg.mitre.org answer. Robots files as read then:
+  marc.info refuses unnamed robots and allows named ones, the user-directed
+  Claude agent among them, everything but search (`s=`) and author (`a=`)
+  queries, with a crawl delay of one second; ftp.openbsd.org refuses all
+  robots, so the errata patch files have not been fetched;
+  www.mail-archive.com and www.openwall.com allow message pages. All requests
+  so far were sequential, three seconds apart: about 150 to marc.info and
+  three elsewhere. marc.info's `?i=MESSAGE-ID` lookup redirects to the
+  permanent link, but not for messages before about 2004; those have to be
+  found through the month and thread listings. GitHub (API, git transport
+  and raw.githubusercontent.com) works only while the sandbox holds a valid
+  GitHub App token; with an expired one the API returns 401 and raw files
+  404. Use the local clones for history.
 - The semaphore commit
   <https://github.com/openbsd/src/commit/1957873d2063db11dab780eca75b5e629d1e838d>
   is now recorded as commit-only evidence in [OpenBSD lessons](openbsd-lessons.md).
-  Aggregators list it as CVE-2026-57589; the CVE record was not retrieved.
-  It stays out of the mailing-list document until an original message is found.
+  The CVE record (CVE-2026-57589, retrieved 2026-12-15) cites the commit and
+  no list message. It stays out of the mailing-list document until an original
+  message is found.
 - 2026-11-30 audit: all 55 cited commits in the research docs exist and now
   link directly. Overstated claims were corrected: PaX "default in 2025",
   msyscall versus pinsyscalls, zero-call-used-regs, rump, fragment counters,
@@ -53,8 +58,8 @@ disk.
   `openbsd/www` mirror.
 - Resolved through upstream code: the `umb(4)` offset report (fixed by
   `ea2a3e6`, 2025-06-05) and the vmd re-exec proposal (`24386e3`,
-  2023-04-23). Both matches rest on content and timing; the full threads are
-  still unread.
+  2023-04-23). Both messages were read in full on 2026-12-15 and the matches
+  confirmed; the replies in those threads are still unread.
 
 - [Scope survey](scope-survey.md): size, interface surface, commit rate,
   contributor concentration and bug-fix load of both trees, measured from the
@@ -109,9 +114,10 @@ Treat its scripts as untrusted reference code.
    not been parsed. Each article is
    stored as `mail-archive/gmane/<group>/articles/<n/1000>/<n>.eml`, with overview
    TSVs alongside and `fetch.log` in `mail-archive/`.
-1. Approve archive hosts in the sandbox policy, or provide a permitted local
-   archival dataset; track exact archives, dates, pages and gaps. If
-   unavailable, report the blocker rather than claiming exhaustive coverage.
+1. Archive hosts are approved (2026-12-15). Track exact archives, dates, pages
+   and gaps, and never claim exhaustive coverage. `tech@` is best read from the
+   Gmane mirror once the fetch restarted on 2026-12-15 has it on disk, with
+   marc.info used only to resolve links and fill gaps.
 2. Research incrementally and respectfully. Save findings with original message
    links, verified fix links where available, and precise uncertainty.
 3. Classify errata before 7.9, and run a `git log --grep` pass over a commits-only
