@@ -106,13 +106,16 @@ encrypt_to "$T/gnupg" maintainer@example.invalid "$T/key03.pem" "$T/stranger-key
 encrypt_to "$T/gnupg-other" other@example.invalid "$T/app-key.pem" "$T/locked-key.gpg"
 
 # --- fakes for sbx and gpgconf: record the arguments, do nothing else.
-# sbx fails when the file sbx-fails exists. gpgconf also notes in order.log
-# when it was called.
+# sbx fails when the file sbx-fails exists, and, unless it was given
+# --force, when the file sbx-has-secret exists (a sandbox that already
+# holds a token). gpgconf also notes in order.log when it was called.
 for name in sbx gpgconf; do
 	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/%s.log"\n' "$T" "$name" > "$T/bin/$name"
 	chmod +x "$T/bin/$name"
 done
-printf '[ ! -e "%s/sbx-fails" ]\n' "$T" >> "$T/bin/sbx"
+printf '[ ! -e "%s/sbx-fails" ] || exit 1\n' "$T" >> "$T/bin/sbx"
+printf 'case " $* " in *" --force "*) exit 0 ;; esac\n' >> "$T/bin/sbx"
+printf '[ ! -e "%s/sbx-has-secret" ]\n' "$T" >> "$T/bin/sbx"
 printf 'echo kill >> "%s/order.log"\n' "$T" >> "$T/bin/gpgconf"
 # Three more, each switched by a file: gpgconf can be made to fail, pgrep to
 # report a card daemon (one that stays alive: this test's own shell; or one
@@ -330,7 +333,7 @@ token="ghs_$(printf 'x%.0s' $(seq 516))"
 echo ok > "$T/mode"
 run --client-id Iv23test --sandbox testbox
 check "a valid signature yields a token"            [ "$rc" -eq 0 ]
-check "sbx receives the token for the named sandbox" grep -qx "secret set github --sandbox testbox -t $token" "$T/sbx.log"
+check "sbx receives the token for the named sandbox" grep -qx "secret set --force github --sandbox testbox -t $token" "$T/sbx.log"
 check "the token is not printed"                    sh -c "! grep -q ghs_ '$T/out' '$T/err'"
 check "the 520-character form is handled"           grep -q 'Token of 520 characters' "$T/err"
 check "the card daemon is asked to let go"          grep -qx -- '--kill scdaemon' "$T/gpgconf.log"
@@ -387,7 +390,7 @@ check "failures leave no working files behind"      sh -c "[ -z \"\$(ls -A '$T/t
 echo ok > "$T/mode"
 : > "$T/gpgconf.log"
 run --client-id Iv23test --sandbox testbox --encrypted-key "$T/app-key.gpg"
-check "an encrypted key file yields a token"        sh -c "[ $rc -eq 0 ] && grep -qx 'secret set github --sandbox testbox -t $token' '$T/sbx.log'"
+check "an encrypted key file yields a token"        sh -c "[ $rc -eq 0 ] && grep -qx 'secret set --force github --sandbox testbox -t $token' '$T/sbx.log'"
 check "no hardware token is involved"               sh -c "! grep -q 'Logging in' '$T/err'"
 check "the OpenPGP token is locked again, once"     sh -c "[ \"\$(cat '$T/gpgconf.log')\" = '--kill scdaemon' ]"
 check "the key is not left on disk"                 sh -c "[ -z \"\$(ls -A '$T/tmp')\" ] && ! grep -rqs 'PRIVATE KEY' '$T/tmp' '$T/out' '$T/err'"
@@ -572,6 +575,17 @@ run --client-id Iv23test --sandbox testbox
 rm -f "$T/sbx-fails"
 check "a token that sbx refuses is not left alive"  sh -c "[ $rc -ne 0 ] && grep -q 'sbx did not accept' '$T/err'"
 check "it is revoked"                               revoked
+# A sandbox that still holds the token of an earlier mint.
+: > "$T/sbx-has-secret"
+run --client-id Iv23test --sandbox testbox
+check "a token already in the sandbox is replaced"  sh -c "[ $rc -eq 0 ] && ! grep -q 'Revoking' '$T/err'"
+run --client-id Iv23test --sandbox testbox --no-force
+check "--no-force: sbx is not told to replace it"   grep -qx "secret set github --sandbox testbox -t $token" "$T/sbx.log"
+check "--no-force: the refusal ends the mint"       sh -c "[ $rc -ne 0 ] && grep -q 'sbx did not accept' '$T/err'"
+check "--no-force: the new token is revoked"        revoked
+rm -f "$T/sbx-has-secret"
+run --client-id Iv23test --sandbox testbox --no-force
+check "--no-force into an empty sandbox works"      sh -c "[ $rc -eq 0 ] && grep -qx 'secret set github --sandbox testbox -t $token' '$T/sbx.log'"
 echo redirect > "$T/mode"
 run --client-id Iv23test --sandbox testbox
 check "a redirect from the host is not followed"    sh -c "[ $rc -ne 0 ] && [ ! -s '$T/sbx.log' ] && ! grep -q elsewhere '$T/requests.log'"

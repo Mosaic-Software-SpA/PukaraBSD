@@ -55,6 +55,11 @@
 #   mint-agent-token.sh --client-id ID --sandbox NAME        (hardware token)
 #   add --print to write the token to standard output instead of calling sbx
 #
+# The sandbox usually still holds the last token, expired or not. The new
+# one replaces it: the script calls `sbx secret set --force`. With
+# --no-force it does not, and a refusal by sbx then ends the way any other
+# failure of sbx does: the new token is revoked and nothing is stored.
+#
 # Options (some also have an environment variable):
 #   --client-id ID        the App's client ID             PUKARA_APP_CLIENT_ID
 #   --sandbox NAME        sandbox that receives the token PUKARA_SANDBOX
@@ -62,6 +67,7 @@
 #   --repo OWNER/NAME     repository to limit the token to
 #                         (default Mosaic-Software-SpA/PukaraBSD)
 #   --print               write the token to standard output; do not call sbx
+#   --no-force            do not replace a secret the sandbox already holds
 #  For way 2 only:
 #   --key-id HEX          PKCS#11 id of the key (default 02, which is the
 #                         PIV signature slot 9c under OpenSC)
@@ -103,6 +109,7 @@ key_id=${PUKARA_PKCS11_KEY_ID:-02}
 module=${PUKARA_PKCS11_MODULE:-}
 cert_name=pukarabsd-agent
 print_only=0
+force=1
 # The host is fixed. Only the test suite points the script elsewhere, at a
 # mock on the loopback address, and only by an option on the command line:
 # a variable left behind in the environment must never be able to send a
@@ -120,6 +127,7 @@ while [ $# -gt 0 ]; do
 	--module)      module=${2:?}; shift 2 ;;
 	--cert-name)   cert_name=${2:?}; shift 2 ;;
 	--print)       print_only=1; shift ;;
+	--no-force)    force=0; shift ;;
 	--test-api)    api=${2:?}; shift 2 ;;
 	-h|--help)
 		awk '/^set -euo pipefail/ { exit }
@@ -629,7 +637,11 @@ expires=$(json_get "$work/token.json" expires_at) || expires=unknown
 if [ "$print_only" -eq 1 ]; then
 	printf '%s\n' "$token"
 else
-	if ! sbx secret set github --sandbox "$sandbox" -t "$token" >&2; then
+	# --force replaces the token of the last mint. Without it sbx may
+	# refuse, and the token just issued would be revoked below for nothing.
+	set_args=()
+	[ "$force" -eq 0 ] || set_args=(--force)
+	if ! sbx secret set ${set_args[@]+"${set_args[@]}"} github --sandbox "$sandbox" -t "$token" >&2; then
 		# The token was on a command line and went nowhere: do not leave it
 		# alive.
 		revoke_token || say "$not_revoked"
