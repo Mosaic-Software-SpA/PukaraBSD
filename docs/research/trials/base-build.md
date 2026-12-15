@@ -317,3 +317,14 @@ reads columns that `llvm-objdump -h` does not print, by reading).
   that would carry the legacy toolchain; an `xenocara` build.
 - The sets are not reproducible builds as far as anyone has checked: they
   were made once.
+
+### Decided on these facts (2026-12-15, by the maintainer)
+
+- HA: the machine that builds a release installs the optional set with
+  the legacy toolchain; installed systems do not carry it. That set is not
+  built yet.
+- HB: perl is built with the option like the rest of userland. A trial
+  patch and perl's own tests are still to do.
+- HC: `strings(1)` leaves base with nothing in its place.
+- HD: the BIOS boot blocks stay as OpenBSD has them; `installboot` is not
+  changed.
