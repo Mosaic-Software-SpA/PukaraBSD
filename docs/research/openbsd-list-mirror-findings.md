@@ -75,9 +75,13 @@ patch files themselves were not read; the commits are the matching changes in
   between a broker and a cell must fail the one operation instead.
 - **Blocked sysctl diagnostic raced in pty(4).** [announce@ 2026-02-27, Gmane 565](https://marc.info/?l=openbsd-announce&m=177222961716936); erratum 7.8/016:
   "sysctl requests blocked by pledge(2) create a diagnostic message which
-  races inside pty(4) and possibly crashes." No matching commit was
-  identified (searched `kern_pledge.c`, `kern_sysctl.c`, `tty_pty.c`,
-  `subr_prf.c` and `subr_log.c` from 2026-02-10 to 2026-03-01).
+  races inside pty(4) and possibly crashes." The fix deleted the diagnostic:
+  `pledge_sysctl()` no longer prints the refused request to the terminal
+  ([86eebbd0ab](https://github.com/openbsd/src/commit/86eebbd0ab27175dcb4cd3415f2177ed890c87d3) (2026-02-09); the commit gives other reasons, a truncated buffer and
+  misleading output, and does not mention the race). The
+  [commit notice for the 7.8 branch](https://marc.info/?l=openbsd-cvs&m=177222743015556),
+  read on 2026-12-15, carries the same text and names it as
+  `errata/7.8/016_pledge_sysctl.patch.sig`.
   *For PukaraBSD:* the code that reports a denial runs in the denied
   process's context and is attack surface.
 - **unveil across mount points.** [announce@ 2026-03-04, Gmane 567](https://marc.info/?l=openbsd-announce&m=177264615218115); erratum 7.8/019. A path starting
