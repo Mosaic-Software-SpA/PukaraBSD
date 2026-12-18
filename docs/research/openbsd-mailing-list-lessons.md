@@ -192,8 +192,8 @@ since 2.0.
   access was blocked and search-index queries gave excerpts only.
   No monthly archive or year is certified fully reviewed. Research to date
   includes selected indexed messages from 2004, 2022, 2023, 2025 and 2026,
-  and, from the local mirror, 142 keyword-selected `bugs@` threads from 2002
-  to 2018.
+  and, from the local mirror, 746 keyword-selected `bugs@` threads from 2002
+  to 2026.
 - Several searches previously rate-limited were retried sequentially via the
   search index; the semaphore commit still lacks a located original list
   message and is excluded from this mailing-list findings document until one

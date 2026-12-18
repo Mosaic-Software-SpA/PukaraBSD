@@ -15,15 +15,17 @@ are in the [plans index](../plans/README.md).
   articles) and all 591 articles of `gmane.os.openbsd.announce` (2002 to
   November 2026, with nothing from 2011, and nothing between July 2016 and
   February 2020). There is no `tech@`, `misc@` or `source-changes@` on disk.
-- **Triage.** Every OpenBSD article was indexed. A 46-term keyword filter
-  (overflow, use after free, race condition, CVE numbers and similar) over
-  subjects and unquoted body text marked 554 `bugs@` threads. Of those, 142
-  were chosen by subject and read in full: 620 messages. The other 412 marked
-  threads, and every unmarked thread, were not read.
-- **Result.** 50 threads describe a security problem, 60 a robustness bug
-  with no attacker shown, 19 a report that was wrong or rejected, and 13 were
-  not about security. A fix commit was named for 90 of the 110 real bugs, some of them
-  matched by date and change only. The cases below are the ones with a lesson for this project.
+- **Triage.** Every OpenBSD article was indexed. A keyword filter of 42
+  patterns (overflow, use after free, race condition, CVE numbers and similar)
+  over subjects and unquoted body text marked 554 `bugs@` threads. Of those,
+  184 were chosen by subject and read in full, 620 messages, as 142 cases
+  (replies that lost their thread headers were merged with their thread). The
+  other 370 marked threads, and every unmarked thread, were not read.
+- **Result.** 50 of the 142 cases describe a security problem, 60 a robustness
+  bug with no attacker shown, 19 a report that was wrong or rejected, and 13
+  were not about security. A fix commit was named for 90 of the 110 real bugs,
+  some of them matched by date and change only. The cases below are the ones
+  with a lesson for this project.
 - **Checking.** Reader agents quoted 411 body lines; each quote was compared
   by script with the cited line of the mirrored message, and each cited commit
   was looked up in the full-history `openbsd-src/` clone. The cases below were
@@ -31,12 +33,12 @@ are in the [plans index](../plans/README.md).
 - **Links.** Message links are marc.info's permanent links, resolved on
   2026-12-15 once marc.info was reachable. For 81 of the 91 distinct messages
   the mirrored Message-ID was looked up on marc.info, which answers with the
-  permanent link; of the pages behind those, two were opened as a sample and
-  matched the mirror in date and subject. marc.info
-  cannot look up the ten messages from 2002 and 2003 by Message-ID, so those
-  were found through its month and thread listings and matched on date and
-  body text. The Gmane article number beside each link locates the message
-  in the mirror. Commit links were checked against the local clone.
+  permanent link. On 2026-12-18 every linked page was fetched and matched the
+  mirrored message in text and sender. marc.info cannot look up the ten
+  messages from 2002 and 2003 by Message-ID, so those were found through its
+  month and thread listings and matched on date and body text. The Gmane
+  article number beside each link locates the message in the mirror. Commit
+  links were checked against the local clone.
 - **Matching.** "Fix" means the commit cites the report, the reporter or the
   PR number, unless the entry says the match rests on date and change alone.
 
@@ -333,7 +335,7 @@ base tools under a fuzzer with them enabled.
   was closed because the submitter said `-current` no longer crashed.
 - **Friction over what counts.** [bugs@ 2003-08-20, Gmane 2213](https://marc.info/?l=openbsd-bugs&m=106140346503956) answers the semget report with
   "It's a crash."
-- **Wrong reports cost time.** 19 of the 142 threads were invalid: a scanner
+- **Wrong reports cost time.** 19 of the 142 cases were invalid: a scanner
   alarm, a misread index, effects that need root first. Three examples:
   [bugs@ 2005-04-20, Gmane 5879](https://marc.info/?l=openbsd-bugs&m=111395859227973), [bugs@ 2017-01-17, Gmane 24669](https://marc.info/?l=openbsd-bugs&m=148466241931450), [bugs@ 2018-10-16, Gmane 28141](https://marc.info/?l=openbsd-bugs&m=153993699220163).
 
@@ -354,9 +356,9 @@ base tools under a fuzzer with them enabled.
 
 ## Not covered
 
-- `bugs@` after October 2018, and 412 marked threads before it, in this
-  pass. The [second pass](openbsd-bugs-list-second-pass.md) read 171 threads
-  from the later years and 334 of the 412.
+- `bugs@` after October 2018, and 370 marked threads before it, in this pass.
+  The [second pass](openbsd-bugs-list-second-pass.md) read those 370, and 192
+  of the 426 threads marked in the later years.
 - All of `tech@`, `misc@` and `source-changes@`.
 - `announce@` errata notices from 2020 to 2025 (about 150), and the 2026
   notices for X, expat, network daemons and drivers. The

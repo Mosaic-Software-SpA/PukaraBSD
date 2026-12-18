@@ -1,7 +1,7 @@
 # PukaraBSD research handoff
 
-Research resumed on 2026-11-30; last updated 2026-12-15. This file records what has been researched, what
-could not be reached, and what remains. Design decisions are in the
+Research resumed on 2026-11-30; last updated 2026-12-18. This file records what has been
+researched, what could not be reached, and what remains. Design decisions are in the
 [plans index](../plans/README.md), not here.
 
 ## Outstanding request (mailing lists)
@@ -12,11 +12,11 @@ fixes. Each saved mailing-list finding must link to the original individual
 message; always link original sources for findings. The upstream index is
 <https://www.openbsd.org/mail.html>.
 
-Respect archive servers: use sequential, conservative direct requests, check
-applicable robots and terms, honor rate limits and `Retry-After`, and back off
-or stop on errors. No month or year has been exhaustively reviewed: the two
-passes of 2026-12-15 read 647 keyword-selected `bugs@` threads out of about
-18,600 on disk, and nothing of `tech@` or `misc@`.
+Respect archive servers: use sequential, conservative direct requests, check applicable
+robots and terms, honor rate limits and `Retry-After`, and back off or stop on errors. No
+month or year has been exhaustively reviewed: the two passes of 2026-12-15 read 746 of the
+980 `bugs@` threads a keyword filter marked, out of about 18,600 on disk, and nothing of
+`tech@` or `misc@`.
 
 ## Research and limitations
 
@@ -24,40 +24,38 @@ passes of 2026-12-15 read 647 keyword-selected `bugs@` threads out of about
   sample, largely indexed excerpts, and explicitly describe known limitations.
   Findings include the CVS server, reference-count tracing and MPLS cases;
   the last uses an oss-security message, not an OpenBSD project list.
-- [List mirror findings](openbsd-list-mirror-findings.md) (2026-12-15): the
-  first pass over mail on disk. It covers the 2026 pledge, unveil and kernel
-  errata notices on `announce@`, matched to commits, and 142 `bugs@` threads
-  from 2002 to 2018 in seven groups, with a list of what was not read. All 91
-  messages it cites were resolved to permanent marc.info links on 2026-12-15.
-- [Second pass over bugs@](openbsd-bugs-list-second-pass.md) (2026-12-15):
-  171 threads from October 2018 to December 2026, once the mirror of `bugs@`
-  was complete, and 334 of the older marked threads the first pass left. It
-  covers pledge and unveil after the rollout, kernel lifetime and input
-  bugs, the hypervisor boundary, network daemons, userland memory errors,
-  filesystem images as input, and how reports were handled, including the
-  machine-found reports of 2026. One follow-up it cites (Gmane `bugs@` 42274,
-  sent 2026-12-15) was in no public archive yet; add its marc.info link with
-  `build/mail-triage/pass2/resolve.py` when it appears.
+- [List mirror findings](openbsd-list-mirror-findings.md) (2026-12-15): the first pass
+  over mail on disk. It covers the 2026 pledge, unveil and kernel errata notices on
+  `announce@`, matched to commits, and 142 `bugs@` cases from 2002 to 2018 in seven
+  groups, with a list of what was not read. All 91 messages it cites were resolved to
+  permanent marc.info links on 2026-12-15.
+- [Second pass over bugs@](openbsd-bugs-list-second-pass.md) (2026-12-15): 171 cases (192
+  marked threads) from October 2018 to December 2026, once the mirror of `bugs@` was
+  complete, and 334 cases (370 threads), which is every older marked thread the first pass
+  left. It covers pledge and unveil after the rollout, kernel lifetime and input bugs, the
+  hypervisor boundary, network daemons, userland memory errors, filesystem images as
+  input, and how reports were handled, including the machine-found reports of 2026. One
+  follow-up it cites (Gmane `bugs@` 42274, sent 2026-12-15) was still not on marc.info on
+  2026-12-18; add its link with `build/mail-triage/pass2/resolve.py` when it appears.
 - [Errata history](openbsd-errata-history.md) (2026-12-15): all 61 errata
   pages, 2.0 to 8.0, counted by label, year, component and defect class with
   a keyword classifier whose measured error is stated; the sandboxing
   errata since 2006; 17 kernel errata of 2020 to 2025 linked to their
   `announce@` notices and matched to commits; errata that corrected errata.
-- **Access status (2026-12-15):** the maintainer allowed all the archive
-  hosts that day: marc.info, www.mail-archive.com, www.openbsd.org,
-  ftp.openbsd.org, lists.openbsd.org, www.openwall.com, mail-index.netbsd.org,
-  api.osv.dev and cveawg.mitre.org answer. Robots files as read then:
-  marc.info refuses unnamed robots and allows named ones, the user-directed
-  Claude agent among them, everything but search (`s=`) and author (`a=`)
-  queries, with a crawl delay of one second; ftp.openbsd.org refuses all
-  robots, so the errata patch files have not been fetched;
-  www.mail-archive.com and www.openwall.com allow message pages. All requests
-  so far were sequential, three seconds apart: about 440 to marc.info and
-  five elsewhere, with no error or rate-limit answer. marc.info's `?i=MESSAGE-ID` lookup redirects to the
-  permanent link, but not for messages before about 2004; those have to be
-  found through the month and thread listings. GitHub (API, git transport
-  and raw.githubusercontent.com) works only while the sandbox holds a valid
-  GitHub App token; with an expired one the API returns 401 and raw files
+- **Access status (2026-12-15):** the maintainer allowed all the archive hosts that day:
+  marc.info, www.mail-archive.com, www.openbsd.org, ftp.openbsd.org, lists.openbsd.org,
+  www.openwall.com, mail-index.netbsd.org, api.osv.dev and cveawg.mitre.org answer. Robots
+  files as read then: marc.info refuses unnamed robots and allows named ones, the
+  user-directed Claude agent among them, everything but search (`s=`) and author (`a=`)
+  queries, with a crawl delay of one second; ftp.openbsd.org refuses all robots, so the
+  errata patch files have not been fetched; www.mail-archive.com and www.openwall.com
+  allow message pages. All requests so far were sequential, three seconds apart: about 440
+  to marc.info and five elsewhere by 2026-12-15, and about 270 more to marc.info for the
+  audit of 2026-12-18, with no error or rate-limit answer. marc.info's `?i=MESSAGE-ID`
+  lookup redirects to the permanent link, but not for messages before about 2004; those
+  have to be found through the month and thread listings. GitHub (API, git transport and
+  raw.githubusercontent.com) works only while the sandbox holds a valid GitHub App token;
+  with an expired one the API returns 401 and raw files
   404. Use the local clones for history.
 - The semaphore commit
   <https://github.com/openbsd/src/commit/1957873d2063db11dab780eca75b5e629d1e838d>
@@ -65,6 +63,14 @@ passes of 2026-12-15 read 647 keyword-selected `bugs@` threads out of about
   The CVE record (CVE-2026-57589, retrieved 2026-12-15) cites the commit and
   no list message. It stays out of the mailing-list document until an original
   message is found.
+- **2026-12-18 audit** of the 2026-12-15 documents. Every linked marc.info page was
+  fetched and compared with the mirror: two links pointed at replies and are corrected.
+  Every case in the second pass was checked again against messages and commits, and about
+  thirty statements were corrected, among them a missing fix (the unveil mount-point bug
+  of 2024, fixed by `d1d2d0149e8`) and the counts of threads read. The errata classifier
+  was sampled a third time, with about one entry in ten wrong. The narrative of the first
+  pass was not checked again, only its links and counts. Working files:
+  `build/mail-triage/pass2/audit/`.
 - 2026-11-30 audit: all 55 cited commits in the research docs exist and now
   link directly. Overstated claims were corrected: PaX "default in 2025",
   msyscall versus pinsyscalls, zero-call-used-regs, rump, fragment counters,
@@ -114,50 +120,49 @@ Treat its scripts as untrusted reference code.
 
 0. `scripts/fetch-bsd-lists.sh` mirrors `gmane.os.openbsd.*`, `gmane.os.netbsd.*` and
    `gmane.comp.security.openssh.*` over NNTP into the git-ignored `mail-archive/`
-   directory. It is meant to run on the host, because the sandbox has no NNTP egress.
-   It was tested against a local mock server. The real run on the host stopped on
-   2026-12-02 when Gmane answered "400 Permission denied: Download quota exceeded";
-   retries that day got the same answer, and how the quota resets is not known. On disk
-   (284,754 articles, 1.8 GB): `gmane.os.netbsd.announce` 758, `gmane.os.netbsd.bugs`
-   130,502, `gmane.os.netbsd.devel.kernel` 60,194, `gmane.os.netbsd.devel.pkgsrc.bugs`
-   67,599, `gmane.os.openbsd.announce` 591 (complete) and `gmane.os.openbsd.bugs` 25,110
-   of 42,210 (articles 1 to 28147, to October 2018). No `tech@` or `misc@` yet: most of
-   the quota went to NetBSD groups. The fetch was restarted on the host on
-   2026-12-15 for the OpenBSD groups without a quota error: `bugs@` is complete (39,241
-   articles, 1 to 42278) and `tech@` was in progress. When resuming, name the groups, for example
-   `scripts/fetch-bsd-lists.sh --only 'openbsd\.(tech|bugs)' --yes`. The OpenBSD groups
-   have been indexed and partly read (see the findings above); the NetBSD groups have
-   not been parsed. Each article is
-   stored as `mail-archive/gmane/<group>/articles/<n/1000>/<n>.eml`, with overview
-   TSVs alongside and `fetch.log` in `mail-archive/`.
-1. Archive hosts are approved (2026-12-15). Track exact archives, dates, pages
-   and gaps, and never claim exhaustive coverage. `tech@` is best read from the
-   Gmane mirror once the fetch restarted on 2026-12-15 has it on disk, with
-   marc.info used only to resolve links and fill gaps.
+   directory. It is meant to run on the host, because the sandbox has no NNTP egress. It
+   was tested against a local mock server. The real run on the host stopped on 2026-12-02
+   when Gmane answered "400 Permission denied: Download quota exceeded"; retries that day
+   got the same answer, and how the quota resets is not known. On disk (284,754 articles,
+   1.8 GB): `gmane.os.netbsd.announce` 758, `gmane.os.netbsd.bugs` 130,502,
+   `gmane.os.netbsd.devel.kernel` 60,194, `gmane.os.netbsd.devel.pkgsrc.bugs` 67,599,
+   `gmane.os.openbsd.announce` 591 (complete) and `gmane.os.openbsd.bugs` 25,110 of 42,210
+   (articles 1 to 28147, to October 2018). No `tech@` or `misc@` yet: most of the quota
+   went to NetBSD groups. The fetch was restarted on the host on 2026-12-15 for the
+   OpenBSD groups without a quota error: `bugs@` is complete (39,241 articles, 1 to
+   42278), and `tech@` since 2026-12-16 (107,273 articles). When resuming, name the
+   groups, for example `scripts/fetch-bsd-lists.sh --only 'openbsd\.(tech|bugs)' --yes`.
+   The OpenBSD groups have been indexed and partly read (see the findings above); the
+   NetBSD groups have not been parsed. Each article is stored as
+   `mail-archive/gmane/<group>/articles/<n/1000>/<n>.eml`, with overview TSVs alongside
+   and `fetch.log` in `mail-archive/`.
+1. Archive hosts are approved (2026-12-15). Track exact archives, dates, pages and gaps,
+   and never claim exhaustive coverage. `tech@` is best read from the Gmane mirror, which
+   is on disk, with marc.info used only to resolve links and fill gaps.
 2. Research incrementally and respectfully. Save findings with original message
    links, verified fix links where available, and precise uncertainty.
 3. Errata before 7.9 are classified (see the errata history). Still open: match more
    errata to commits, since only 21 were, and run a `git log --grep` pass over a
-   commits-only clone. The errata pages of all 61 releases, 2.0 to 8.0, were saved on 2026-12-15 from
-   the `openbsd/www` mirror at commit `a57cd7d` into the git-ignored
+   commits-only clone. The errata pages of all 61 releases, 2.0 to 8.0, were saved on
+   2026-12-15 from the `openbsd/www` mirror at commit `a57cd7d` into the git-ignored
    `build/www-errata/a57cd7d7c6911c87f67a9c2683df81d67d3d6cc4/`, so this needs no network.
-   To match an erratum to its commit, read the commit notices on the commit
-   list (`https://marc.info/?l=openbsd-cvs&r=1&b=YYYYMM`, 30 per page, newest
-   first) for the erratum's date: the notice of a stable-branch commit ends
-   "this is errata/N.N/NNN_name.patch.sig" and repeats the message of the
-   commit on the main branch. Errata 7.8/016 and 6.6/033 were matched this way;
-   the second showed that an erratum's name ("shmget") can differ from the file
-   its commit changes. The working files are in `build/mail-triage/pass2/errata/`.
-3a. Continue the mirror pass. The working files of the 2026-12-15 pass are in the
-   git-ignored `build/mail-triage/2026-12-15/`: the article index (`idx.jsonl`), the 554
-   marked threads (`cand.txt`), the 142 read (`selected.txt`), the readers' rules and
-   reports (`RULES.md`, `out/`), and the scripts that print articles, check quoted lines
-   against the mirror and build the links. The second pass has the same layout in
-   `build/mail-triage/pass2/` (older threads) and `build/mail-triage/pass2/new/` (2018
-   to 2026), with `resolve.py` for the marc.info lookups. Still unread: 78 marked
-   `bugs@` threads before October 2018, 255 marked threads after, the release
-   announcements, and all of `tech@`. The Gmane fetch restarted on 2026-12-15
-   finished `bugs@` (articles 1 to 42278) and was downloading `tech@` (107,265
-   articles) when this was written; index it with `pass2/index2.py` when it is done.
+   To match an erratum to its commit, read the commit notices on the commit list
+   (`https://marc.info/?l=openbsd-cvs&r=1&b=YYYYMM`, 30 per page, newest first) for the
+   erratum's date: the notice of a stable-branch commit ends "this is
+   errata/N.N/NNN_name.patch.sig" and repeats the message of the commit on the main
+   branch. Errata 7.8/016 and 6.6/033 were matched this way; the second showed that an
+   erratum's name ("shmget") can differ from the file its commit changes. The working
+   files are in `build/mail-triage/pass2/errata/`. 3a. Continue the mirror pass. The
+   working files of the 2026-12-15 pass are in the git-ignored
+   `build/mail-triage/2026-12-15/`: the article index (`idx.jsonl`), the 554 marked
+   threads (`cand.txt`), the 142 read (`selected.txt`), the readers' rules and reports
+   (`RULES.md`, `out/`), and the scripts that print articles, check quoted lines against
+   the mirror and build the links. The second pass has the same layout in
+   `build/mail-triage/pass2/` (older threads) and `build/mail-triage/pass2/new/` (2018 to
+   2026), with `resolve.py` for the marc.info lookups. Still unread: 234 marked `bugs@`
+   threads after October 2018 (none before), the release announcements, and all of
+   `tech@`. The Gmane fetch restarted on 2026-12-15 finished `bugs@` (articles 1 to
+   42278), and `tech@` on 2026-12-16 (107,273 articles, 450 to 111334). `tech@` is not
+   indexed yet; `pass2/index2.py` does that.
 4. Update relevant plans and suggestions where evidence warrants it, validate
    documentation and publish as appropriate.
