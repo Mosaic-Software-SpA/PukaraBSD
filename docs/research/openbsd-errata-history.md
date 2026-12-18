@@ -12,12 +12,15 @@ design decision; those are in the [plans index](../plans/README.md).
   `openbsd/www` mirror at commit
   [`a57cd7d`](https://github.com/openbsd/www/tree/a57cd7d7c6911c87f67a9c2683df81d67d3d6cc4),
   fetched on 2026-12-15. The entry links below go to the live pages on
-  `www.openbsd.org`; the anchors were checked on the live 7.8 page only.
-- **Parsing.** A script split the pages into 1579 entries. An erratum
-  that applies to two or three supported releases appears on each page, so
-  entries were also counted once per date and text: 982 distinct
-  entries, 870 of them dated. The 112 undated ones are almost all
-  from releases 2.0 to 2.8, whose pages give no dates the script could read.
+  `www.openbsd.org`; all anchors used here were found in the mirrored pages on
+  2026-12-18, and on the live site for 7.8 only.
+- **Parsing.** A script split the pages into 1574 entries. An erratum that
+  applies to two or three supported releases appears on each page, so entries
+  were also counted once per date and text: 979 distinct entries,
+  870 of them dated. The undated ones are all of releases 2.0 to 2.4
+  and six of 2.5 (1996 to 1999), whose pages give no dates. The number of
+  distinct entries depends a little on how duplicates are found: three other
+  ways gave 95, 96 and 102 for 2026 instead of 98.
 - **Labels.** "Labelled security" and "labelled reliability" are the
   project's own words on each entry (`SECURITY FIX`, `RELIABILITY FIX`).
   They are reported as written, not judged.
@@ -25,10 +28,15 @@ design decision; those are in the [plans index](../plans/README.md).
   component (kernel, imported code such as X11, Perl or BIND, OpenBSD's own
   userland, its TLS library) and in zero or more defect classes. This is the
   weak part. Two hand-checked samples of 50 security entries each found the
-  component wrong in 5 and 8 entries, and the class wrong or missing in 9
-  and 6. Rules were corrected after each sample; the corrected rules were
-  not sampled again. Read every component and class count below as
-  approximate, with an error in the range of one entry in six to one in ten.
+  component wrong in 5 and 8 entries, and the class wrong or missing in 9 and
+  6. Rules were corrected after each sample. A third sample of 60 entries,
+  drawn on 2026-12-18 with the final rules, had the component wrong in 6 (a
+  seventh is debatable) and the class wrong or missing in 6. Those misplaced
+  entries and one found beside them were then set right by hand; the rules
+  were left alone. Read every component and class count below as approximate,
+  with about one entry in ten wrong. Four of the seven entries set right were
+  kernel errata counted elsewhere, so the kernel counts are more likely too
+  low than too high.
 - **Commits.** For 21 errata from 2016 to 2025 a reader agent searched the
   full-history `openbsd-src/` clone for the change on the main branch. Each
   hash was then looked up again and its message compared with the erratum.
@@ -44,11 +52,11 @@ design decision; those are in the [plans index](../plans/README.md).
 
 | Releases | Entries | Labelled security | Labelled reliability | Other label | Kernel | Imported code | Own userland | Own TLS library | Not placed |
 |---|---|---|---|---|---|---|---|---|---|
-| 2.0 to 2.9 | 248 | 124 | 45 | 79 | 83 | 48 | 82 | 0 | 35 |
+| 2.0 to 2.9 | 244 | 124 | 45 | 75 | 83 | 47 | 82 | 0 | 32 |
 | 3.0 to 3.9 | 250 | 172 | 73 | 5 | 77 | 106 | 58 | 0 | 9 |
-| 4.0 to 4.9 | 130 | 56 | 70 | 4 | 52 | 45 | 23 | 0 | 10 |
-| 5.0 to 5.9 | 187 | 85 | 99 | 3 | 58 | 53 | 46 | 13 | 17 |
-| 6.0 to 6.9 | 352 | 197 | 153 | 2 | 162 | 55 | 73 | 25 | 37 |
+| 4.0 to 4.9 | 129 | 56 | 70 | 3 | 52 | 45 | 23 | 0 | 9 |
+| 5.0 to 5.9 | 187 | 85 | 99 | 3 | 58 | 53 | 46 | 14 | 16 |
+| 6.0 to 6.9 | 352 | 197 | 153 | 2 | 167 | 55 | 75 | 25 | 30 |
 | 7.0 to 7.9 | 377 | 235 | 142 | 0 | 122 | 118 | 100 | 17 | 20 |
 | 8.0 | 35 | 22 | 13 | 0 | 24 | 8 | 2 | 1 | 0 |
 
@@ -80,8 +88,8 @@ design decision; those are in the [plans index](../plans/README.md).
 | 2013 | 13 | 5 |
 | 2014 | 27 | 6 |
 | 2015 | 30 | 6 |
-| 2016 | 40 | 17 |
-| 2017 | 42 | 26 |
+| 2016 | 40 | 18 |
+| 2017 | 42 | 28 |
 | 2018 | 38 | 22 |
 | 2019 | 38 | 19 |
 | 2020 | 46 | 16 |
@@ -92,8 +100,9 @@ design decision; those are in the [plans index](../plans/README.md).
 | 2025 | 32 | 7 |
 | 2026 | 98 | 48 |
 
-- 2026 has 98 distinct entries up to 15 December. No earlier year has more
-  than 60. About half of the 2026 entries are in the kernel.
+- 2026 has 98 distinct entries up to 15 December. Among the dated entries no
+  earlier year has more than 60; the undated ones, from 1996 to 1999, are not
+  in this table. About half of the 2026 entries are in the kernel.
 - Within 2026 the count rises through the year: 16 entries in September, 10
   in October, 20 in November and 11 in the first half of December.
 - The errata text does not say how a defect was found. The
@@ -113,12 +122,12 @@ kernel. One entry can be in several classes or in none.
 | 3.0 to 3.9 | 77 | 4 | 17 | 0 | 21 | 3 | 10 | 49 |
 | 4.0 to 4.9 | 51 | 0 | 1 | 2 | 4 | 0 | 5 | 30 |
 | 5.0 to 5.9 | 58 | 0 | 8 | 5 | 5 | 1 | 13 | 43 |
-| 6.0 to 6.9 | 161 | 4 | 22 | 25 | 18 | 3 | 18 | 93 |
+| 6.0 to 6.9 | 166 | 6 | 25 | 25 | 18 | 3 | 18 | 94 |
 | 7.0 to 7.9 | 122 | 18 | 22 | 11 | 6 | 17 | 20 | 54 |
 | 8.0 | 24 | 7 | 6 | 0 | 1 | 5 | 1 | 6 |
 
-The lifetime column is the one that changes most. Nothing in 2.x, 4.x or 5.x was
-classified there, and 7.x plus 8.0 hold more than all earlier releases
+The lifetime column is the one that changes most. Nothing in 2.x, 4.x or 5.x
+was classified there, and 7.x plus 8.0 hold more than all earlier releases
 together. Part of that is wording: early entries say "crash" or "panic"
 without naming the cause, and the classifier can only read the words.
 
@@ -130,6 +139,7 @@ characters.
 
 - 2003-09-24, [3.2/019](https://www.openbsd.org/errata32.html#pfnorm), labelled security: Three cases of potential access to freed memory have been found in pf(4) . At least one of them could be used to panic pf with active scrub rules remotely.
 - 2004-02-05, [3.3/015](https://www.openbsd.org/errata33.html#sysvshm), labelled security: A reference counting bug exists in the shmat(2) system call that could be used by an attacker to write to kernel memory under certain circumstances.
+- 2017-08-03, [6.0/029](https://www.openbsd.org/errata60.html#p029_sigio), labelled reliability: A SIGIO-related use-after-free can occur in two drivers.
 - 2018-02-02, [6.1/036](https://www.openbsd.org/errata61.html#p036_etherip), labelled security: If the EtherIP tunnel protocol was disabled, IPv6 packets were not discarded properly. This causes a double free in the kernel.
 - 2018-04-21, [6.3/004](https://www.openbsd.org/errata63.html#p004_gif), labelled security: In the gif(4) interface, use the specified protocol for IPv6, plug a mbuf leak and avoid a use after free.
 - 2021-01-13, [6.8/012](https://www.openbsd.org/errata68.html#p012_carp), labelled reliability: Use of bpf(4) on a carp interface could result in a use after free error.
@@ -147,13 +157,13 @@ characters.
 - 2026-12-03, [7.9/065](https://www.openbsd.org/errata79.html#p065_pfkeyunref), labelled security: pf(4) leaked or used a freed state key when inserting a NAT state.
 - 2026-12-10, [7.9/068](https://www.openbsd.org/errata79.html#p068_pfscrub), labelled security: Fix use-after-free in pf(4) tcp scrub rules.
 
-Eleven of the eighteen are dated July 2026 or later.
+Eleven of the nineteen are dated July 2026 or later.
 
 ## 5. Kernel memory-safety fixes labelled reliability
 
-Among distinct kernel entries classified as lifetime or bounds errors, 40
-are labelled security and 22 are labelled reliability. Examples of the
-second group, in the errata's own words:
+Among distinct kernel entries classified as lifetime or bounds errors, 40 are
+labelled security and 25 are labelled reliability. Examples of the second
+group, in the errata's own words:
 
 - [3.3/002](https://www.openbsd.org/errata33.html#semget) (2003): "An improper bounds check in the semget(2) system
   call can allow a local user to cause a kernel panic."
@@ -185,7 +195,7 @@ the "tmppath" promise, and the isakmpd(8) clean-up.
 | 2016-03-16 | [5.9/003](https://www.openbsd.org/errata59.html#p003_pledge) | reliability | Wrong path processing in `pledge_namei()` terminated pledged programs | [8e928e0dc5](https://github.com/openbsd/src/commit/8e928e0dc5a7c936a60c76cc0da3c2de10b6f990) (2016-03-13), by change |
 | 2019-01-27 | [6.4/013](https://www.openbsd.org/errata64.html#p013_unveil) | security | "The unveil() system call can leak memory." | [9f533da5a0](https://github.com/openbsd/src/commit/9f533da5a0879a41ca9dfff3fabe43f9d3ae2c20) (2019-01-21), cites |
 | 2023-11-21 | [7.4/003](https://www.openbsd.org/errata74.html#p003_patch) | reliability | patch(1) with an explicit patch file failed because of "overeager unveil(2) restrictions" | [111e0f2c1e](https://github.com/openbsd/src/commit/111e0f2c1ef30bf25ee5a15c0939396c0bbad946) (2023-10-25), cites |
-| 2025-07-01 | [7.7/008](https://www.openbsd.org/errata77.html#p008_pledge) | security | An ioctl that pledge lets through could crash the kernel when called on something that is not a file | [948e6e0c52](https://github.com/openbsd/src/commit/948e6e0c521884ee0bda5da1c83d4ba4d52268e1) (2025-06-29), cites |
+| 2025-07-01 | [7.7/008](https://www.openbsd.org/errata77.html#p008_pledge) | reliability | An ioctl that pledge lets through could crash the kernel when called on something that is not a file | [948e6e0c52](https://github.com/openbsd/src/commit/948e6e0c521884ee0bda5da1c83d4ba4d52268e1) (2025-06-29), cites |
 | 2026-02-27 | [7.8/015](https://www.openbsd.org/errata78.html#p015_tmppath) | security | Userland stops using the pledge promise "tmppath" before the kernel removes it | not searched |
 | 2026-02-27 | [7.8/016](https://www.openbsd.org/errata78.html#p016_pledge_sysctl) | security | The message logged for a sysctl blocked by pledge raced inside pty(4) | [86eebbd0ab](https://github.com/openbsd/src/commit/86eebbd0ab27175dcb4cd3415f2177ed890c87d3) (2026-02-09), confirmed by the [stable-branch notice](https://marc.info/?l=openbsd-cvs&m=177222743015556) |
 | 2026-03-04 | [7.7/024](https://www.openbsd.org/errata77.html#p024_pledgepaths) | security | The pledge rule that permits certain libc paths made stricter | not searched |
@@ -277,10 +287,9 @@ nothing to it.
 
 These are observations for whoever writes the plans. None is a decision.
 
-1. **Do not triage upstream errata by label.** Section 5: kernel overflows
-   and use-after-free fixes are labelled reliability about a third of the
-   time. A derived system that tracks OpenBSD would take every kernel
-   erratum.
+1. **Do not triage upstream errata by label.** Section 5: kernel overflows and
+   use-after-free fixes are labelled reliability more than a third of the
+   time. A derived system that tracks OpenBSD would take every kernel erratum.
 2. **Expect the rate to stay high.** Section 2: 2026 has more than twice
    the entries of any year since 2001. A process sized for three errata a
    month meets twenty.
