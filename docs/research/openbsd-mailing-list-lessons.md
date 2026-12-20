@@ -204,8 +204,8 @@ since 2.0.
   refuses unnamed robots, and allows named ones (the user-directed Claude
   agent among them) everything except search and author queries, with one
   second between requests; www.mail-archive.com and www.openwall.com allow
-  message pages; ftp.openbsd.org refuses all robots, so errata patch files
-  were not fetched.
+  message pages; ftp.openbsd.org refuses all robots; the errata
+  patches were fetched on 2026-12-20 with the maintainer's permission.
 - Continue with `bugs@`, `tech@`, `announce@`, and source-changes by targeted
   queries, not blanket crawling. Archive and commit material are distinct
   evidence; retain exact links and mark uncertain conclusions.

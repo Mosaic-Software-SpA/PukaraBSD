@@ -45,8 +45,10 @@ design decision; those are in the [plans index](../plans/README.md).
   branches, so the erratum's own commit is not in it. Two matches were
   confirmed through the commit notices on marc.info, where the stable-branch
   notice names the erratum file.
-- **Not read.** The patch files themselves, on `ftp.openbsd.org`, whose
-  robots file refuses all automated fetching.
+- **Patch files.** On 2026-12-20 the maintainer allowed fetching them from
+  `ftp.openbsd.org`, whose robots file refuses automated access: 60 requests
+  for one archive per release, three seconds apart. Section 9 compares them
+  with the main branch.
 
 ## 1. How many, and how they were labelled
 
@@ -196,15 +198,15 @@ the "tmppath" promise, and the isakmpd(8) clean-up.
 | 2019-01-27 | [6.4/013](https://www.openbsd.org/errata64.html#p013_unveil) | security | "The unveil() system call can leak memory." | [9f533da5a0](https://github.com/openbsd/src/commit/9f533da5a0879a41ca9dfff3fabe43f9d3ae2c20) (2019-01-21), cites |
 | 2023-11-21 | [7.4/003](https://www.openbsd.org/errata74.html#p003_patch) | reliability | patch(1) with an explicit patch file failed because of "overeager unveil(2) restrictions" | [111e0f2c1e](https://github.com/openbsd/src/commit/111e0f2c1ef30bf25ee5a15c0939396c0bbad946) (2023-10-25), cites |
 | 2025-07-01 | [7.7/008](https://www.openbsd.org/errata77.html#p008_pledge) | reliability | An ioctl that pledge lets through could crash the kernel when called on something that is not a file | [948e6e0c52](https://github.com/openbsd/src/commit/948e6e0c521884ee0bda5da1c83d4ba4d52268e1) (2025-06-29), cites |
-| 2026-02-27 | [7.8/015](https://www.openbsd.org/errata78.html#p015_tmppath) | security | Userland stops using the pledge promise "tmppath" before the kernel removes it | not searched |
+| 2026-02-27 | [7.8/015](https://www.openbsd.org/errata78.html#p015_tmppath) | security | Userland stops using the pledge promise "tmppath" before the kernel removes it | [bdbab32688](https://github.com/openbsd/src/commit/bdbab326880b3548426b015e189d94c2602edcf0) (2026-02-23), part of the patch |
 | 2026-02-27 | [7.8/016](https://www.openbsd.org/errata78.html#p016_pledge_sysctl) | security | The message logged for a sysctl blocked by pledge raced inside pty(4) | [86eebbd0ab](https://github.com/openbsd/src/commit/86eebbd0ab27175dcb4cd3415f2177ed890c87d3) (2026-02-09), confirmed by the [stable-branch notice](https://marc.info/?l=openbsd-cvs&m=177222743015556) |
-| 2026-03-04 | [7.7/024](https://www.openbsd.org/errata77.html#p024_pledgepaths) | security | The pledge rule that permits certain libc paths made stricter | not searched |
+| 2026-03-04 | [7.7/024](https://www.openbsd.org/errata77.html#p024_pledgepaths) | security | The pledge rule that permits certain libc paths made stricter | [afd18cc2b3](https://github.com/openbsd/src/commit/afd18cc2b31ac8698af53366d0d3b9ef5f9bfa11) (2026-03-02) and [c883e836f4](https://github.com/openbsd/src/commit/c883e836f48a8ca9ee3be9de6ebf4b36751f2196) (2026-02-26) |
 | 2026-03-04 | [7.7/025](https://www.openbsd.org/errata77.html#p025_unveil_mount) | security | "unveil(2) traversals could misbehave crossing mountpoints." | [b85dd4aff9](https://github.com/openbsd/src/commit/b85dd4aff9bc3043b3d37b030387f5ece8c2c5b9) (2026-03-03), cites |
 | 2026-03-10 | [7.8/021](https://www.openbsd.org/errata78.html#p021_calendar) | reliability | calendar(1) rebuilt without "tmppath"; "The calendar binary was missing from previous syspatch." | see section 8 |
-| 2026-03-15 | [7.7/028](https://www.openbsd.org/errata77.html#p028_recvfd) | security | The "recvfd" promise should not kill a process that receives a bad descriptor | not searched |
+| 2026-03-15 | [7.7/028](https://www.openbsd.org/errata77.html#p028_recvfd) | security | The "recvfd" promise should not kill a process that receives a bad descriptor | [7ed008f956](https://github.com/openbsd/src/commit/7ed008f9564d36435bd789cd2da574d6a032ea7a) (2026-03-13) |
 | 2026-03-19 | [7.8/023](https://www.openbsd.org/errata78.html#p023_calendar) | reliability | "calendar(1) could not send mail due to missing unveil." | [a40e44c682](https://github.com/openbsd/src/commit/a40e44c6827aaf0fdd43dce38f0034961eff65fc) (2026-03-16) |
-| 2026-08-22 | [7.8/047](https://www.openbsd.org/errata78.html#p047_nipledge) | reliability | A race in the pledge path check could panic the kernel | not searched |
-| 2026-11-05 | [7.9/044](https://www.openbsd.org/errata79.html#p044_unveil) | reliability | "With unveil(2), an obscure filesystem use could lock the kernel." | not searched |
+| 2026-08-22 | [7.8/047](https://www.openbsd.org/errata78.html#p047_nipledge) | reliability | A race in the pledge path check could panic the kernel | [ae3832a137](https://github.com/openbsd/src/commit/ae3832a137130ad6d04943c9a0018d26e52dad76) (2026-08-15) |
+| 2026-11-05 | [7.9/044](https://www.openbsd.org/errata79.html#p044_unveil) | reliability | "With unveil(2), an obscure filesystem use could lock the kernel." | [75aeab2820](https://github.com/openbsd/src/commit/75aeab2820349d6c0d785c1c1bd3a4271a8f83a9) (2026-11-04) |
 
 - Six entries in twenty years (2006 to 2025), then eleven in 2026, nine of
   them in the table.
@@ -283,6 +285,62 @@ nothing to it.
 - **A reintroduced overflow**, in the oldest pages: [2.3/009](https://www.openbsd.org/errata23.html#resolver) says a
   buffer overflow in the resolver "was re-introduced accidentally".
 
+## 9. Every patch compared with the main branch
+
+Added on 2026-12-20. A script took the lines each patch adds and removes and
+looked for the same lines in main-branch commits to the same files, from 150
+days before the erratum to 45 days after. The result for each erratum is in
+[openbsd-errata-commits.tsv](openbsd-errata-commits.tsv): the share of the
+patch's lines found, and the commits they were found in.
+
+| Releases | Errata compared | At least 90% found | 60 to 89% | 30 to 59% | Less |
+|---|---|---|---|---|---|
+| 2.2 to 2.9 | 122 | 92 | 9 | 2 | 19 |
+| 3.0 to 3.9 | 246 | 206 | 19 | 8 | 13 |
+| 4.0 to 4.9 | 124 | 104 | 7 | 4 | 9 |
+| 5.0 to 5.9 | 181 | 128 | 22 | 5 | 26 |
+| 6.0 to 6.9 | 324 | 269 | 19 | 9 | 27 |
+| 7.0 to 7.9 | 326 | 272 | 19 | 14 | 21 |
+| 8.0 | 32 | 29 | 1 | 0 | 2 |
+| All | 1,355 | 1,100 | 96 | 42 | 117 |
+
+- **How good the matches are.** Of the 21 errata matched by a reader in
+  sections 6 and 7, the script found the same commit for 19 and none for the
+  other two (5.9/003 and 7.2/015, where the stable branch got a different
+  change). One of the 19, 6.7/011, the reader had first failed to find. In a
+  random sample of 55 from the first version's 90% group, 54 commits fitted
+  their erratum; the other (3.2/016) imports a whole new sendmail version and
+  names a different flaw. Below 90% a match may be only one part of the fix.
+- **Not compared:** patches to X11 and other trees that are not in the clone,
+  errata without a date or a patch, and release 2.1, whose archive does not
+  exist. Commits after 2026-11-30 are not in the clone.
+
+### The fix is public before the erratum
+
+The time from the main-branch commit to the erratum, for errata that match one
+commit with at least 90% of their lines. An erratum issued for two releases
+counts once, from its earliest date. No wait longer than 150 days can show.
+
+| Errata of | Label | Errata | Median | Three in four within | Longest | 7 days or more |
+|---|---|---|---|---|---|---|
+| 2018 to 2025 | security | 86 | 1 day | 3 days | 41 days | 10 |
+| 2018 to 2025 | reliability | 97 | 6 days | 13 days | 71 days | 45 |
+| 2026 | security | 35 | 8 days | 12 days | 36 days | 19 |
+| 2026 | reliability | 23 | 6 days | 11 days | 16 days | 11 |
+
+- In 2026 half of these security fixes were readable in the public source for
+  eight days or more before users of a release had a patch. All 35 matches
+  were checked by hand. With the errata that need several commits, counted
+  from the last of them, the medians are 8.5 days for 2026 and 2 days for
+  2018 to 2025.
+- The wait is longer in the second half of the year (median 9 days, 26
+  errata) than in the first (3 days, 9 errata). The errata of that half come
+  in batches, several on one date, so a fix waits for the next batch. That is
+  a reading of the dates; no statement by the project was looked for.
+- The two longest of 2026 are both use-after-free or stale-state faults in
+  pf(4): [7.9/068](https://www.openbsd.org/errata79.html#p068_pfscrub), 36 days after [a618131867](https://github.com/openbsd/src/commit/a61813186729406f5717b1a1365caed753018493) (2026-11-04), and
+  [7.9/065](https://www.openbsd.org/errata79.html#p065_pfkeyunref), 22 days after [f27c44dee2](https://github.com/openbsd/src/commit/f27c44dee25dd1468ed50ea2e74c7f324a3054d6) (2026-11-11).
+
 ## Suggestions for the plans (none decided)
 
 These are observations for whoever writes the plans. None is a decision.
@@ -304,17 +362,19 @@ These are observations for whoever writes the plans. None is a decision.
    and the summary line are not reliable pointers to the file.
 6. **Treat the confinement code as attack surface of its own.** Section 6:
    the checking code has had its own overflows, leaks and races since 2006.
+7. **Say which publication starts the clock.** Section 9: the target times of
+   [plan 24](../plans/24-vulnerability-response.md) run "from upstream's
+   publication". In 2026 the fix was public a median of eight days before the
+   erratum. Counting from the erratum leaves those days out of the count;
+   counting from the commit means judging upstream's commits ourselves, daily.
 
 ## Not covered
 
 - Releases before 2.0 have no errata pages.
-- The patch files were not read, so nothing here says how large a fix was.
 - Component and class counts carry the classifier error stated above.
-- Only 21 errata were matched to commits, chosen by keyword from kernel
-  entries after 2016; 4 of the 21 matches are marked by change only and one
-  uncertain. Errata before 2016 were not matched, except the two systrace
-  entries.
-- Whether an erratum's stable-branch change equals the main-branch commit
-  was confirmed for two entries only.
-- Six of the 2026 sandboxing errata were not matched to commits here; the
-  first-pass findings cover several of them.
+- The matches of section 9 rest on changed lines, not on reading: except for
+  the samples and the 2026 security errata, nobody has compared the commit
+  message with the erratum.
+- 117 errata have no usable match, and 138 only a partial one.
+- What a patch changes was not studied further: nothing here says whether the
+  fix in the stable branch is complete.

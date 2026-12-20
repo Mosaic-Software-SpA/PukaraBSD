@@ -366,5 +366,6 @@ base tools under a fuzzer with them enabled.
   links 17 kernel notices of 2020 to 2025. Release announcements
   for OpenSSH, LibreSSL, OpenBGPD, OpenSMTPD and rpki-client (about 240) were
   not read.
-- The errata patch files. The errata pages of every release are on disk (see
+- The errata patch files, at the time; they were compared with the main branch
+  on 2026-12-20 (see the errata history). The errata pages of every release are on disk (see
   the handoff), but only the entries cited above were read.

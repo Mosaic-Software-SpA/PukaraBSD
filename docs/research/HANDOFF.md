@@ -53,8 +53,9 @@ month or year has been exhaustively reviewed: the two passes of 2026-12-15 read 
   www.openwall.com, mail-index.netbsd.org, api.osv.dev and cveawg.mitre.org answer. Robots
   files as read then: marc.info refuses unnamed robots and allows named ones, the
   user-directed Claude agent among them, everything but search (`s=`) and author (`a=`)
-  queries, with a crawl delay of one second; ftp.openbsd.org refuses all robots, so the
-  errata patch files have not been fetched; www.mail-archive.com and www.openwall.com
+  queries, with a crawl delay of one second; ftp.openbsd.org refuses all robots; on
+  2026-12-20 the maintainer allowed fetching the errata patches from it all the same (60
+  requests, one archive per release, three seconds apart); www.mail-archive.com and www.openwall.com
   allow message pages. All requests so far were sequential, three seconds apart: about 440
   to marc.info and five elsewhere by 2026-12-15, and about 270 more to marc.info for the
   audit of 2026-12-18, and about 200 more for the links of the `tech@` pass on 2026-12-20, with
@@ -148,9 +149,12 @@ Treat its scripts as untrusted reference code.
    is on disk, with marc.info used only to resolve links and fill gaps.
 2. Research incrementally and respectfully. Save findings with original message
    links, verified fix links where available, and precise uncertainty.
-3. Errata before 7.9 are classified (see the errata history). Still open: match more
-   errata to commits, since only 21 were, and run a `git log --grep` pass over a
-   commits-only clone. The errata pages of all 61 releases, 2.0 to 8.0, were saved on
+3. Errata before 7.9 are classified (see the errata history). Since 2026-12-20
+   1,355 errata are compared with the main branch by changed lines
+   ([table](openbsd-errata-commits.tsv), section 9 of the history): 1,100 match fully, 117
+   not at all. The patches and the scripts (`match.py`, `tsv.py`) are in the git-ignored
+   `build/errata-patches/`. Still open: a `git log --grep` pass over a commits-only clone
+   for fixes that never became errata. The errata pages of all 61 releases, 2.0 to 8.0, were saved on
    2026-12-15 from the `openbsd/www` mirror at commit `a57cd7d` into the git-ignored
    `build/www-errata/a57cd7d7c6911c87f67a9c2683df81d67d3d6cc4/`, so this needs no network.
    To match an erratum to its commit, read the commit notices on the commit list
