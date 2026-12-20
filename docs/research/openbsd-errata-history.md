@@ -341,9 +341,10 @@ counts once, from its earliest date. No wait longer than 150 days can show.
   pf(4): [7.9/068](https://www.openbsd.org/errata79.html#p068_pfscrub), 36 days after [a618131867](https://github.com/openbsd/src/commit/a61813186729406f5717b1a1365caed753018493) (2026-11-04), and
   [7.9/065](https://www.openbsd.org/errata79.html#p065_pfkeyunref), 22 days after [f27c44dee2](https://github.com/openbsd/src/commit/f27c44dee25dd1468ed50ea2e74c7f324a3054d6) (2026-11-11).
 
-## Suggestions for the plans (none decided)
+## Suggestions for the plans
 
-These are observations for whoever writes the plans. None is a decision.
+These are observations for whoever writes the plans. None is a decision,
+except where one is named.
 
 1. **Do not triage upstream errata by label.** Section 5: kernel overflows and
    use-after-free fixes are labelled reliability more than a third of the
@@ -365,8 +366,7 @@ These are observations for whoever writes the plans. None is a decision.
 7. **Say which publication starts the clock.** Section 9: the target times of
    [plan 24](../plans/24-vulnerability-response.md) run "from upstream's
    publication". In 2026 the fix was public a median of eight days before the
-   erratum. Counting from the erratum leaves those days out of the count;
-   counting from the commit means judging upstream's commits ourselves, daily.
+   erratum. Decided on 2026-12-20: from the erratum (decision HE).
 
 ## Not covered
 
