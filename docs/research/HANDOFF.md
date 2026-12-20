@@ -1,6 +1,6 @@
 # PukaraBSD research handoff
 
-Research resumed on 2026-11-30; last updated 2026-12-18. This file records what has been
+Research resumed on 2026-11-30; last updated 2026-12-20. This file records what has been
 researched, what could not be reached, and what remains. Design decisions are in the
 [plans index](../plans/README.md), not here.
 
@@ -15,8 +15,8 @@ message; always link original sources for findings. The upstream index is
 Respect archive servers: use sequential, conservative direct requests, check applicable
 robots and terms, honor rate limits and `Retry-After`, and back off or stop on errors. No
 month or year has been exhaustively reviewed: the two passes of 2026-12-15 read 746 of the
-980 `bugs@` threads a keyword filter marked, out of about 18,600 on disk, and nothing of
-`tech@` or `misc@`.
+980 `bugs@` threads a keyword filter marked, out of about 18,600 on disk, and the pass of
+2026-12-20 read 395 of 33,780 `tech@` threads. Nothing of `misc@` has been read.
 
 ## Research and limitations
 
@@ -37,6 +37,12 @@ month or year has been exhaustively reviewed: the two passes of 2026-12-15 read 
   input, and how reports were handled, including the machine-found reports of 2026. One
   follow-up it cites (Gmane `bugs@` 42274, sent 2026-12-15) was still not on marc.info on
   2026-12-18; add its link with `build/mail-triage/pass2/resolve.py` when it appears.
+- [Design discussions on tech@](openbsd-tech-list-pass.md) (2026-12-20): 311 cases (395
+  threads, 3,133 messages) from 2002 to 2026, picked by subject from 3,107 marked threads.
+  It covers what pledge and unveil are for and which extensions were refused, how exploit
+  mitigations were argued and rolled out, privilege tools, signing and updates, the
+  parallel kernel, the hypervisor boundary, daemons, and how reports and machine-written
+  code were handled, with twelve suggestions for the plans, none decided.
 - [Errata history](openbsd-errata-history.md) (2026-12-15): all 61 errata
   pages, 2.0 to 8.0, counted by label, year, component and defect class with
   a keyword classifier whose measured error is stated; the sandboxing
@@ -51,7 +57,8 @@ month or year has been exhaustively reviewed: the two passes of 2026-12-15 read 
   errata patch files have not been fetched; www.mail-archive.com and www.openwall.com
   allow message pages. All requests so far were sequential, three seconds apart: about 440
   to marc.info and five elsewhere by 2026-12-15, and about 270 more to marc.info for the
-  audit of 2026-12-18, with no error or rate-limit answer. marc.info's `?i=MESSAGE-ID`
+  audit of 2026-12-18, and about 200 more for the links of the `tech@` pass on 2026-12-20, with
+  no error or rate-limit answer. marc.info's `?i=MESSAGE-ID`
   lookup redirects to the permanent link, but not for messages before about 2004; those
   have to be found through the month and thread listings. GitHub (API, git transport and
   raw.githubusercontent.com) works only while the sandbox holds a valid GitHub App token;
@@ -160,9 +167,12 @@ Treat its scripts as untrusted reference code.
    the mirror and build the links. The second pass has the same layout in
    `build/mail-triage/pass2/` (older threads) and `build/mail-triage/pass2/new/` (2018 to
    2026), with `resolve.py` for the marc.info lookups. Still unread: 234 marked `bugs@`
-   threads after October 2018 (none before), the release announcements, and all of
-   `tech@`. The Gmane fetch restarted on 2026-12-15 finished `bugs@` (articles 1 to
-   42278), and `tech@` on 2026-12-16 (107,273 articles, 450 to 111334). `tech@` is not
-   indexed yet; `pass2/index2.py` does that.
+   threads after October 2018 (none before), the release announcements, and 2,743 of the
+   3,107 marked `tech@` threads. The Gmane fetch restarted on 2026-12-15 finished `bugs@` (articles 1 to
+   42278), and `tech@` on 2026-12-16 (107,273 articles, 450 to 111334). `tech@` was
+   indexed on 2026-12-20 in the git-ignored `build/mail-triage/tech/`: the article index
+   (`idx.jsonl`), the reply threads (`threads.json`), the marked threads (`cand.json`, made
+   by `triage.py`), the cases read (`cases.json`), the readers' reports (`out/`), the
+   objections to the draft (`chk/`) and the template the document is generated from.
 4. Update relevant plans and suggestions where evidence warrants it, validate
    documentation and publish as appropriate.

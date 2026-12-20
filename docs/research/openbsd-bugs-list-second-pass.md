@@ -605,8 +605,8 @@ These are observations for whoever writes the plans. None is a decision.
 
 - 234 marked threads from 2018 to 2026, and all unmarked threads. The keyword
   filter misses reports that describe a security problem in other words.
-- `tech@`, `misc@` and the commit list, except the commit notices cited in
-  the errata history.
+- `misc@` and the commit list, except the commit notices cited in the errata
+  history. `tech@` has [its own document](openbsd-tech-list-pass.md).
 - Fixes in the ports and X11 trees, and fixes after 2026-11-30.
 - Whether "no reply in the mirror" means no reply at all: developers also
   answer off-list, and Gmane's copy can miss messages.
