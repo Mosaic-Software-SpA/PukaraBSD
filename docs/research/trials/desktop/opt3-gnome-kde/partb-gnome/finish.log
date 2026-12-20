@@ -1,0 +1,27 @@
+vmslot: slot 0 taken after 0s by 75333: python3 scripts/trials/desk-heavy/hostclass.py finish gnome
+hostclass.py: image layer kept as build/trials/desk-heavy/build/work/hostclass/gnome/pre-finish.qcow2
+hostclass.py: finish: booted (shell after 16 s)
+== 19:51:18 list
+LIST VERIFIES in the guest:     3918 lines
+== 19:51:18 schg
+chflags schg on     2999 new paths (xargs exit 0), missing 0
+check-immutable exit 0: immutable files: 3918, all on the verification list
+== 19:51:31 user
+uid=1000(desk) gid=1000(desk) groups=1000(desk)
+login class staff
+== 19:51:31 services
+
+# No relinking of libraries and programs at boot. Decision U wants relinked
+# No sound server on a system without sound.
+# PukaraBSD alpha defaults (site set). See /etc/pukara/release.
+# does not exist yet; an unsigned relinked libc would not be on the list for
+# files signed with a key in the machine's TPM, which needs a driver that
+# load-time verification, and nothing would run.
+library_aslr=NO
+pkg_scripts=messagebus
+sndiod_flags=NO
+sshd_flags=NO
+xenodm_flags=
+== 19:51:32 done
+HOSTCLASS-FINISH-OK
+hostclass.py: finish: exit 0; out build/trials/desk-heavy/build/work/hostclass/gnome/finish-out; console build/trials/desk-heavy/build/logs/session-*hc-finish*

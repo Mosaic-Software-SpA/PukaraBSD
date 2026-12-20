@@ -1,0 +1,162 @@
+vmslot: slot 0 taken after 0s by 75477: env DESK_LABEL=gnome python3 scripts/trials/desk-heavy/session.py
+[     40 s] booted: ['sr0a:/bsd', 'shell after 40 s']
+[     42 s] $ rm -rf /tmp/pkr-in; mkdir -p /tmp/pkr-in && tar xf /dev/rsd1c -C /tmp/pkr-in && mkdir -p /mnt/pkr-ou
+MOUNTS-OK
+[exit 0]
+[     54 s] $ sysctl kern.securelevel; /usr/pukara/bin/pukara-kctl vexec-status; wc -l </etc/pukara/vexec.manifest
+kern.securelevel=2
+mode=enforce hashes=3764 refused=0
+    3918
+check_quotas cron dhcpleased messagebus ntpd pf pflogd resolvd slaacd smtpd syslogd xenodm 
+efifb0 at mainbus0: 1360x768, 32bpp
+wsdisplay0 at efifb0 mux 1
+wsdisplay0: screen 0-5 added (std, vt100 emulation)
+vexec: mode 2, 3764 hashes listed
+_dbus    52718 /usr/local/bin/dbus-daemon --system
+root      4351 /usr/X11R6/bin/xenodm
+_x11     37940 /usr/X11R6/bin/X :0 vt05 -auth /etc/X11/xenodm/authdir/authfiles
+root     22316 X: [priv] (Xorg)
+root     51596 xenodm: :0 (xenodm)
+[exit 0]
+[     54 s] $ echo "mark: $(/usr/pukara/bin/pukara-kctl vexec-status); vexec lines in dmesg: $(dmesg | grep -c 've
+mark: mode=enforce hashes=3764 refused=0; vexec lines in dmesg: 1
+[exit 0]
+[     54 s] before H3: mark: mode=enforce hashes=3764 refused=0; vexec lines in dmesg: 1
+[     54 s] $ PKR_IN=/tmp/pkr-in/in PKR_OUT=/mnt/pkr-out sh /tmp/pkr-in/in/h3.sh 2>&1; sync
+before: mode=enforce hashes=3764 refused=0
+== the listed original (positive control)
+ed48f5d0efc8c827a9c7eefe6b15bd06
+exit 0
+== an exact copy that can change
+/tmp/pkr-in/in/h3.sh[6]: /usr/pukara/test-work/copy: Operation not permitted
+exit 1
+== a changed copy, immutable, not listed
+/tmp/pkr-in/in/h3.sh[7]: /usr/pukara/test-work/mod: Operation not permitted
+exit 1
+after: mode=enforce hashes=3764 refused=2
+vexec: mode 2, 3764 hashes listed
+vexec: refused exec of /usr/pukara/test-work/copy by sh[62716] uid 0: not immutable
+vexec: refused exec of /usr/pukara/test-work/mod by sh[14492] uid 0: not listed, sha256 b5ddf3878c837bfef7de66e5f15e8f648dd7e3e3d3db168814bcaea7444d9c60
+[exit 0]
+[     54 s] $ echo "mark: $(/usr/pukara/bin/pukara-kctl vexec-status); vexec lines in dmesg: $(dmesg | grep -c 've
+mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[exit 0]
+[     54 s] after H3: mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[     55 s] $ echo "mark: $(/usr/pukara/bin/pukara-kctl vexec-status); vexec lines in dmesg: $(dmesg | grep -c 've
+mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[exit 0]
+[     55 s] before H4: mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[     57 s] $ PKR_IN=/tmp/pkr-in/in PKR_OUT=/mnt/pkr-out sh /tmp/pkr-in/in/h4.sh 2>&1; sync
+upsPkHelper.Mechanism" "org.freedesktop.ConsoleKit" 
+== system services: user and program
+org.freedesktop.Accounts: User=root Exec=/usr/local/libexec/accounts-daemon
+org.freedesktop.Avahi:  Exec=/bin/false
+org.freedesktop.ColorManager: User=_colord Exec=/usr/local/libexec/colord
+org.freedesktop.ConsoleKit: User=root Exec=/usr/local/sbin/console-kit-daemon --no-daemon
+org.freedesktop.GeoClue2: User=_geoclue Exec=/usr/local/libexec/geoclue
+org.freedesktop.PolicyKit1: User=root Exec=/usr/local/lib/polkit-1/polkitd --no-debug
+org.freedesktop.UPower: User=root Exec=/usr/local/libexec/upowerd
+org.opensuse.CupsPkHelper.Mechanism: User=root Exec=/usr/local/libexec/cups-pk-helper-mechanism
+== polkit actions
+pkaction exit 0
+actions: 42
+implicit any yes: org.freedesktop.accounts.change-own-user-data: 
+implicit active yes: 16
+== polkit rules
+--- /usr/local/share/polkit-1/rules.d/50-default.rules
+/* -*- mode: js; js-indent-level: 4; indent-tabs-mode: nil -*- */
+polkit.addAdminRule(function(action, subject) {
+    return ["unix-group:wheel"];
+});
+--- /usr/local/share/polkit-1/rules.d/10-openbsd-consolekit.rules
+/*
+ * These rules try to match OpenBSD default behavior.
+ * We enforce "local" and "active" because the same actions can be done with
+ * regular UNIX commands, so we assume this is for Desktop users only.
+ */
+/*
+ * Allow members of the _shutdown group to shutdown and reboot without
+ * password authentication"
+ */
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.consolekit.system.stop" ||
+        action.id == "org.freedesktop.consolekit.system.stop-multiple-users" ||
+--- /usr/local/share/polkit-1/rules.d/org.freedesktop.upower.rules
+/* 
+ * Copyright (C) 2026 Kate Hsuan <hpa@redhat.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+--- /usr/local/share/polkit-1/rules.d/gnome-control-center.rules
+polkit.addRule(function(action, subject) {
+	if ((action.id == "org.freedesktop.locale1.set-locale" ||
+	     action.id == "org.freedesktop.locale1.set-keyboard" ||
+	     action.id == "org.freedesktop.ModemManager1.Device.Control" ||
+	     action.id == "org.freedesktop.hostname1.set-static-hostname" ||
+	     action.id == "org.freedesktop.hostname1.set-hostname" ||
+	     action.id == "org.gnome.controlcenter.datetime.configure") &&
+	    subject.local &&
+	    subject.active &&
+	    subject.isInGroup ("wheel")) {
+		    return polkit.Result.YES;
+	    }
+== root mechanisms and bus daemons running
+_dbus    52718 /usr/local/bin/dbus-daemon --system
+_polkitd 12804 /usr/local/lib/polkit-1/polkitd
+[exit 0]
+[     57 s] $ echo "mark: $(/usr/pukara/bin/pukara-kctl vexec-status); vexec lines in dmesg: $(dmesg | grep -c 've
+mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[exit 0]
+[     57 s] after H4: mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[     57 s] $ echo "mark: $(/usr/pukara/bin/pukara-kctl vexec-status); vexec lines in dmesg: $(dmesg | grep -c 've
+mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[exit 0]
+[     57 s] before H5: mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[     65 s] $ PKR_IN=/tmp/pkr-in/in PKR_OUT=/mnt/pkr-out sh /tmp/pkr-in/in/h5.sh 2>&1; sync
+== host, as desk (positive control): activatable system services
+string "org.freedesktop.DBus" string "org.freedesktop.UPower" string "org.freedesktop.GeoClue2" string "org.freedesktop.Avahi" string "org.freedesktop.PolicyKit1" string "org.freedesktop.ColorManager" string "org.freedesktop.Accounts" string "org.opensuse.CupsPkHelper.Mechanism" string "org.freedesktop.ConsoleKit" 
+== host, as desk (positive control): FindUserByName and SetRealName at accounts-daemon
+method return time=1796586762.139769 sender=:1.5 -> destination=:1.4 serial=10 reply_serial=2
+   object path "/org/freedesktop/Accounts/User1000"
+exit 0
+method return time=1796586762.656357 sender=:1.5 -> destination=:1.6 serial=16 reply_serial=2
+exit 0
+passwd after the host call: desk:set-from-host
+== cell 17, uid 1000: ListNames
+8
+exit 0
+== cell 18: FindUserByName at accounts-daemon (root)
+method return time=1796586765.801014 sender=:1.5 -> destination=:1.9 serial=20 reply_serial=2
+   object path "/org/freedesktop/Accounts/User1000"
+exit 0
+passwd before the cell call: desk:set-from-host
+== cell 19: SetRealName (polkit action change-own-user-data, allow_any yes)
+method return time=1796586766.001655 sender=:1.5 -> destination=:1.10 serial=25 reply_serial=2
+exit 0
+passwd after: desk:changed-from-cell-19
+== cell 20: CreateUser (user-administration, auth_admin)
+Error org.freedesktop.Accounts.Error.PermissionDenied: Authentication is required
+exit 1
+cellmade in passwd: 0
+== root mechanisms running now
+_dbus    52718 /usr/local/bin/dbus-daemon --system
+_polkitd 12804 /usr/local/lib/polkit-1/polkitd
+root     78342 /usr/local/libexec/accounts-daemon
+root     53785 /usr/local/sbin/console-kit-daemon
+[exit 0]
+[     65 s] $ echo "mark: $(/usr/pukara/bin/pukara-kctl vexec-status); vexec lines in dmesg: $(dmesg | grep -c 've
+mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[exit 0]
+[     65 s] after H5: mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[     65 s] $ echo "mark: $(/usr/pukara/bin/pukara-kctl vexec-status); vexec lines in dmesg: $(dmesg | grep -c 've
+mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+[exit 0]
+[     65 s] before H6: mark: mode=enforce hashes=3764 refused=2; vexec lines in dmesg: 3
+Terminated

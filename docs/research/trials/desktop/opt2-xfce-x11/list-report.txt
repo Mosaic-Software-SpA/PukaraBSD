@@ -1,0 +1,9 @@
+the list in place: 919 lines, 798 distinct hashes; verifies under build/trials/desk-xfce/build/test-keys/pukara-test-release.pub; identical to release/report/vexec.manifest
+candidates from the guest: 1420
+  accepted, hash held by the verified inputs for that path: 1420
+  accepted, same content as a verified input at another path: 0
+  unchanged release files: 0
+  refused: 0
+merged list: 2339 lines (+1420), 2204 distinct hashes (+1406); limit 65536
+list sha256: c2c8481bd8fd53575417104452f0cfaa9791e1b1584900f57cb3c6e4d4050ff5
+signature sha256: d639f4c8db7d277bc957984e753882f5f229ad980caa34e1c9c5e63058c7025a

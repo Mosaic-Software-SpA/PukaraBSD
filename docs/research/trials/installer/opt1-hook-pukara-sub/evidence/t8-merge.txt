@@ -1,0 +1,60 @@
+# T8: costs and merge of the installer hook (option 1). Made 2026-12-03T05:59:51Z on the host.
+
+## The patch against OpenBSD 8.0 distrib/miniroot
+$ git diff --no-index --stat (pristine 8.0 against patched)
+   {a => b}/distrib/miniroot/dot.profile |  2 +-
+   {a => b}/distrib/miniroot/install.sub | 38 +++++++++++++----------------------
+   2 files changed, 15 insertions(+), 25 deletions(-)
+hunks: 12 (install.sub 11, dot.profile 1)
+lines added: 15 (of them 2 comment lines, which the ramdisk's SCRIPT rule strips, and 2 blank); lines removed: 25
+
+## pukara.sub
+bytes 12033, lines 327, lines of code (no comment, no blank): 219
+functions it replaces in install.sub or install.md: start_cgiinfo  install_http  prep_root_mail  md_installboot  ask_root_sshd  md_congrats  
+functions of its own: pkr_key_ok  pkr_ask_keys  pkr_verify_sets  pkr_questions  
+
+## Merge with a later upstream: patch -p1 -F0 --dry-run
+$ cd <pristine 8.0, install.sub 1.1292> && patch -p1 -F0 --dry-run <patch
+  checking file distrib/miniroot/dot.profile
+  checking file distrib/miniroot/install.sub
+  exit 0
+$ cd <-current 5da2b32c6c8 2026-11-30, install.sub 1.1294> && patch -p1 -F0 --dry-run --verbose <patch
+  checking file distrib/miniroot/dot.profile
+  Hunk #1 succeeded at 94.
+  checking file distrib/miniroot/install.sub
+  Hunk #1 succeeded at 1769.
+  Hunk #2 succeeded at 1780.
+  Hunk #3 succeeded at 2242.
+  Hunk #4 succeeded at 2949.
+  Hunk #5 succeeded at 3019.
+  Hunk #6 succeeded at 3051.
+  Hunk #7 succeeded at 3118.
+  Hunk #8 succeeded at 3213.
+  Hunk #9 succeeded at 3281.
+  Hunk #10 FAILED at 3301.
+  Hunk #11 succeeded at 3682.
+  1 out of 11 hunks FAILED
+  exit 1 (patch's own status; the grep above only filters its output)
+$ the same with -F2
+  Hunk #10 FAILED at 3301.
+  1 out of 11 hunks FAILED
+$ diff 8.0 -current (install.sub)
+  2c2
+  < #	$OpenBSD: install.sub,v 1.1292 2026/09/19 19:52:10 dgl Exp $
+  ---
+  > #	$OpenBSD: install.sub,v 1.1294 2026/11/19 18:19:47 kn Exp $
+  234c234
+  < ( /usr/bin/mail -s '$_subject' root <$_ufn && rm $_ufn ) >/dev/null 2>&1 &
+  ---
+  > ( /usr/bin/mail -s $(quote "$_subject") root <$_ufn && rm $_ufn ) >/dev/null 2>&1 &
+  3315c3315
+  < 	sed -i "s#\(${_mp:-/} ffs rw\)#\1,wxallowed#" /tmp/i/fstab
+  ---
+  > 	sed -i "s#\( ${_mp:-/} ffs rw\)#\1,wxallowed#" /tmp/i/fstab
+
+## Functions pukara.sub replaces, 8.0 against -current (sha256 of each definition)
+  same     start_cgiinfo
+  same     install_http
+  CHANGED  prep_root_mail (a replaced function does not take upstream's change, and nothing says so)
+  same     ask_root_sshd
+  same     install.md (md_installboot, md_congrats)

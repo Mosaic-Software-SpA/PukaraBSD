@@ -1,0 +1,10 @@
+e3795b016c9b5aaa.b none swap sw
+e3795b016c9b5aaa.a / ffs rw 1 1
+e3795b016c9b5aaa.l /home ffs rw,nodev,nosuid,noexec 1 2
+e3795b016c9b5aaa.d /tmp ffs rw,nodev,nosuid,noexec 1 2
+e3795b016c9b5aaa.f /usr ffs rw,nodev 1 2
+e3795b016c9b5aaa.g /usr/X11R6 ffs rw,nodev 1 2
+e3795b016c9b5aaa.h /usr/obj ffs rw,nodev,nosuid 1 2
+e3795b016c9b5aaa.k /usr/local ffs rw,wxallowed,nodev 1 2
+e3795b016c9b5aaa.j /usr/src ffs rw,nodev,nosuid 1 2
+e3795b016c9b5aaa.e /var ffs rw,nodev,nosuid,noexec 1 2

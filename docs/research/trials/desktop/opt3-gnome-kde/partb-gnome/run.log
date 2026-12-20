@@ -1,0 +1,23 @@
+vmslot: slot 6 taken after 0s by 58028: python3 scripts/trials/desk-heavy/hostclass.py install gnome gnome
+hostclass.py: image layer kept as build/trials/desk-heavy/build/work/hostclass/gnome/pre-install.qcow2
+hostclass.py: install: booted (shell after 22 s)
+== 19:22:07 start
+kern.securelevel=0
+mode=off hashes=0 refused=0
+packages on the disk:      368
+== 19:22:08 relocate
+Filesystem     Size    Used   Avail Capacity  Mounted on
+/dev/sd4k      8.1G    144K    7.7G     1%    /usr/local
+/dev/sd4h      2.3G    144K    2.2G     1%    /usr/obj
+== 19:22:09 inventory-before
+regular files before:     9740
+== 19:22:16 xsets
+== 19:22:47 pkg_add
+ulimit -d: 134217728
+Filesystem  1K-blocks      Used     Avail Capacity  Mounted on
+/dev/sd4k     8495726       146   8070794     1%    /usr/local
+pkg_add exit 1 after 1230 s
+HOSTCLASS-INSTALL FAILED: pkg_add exit 1
+== 19:43:17 failed
+hostclass.py: install: exit 0; out build/trials/desk-heavy/build/work/hostclass/gnome/install-out; console build/trials/desk-heavy/build/logs/session-*hc-install*
+hostclass.py: install did not finish; the image layer can be restored from pre-install.qcow2

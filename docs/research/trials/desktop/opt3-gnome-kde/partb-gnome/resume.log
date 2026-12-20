@@ -1,0 +1,21 @@
+vmslot: slot 0 taken after 0s by 74316: env HOSTCLASS_TIMEOUT=2400 python3 scripts/trials/desk-heavy/hostclass.py resume gnome
+hostclass.py: install: booted (shell after 16 s)
+== 19:46:38 resume
+kern.securelevel=0
+regular files before (boot 1):     9740
+== 19:46:38 ldconfig
+1
+== 19:46:38 install-commands
+RERUN exit 0: /usr/local/bin/gtk-query-immodules-3.0 --update-cache
+RERUN exit 0: /usr/local/bin/gdk-pixbuf-query-loaders --update-cache
+RERUN exit 0: /usr/X11R6/bin/mkfontscale -- /usr/local/share/fonts/Adwaita /usr/local/share/fonts/noto
+RERUN exit 0: /usr/X11R6/bin/mkfontdir -- /usr/local/share/fonts/Adwaita /usr/local/share/fonts/noto
+RERUN exit 2: /usr/X11R6/bin/fc-cache
+quirks: NOT installed
+== 19:46:41 inventory-after
+new or changed files: 117584; hashed: 3918
+packages installed:      367
+78
+== 19:50:37 done
+HOSTCLASS-INSTALL-OK
+hostclass.py: install: exit 0; out build/trials/desk-heavy/build/work/hostclass/gnome/install-out; console build/trials/desk-heavy/build/logs/session-*hc-install*

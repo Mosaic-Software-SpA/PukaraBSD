@@ -1,0 +1,12 @@
+Filesystem     Size    Used   Avail Capacity  Mounted on
+/dev/sd4a      598M   98.2M    470M    18%    /
+/dev/sd4l      3.6G    2.0K    3.5G     1%    /home
+/dev/sd4d      844M   22.0K    802M     1%    /tmp
+/dev/sd4f      2.3G    514M    1.7G    23%    /usr
+/dev/sd4g      641M    2.0K    609M     1%    /usr/X11R6
+/dev/sd4h      2.3G    144K    2.2G     1%    /usr/local
+/dev/sd4k      8.1G    2.0K    7.7G     1%    /usr/obj
+/dev/sd4j      2.1G    2.0K    2.0G     1%    /usr/src
+/dev/sd4e      1.2G    6.2M    1.2G     1%    /var
+/dev/sd2c      511M    8.0K    511M     1%    /mnt/pkr-out
+/dev/sd3c      1.3G   1019M    277M    79%    /mnt/pkgs

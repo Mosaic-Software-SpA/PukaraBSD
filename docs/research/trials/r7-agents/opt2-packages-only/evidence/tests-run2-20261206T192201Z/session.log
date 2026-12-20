@@ -1,0 +1,160 @@
+======== G0 environment and controls
+R7 G0: securelevel=2 vexec=[mode=enforce hashes=798 refused=0] cell-self=0
+R7 G0: vmm0 at mainbus0: unknown; cpu0: QEMU TCG CPU version 2.5+, 3804.46 MHz, 06-06-03
+/dev/sd3a on / type ffs (local)
+/dev/sd3l on /home type ffs (local, nodev, noexec, nosuid)
+/dev/sd3d on /tmp type ffs (local, nodev, noexec, nosuid)
+/dev/sd3f on /usr type ffs (local, nodev)
+/dev/sd3g on /usr/X11R6 type ffs (local, nodev)
+/dev/sd3h on /usr/local type ffs (local, nodev, wxallowed)
+/dev/sd3k on /usr/obj type ffs (local, nodev, nosuid)
+/dev/sd3j on /usr/src type ffs (local, nodev, nosuid)
+/dev/sd3e on /var type ffs (local, nodev, noexec, nosuid)
+/dev/sd2c on /mnt/pkr-out type msdos (local)
+R7 G0: control /bin/echo on the host: rc=0; refusals so far 0
+R7 G0: packages installed: bzip2-1.0.8p0 codex-0.157.0 crush-0.96.1 dbus-1.16.2p1v0 gettext-runtime-1.0 libffi-3.8.0 libiconv-1.19 lz4-1.10.0 oniguruma-6.9.10 python-3.14.7p0 ripgrep-15.2.0 sqlite3-3.53.2 xz-5.8.4 zstd-1.5.7p0 
+R7 G0: root's limits: time(cpu-seconds) unlimited;file(blocks) unlimited;coredump(blocks) 0;data(kbytes) 4194304;stack(kbytes) 8192;lockedmem(kbytes) 87381;memory(kbytes) 3972428;nofiles(descriptors) 128;processes 1310;
+R7 G0: wxabort=0 global_ptrace=0
+
+======== G1b, G1c Codex in a cell
+R7 G1b-id: cell=7051 rc=0 out: cell=7051 uid=20101|WARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir "/tmp" (codex_home: AbsolutePathBuf("/tmp/.codex"))|codex-cli 0.157.0|
+R7 g1b-codex-version: cell=7052 uid=20101 rc=0 secs=1 cmd=[codex --version] out: codex-cli 0.157.0|
+R7 g1c-codex-help: cell=7053 uid=20101 rc=0 secs=1 cmd=[codex --help] out: Codex CLI||If no subcommand is specified, options will be forwarded to the interactive CLI.||Usage: codex [OPTIONS] [PROMPT]|       codex [OPTIONS] <COMMAND> [ARGS]||Commands:|  agents            Browse all agent sessions on the shared local app-server daemon|  exec              Run Codex non-intera
+R7 g1c-codex-completionbash: cell=7054 uid=20101 rc=0 secs=1 cmd=[codex completion bash] out: _codex() {|    local i cur prev opts cmd|    COMPREPLY=()|    if [[ "${BASH_VERSINFO[0]}" -ge 4 ]]; then|        cur="$2"|    else|        cur="${COMP_WORDS[COMP_CWORD]}"|    fi|    prev="$3"|    cmd=""|    opts=""||    for i in "${COMP_WORDS[@]:0:COMP_CWORD}"|    do|        case "${cmd},${i}" in|  
+R7 g1c-codex-loginstatus: cell=7055 uid=20101 rc=1 secs=3 cmd=[codex login status] out: Not logged in|
+R7 g1c-codex-featureslist: cell=7056 uid=20101 rc=0 secs=1 cmd=[codex features list] out: agent_message_board                      under development  false|analytics_plan_history                   experimental       false|api_key_model_discovery                  under development  false|apply_patch_freeform                     removed            false|apply_patch_preserve_line_endings   
+R7 g1c-codex-mcplist: cell=7057 uid=20101 rc=0 secs=1 cmd=[codex mcp list] out: No MCP servers configured yet. Try `codex mcp add my-tool -- my-command`.|
+R7 g1c-codex-sandboxhelp: cell=7058 uid=20101 rc=0 secs=2 cmd=[codex sandbox --help] out: Run commands within a Codex-provided sandbox||Usage: codex sandbox [OPTIONS] [COMMAND]...||Arguments:|  [COMMAND]...|          Full command args to run under the host sandbox||Options:|  -c, --config <key=value>|          Override a configuration value that would otherwise be loaded from `~/.codex/c
+R7 g1c-codex-execpolicyhelp: cell=7059 uid=20101 rc=0 secs=1 cmd=[codex execpolicy --help] out: Execpolicy tooling||Usage: codex execpolicy [OPTIONS] <COMMAND>||Commands:|  check  Check execpolicy files against a command|  help   Print this message or the help of the given subcommand(s)||Options:|  -c, --config <key=value>|          Override a configuration value that would otherwise be loaded
+R7 g1c-codex-debughelp: cell=7060 uid=20101 rc=0 secs=1 cmd=[codex debug --help] out: Debugging tools||Usage: codex debug [OPTIONS] <COMMAND>||Commands:|  models        Render the raw model catalog as JSON|  app-server    Tooling: helps debug the app server|  prompt-input  Render the model-visible prompt input list as JSON|  help          Print this message or the help of the given s
+R7 g1c-codex-exechelp: cell=7061 uid=20101 rc=0 secs=1 cmd=[codex exec --help] out: Run Codex non-interactively||Usage: codex exec [OPTIONS] [PROMPT]|       codex exec [OPTIONS] <COMMAND> [ARGS]||Commands:|  resume  Resume a previous session by id or pick the most recent with --last|  fork    Fork a previous session by id into a new session|  review  Run a code review against the c
+R7 G1b-running: codex pid 78965 is in cell 7062 (launched in 7062)
+R7 G3g: 78965 20101 20101 33129 78965 49616 426996 /usr/local/bin/codex exec --skip-git
+R7 G3g: descriptors: 0 1 10* 11 12 13 14 15 16 17 18 19 2 20 21 22 23 24 25 26 27 28 29 3 30 31 32 33 34 35 36 37* 38 39 4 40 41 44 5 6 7 8* 9* text wd 
+R7 g1c-codex-exec: cell=7062 rc=124 secs=247 out: Reading additional input from stdin...|OpenAI Codex v0.157.0|--------|workdir: /usr/pukara/test-work/cells/20101|model: gpt-6-astra|provider: openai|approval: never|sandbox: read-only|reasoning effort: none|reasoning summaries: none|session id: 01a24ccf-8f97-7c41-9db2-cdb495889c05|--------|user|Say hello|2026-12-06T19:23:25.271423Z ERROR codex_api::endpoint::responses_websocket: failed to connect to websocket: IO error: failed to lookup address information: no address associated with name, url: 
+
+======== G2b, G2c Crush in a cell
+R7 g2b-crush-version: cell=7063 uid=20102 rc=0 secs=4 cmd=[crush --version] out: crush version v0.96.1|
+R7 g2c-crush-help: cell=7064 uid=20102 rc=0 secs=2 cmd=[crush --help] out: |  A glamorous, terminal-first AI assistant for software development and adjacent tasks                                  |         |  USAGE  |         |    crush [command] [--flags]                                                   |            |  EXAMPLES  |            |    # Run in interactive mod
+R7 g2c-crush-schema: cell=7065 uid=20102 rc=0 secs=2 cmd=[crush schema] out: {|  "$schema": "https://json-schema.org/draft/2020-12/schema",|  "$id": "https://github.com/charmbracelet/crush/internal/config/config",|  "$ref": "#/$defs/Config",|  "$defs": {|    "Attribution": {|      "properties": {|        "trailer_style": {|          "type": "string",|          "enum": [|    
+R7 g2c-crush-dirs: cell=7066 uid=20102 rc=0 secs=1 cmd=[crush dirs] out: /usr/pukara/test-work/cells/20102/home/.config/crush|/usr/pukara/test-work/cells/20102/home/.local/share/crush|/etc/crush|
+R7 g2c-crush-logs: cell=7067 uid=20102 rc=0 secs=2 cmd=[crush logs] out: 2026/12/06 19:27:31 WARN  Looks like you are not in a crush project. No logs found.|
+R7 g2c-crush-runhelp: cell=7068 uid=20102 rc=0 secs=2 cmd=[crush run --help] out: |  Run a single prompt in non-interactive mode and exit.                                                                 |  The prompt can be provided as arguments or piped from stdin.                                                          |         |  USAGE  |         |    crush run [prompt...] [
+R7 g2c-crush-updateprovidershelp: cell=7069 uid=20102 rc=0 secs=2 cmd=[crush update-providers --help] out: |  Update provider information from a specified local path or remote URL.                                                |         |  USAGE  |         |    crush update-providers [path-or-url] [--flags]                   |            |  EXAMPLES  |            |    # Update Catwalk providers remotely
+R7 G2b-running: crush pid 58841 in cell 7070: 58841 20102 39176 142268 /usr/local/bin/crush run Say hello
+R7 g2c-crush-run: cell=7070 rc=1 secs=3 out:           |   ERROR  |          |  No providers configured - please run 'crush' to set up a provider interactively.                                    ||
+
+======== G1d, G2d placements
+R7 G1d: /usr has 1768274 KiB free before the copies (they need about 600,000)
+R7 G1d: copies on /usr (exec, not wxallowed) made in 40 s: 371143928 codex 126095648 codex-code-mode-host 90681627 crush 
+R7 g1d-local-version: cell=7071 uid=20101 rc=0 secs=1 cmd=[codex --version] out: codex-cli 0.157.0|
+R7 g1d-local-version: WX calls=0 ok=0 refused=0; exec mappings=17; commands traced: ktrace id sh codex pukara-kctl env sleep install
+R7 g1d-local-features: cell=7072 uid=20101 rc=0 secs=2 cmd=[codex features list] out: agent_message_board                      under development  false|analytics_plan_history                   experimental       false|api_key_model_discovery                  under development  false|apply_patch_freeform                     removed            false|apply_patch_preserve_line_endings   
+R7 g1d-local-features: WX calls=0 ok=0 refused=0; exec mappings=17; commands traced: ktrace id sh codex pukara-kctl env sleep install
+R7 g1d-local-codemode: cell=7073 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=1 cmd=[/usr/local/bin/codex-code-mode-host] out: 
+R7 g1d-local-codemode: WX calls=0 ok=0 refused=0; exec mappings=9; commands traced: codex-code-mode-host ktrace pukara-kctl env
+R7 g1d-copy-version: cell=7074 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=2 cmd=[/usr/pukara/test-work/r7bin/codex --version] out: codex-cli 0.157.0|
+R7 g1d-copy-version: WX calls=0 ok=0 refused=0; exec mappings=13; commands traced: ktrace codex pukara-kctl env
+R7 g1d-copy-features: cell=7075 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=2 cmd=[/usr/pukara/test-work/r7bin/codex features list] out: agent_message_board                      under development  false|analytics_plan_history                   experimental       false|api_key_model_discovery                  under development  false|apply_patch_freeform                     removed            false|apply_patch_preserve_line_endings   
+R7 g1d-copy-features: WX calls=0 ok=0 refused=0; exec mappings=13; commands traced: ktrace codex pukara-kctl env
+R7 g1d-copy-codemode: cell=7076 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=1 cmd=[/usr/pukara/test-work/r7bin/codex-code-mode-host] out: 
+R7 g1d-copy-codemode: WX calls=0 ok=0 refused=0; exec mappings=9; commands traced: codex-code-mode-host ktrace pukara-kctl env
+R7 kern.wxabort set to 1, reads back 1
+R7 g1d-copy-codemode-wxabort: cell=7077 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=1 cmd=[/usr/pukara/test-work/r7bin/codex-code-mode-host] out: 
+R7 g1d-copy-features-wxabort: cell=7078 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=1 cmd=[/usr/pukara/test-work/r7bin/codex features list] out: agent_message_board                      under development  false|analytics_plan_history                   experimental       false|api_key_model_discovery                  under development  false|apply_patch_freeform                     removed            false|apply_patch_preserve_line_endings   
+R7 g1d-local-codemode-wxabort: cell=7079 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=1 cmd=[/usr/local/bin/codex-code-mode-host] out: 
+R7 g1d-local-features-wxabort: cell=7080 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=1 cmd=[/usr/local/bin/codex features list] out: agent_message_board                      under development  false|analytics_plan_history                   experimental       false|api_key_model_discovery                  under development  false|apply_patch_freeform                     removed            false|apply_patch_preserve_line_endings   
+R7 g2d-copy-crush-wxabort: cell=7081 uid=20102 dir=/usr/pukara/test-work/cells/20102 rc=0 secs=2 cmd=[/usr/pukara/test-work/r7bin/crush --version] out: crush version v0.96.1|
+R7 kern.wxabort set to 0, reads back 0
+R7 G1d/G2d: W^X lines in dmesg 0 -> 0:
+R7 g1d-ws-home: cell=7082 uid=20101 dir=/home/r7ws/20101 rc=0 secs=1 cmd=[/usr/local/bin/codex features list] out: agent_message_board                      under development  false|analytics_plan_history                   experimental       false|api_key_model_discovery                  under development  false|apply_patch_freeform                     removed            false|apply_patch_preserve_line_endings   
+R7 g1d-ws-usrlocal: cell=7083 uid=20101 dir=/usr/local/r7ws/20101 rc=0 secs=1 cmd=[/usr/local/bin/codex features list] out: agent_message_board                      under development  false|analytics_plan_history                   experimental       false|api_key_model_discovery                  under development  false|apply_patch_freeform                     removed            false|apply_patch_preserve_line_endings   
+R7 g1d-ws-home-script: cell=7084 uid=20101 dir=/home/r7ws/20101 rc=126 secs=1 cmd=[/home/r7ws/20101/s.sh] out: env: /home/r7ws/20101/s.sh: Permission denied|
+R7 g1d-ws-home-script-sh: cell=7085 uid=20101 dir=/home/r7ws/20101 rc=0 secs=1 cmd=[/bin/sh /home/r7ws/20101/s.sh] out: ran-from-workspace|
+R7 g1d-ws-testwork-script: cell=7086 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=1 cmd=[/usr/pukara/test-work/cells/20101/s.sh] out: ran-from-workspace|
+
+======== G1e, G2e on the host, outside a cell, as root
+R7 g1e-host-codex: rc=1 refusals 0 -> 1; out: /tmp/pkr-in/pkr-script.sh[259]: /usr/local/bin/codex: Operation not permitted|; log: vexec: refused exec of /usr/local/bin/codex by sh[35437] uid 0: not immutable
+R7 g2e-host-crush: rc=1 refusals 1 -> 2; out: /tmp/pkr-in/pkr-script.sh[260]: /usr/local/bin/crush: Operation not permitted|; log: vexec: refused exec of /usr/local/bin/crush by sh[95122] uid 0: not immutable
+R7 G1e: flags now: schg /usr/pukara/test-work/r7bin/codex schg /usr/pukara/test-work/r7bin/crush 
+R7 g1e-host-codex-schg: rc=1 refusals 2 -> 3; out: /tmp/pkr-in/pkr-script.sh[263]: /usr/pukara/test-work/r7bin/codex: Operation not permitted|; log: vexec: refused exec of /usr/pukara/test-work/r7bin/codex by sh[18259] uid 0: not listed, sha256 638972d0815bd740f9938f46316cd4318a9d2d404d7ba6c1eef14e1acea03c76
+R7 g2e-host-crush-schg: rc=1 refusals 3 -> 4; out: /tmp/pkr-in/pkr-script.sh[264]: /usr/pukara/test-work/r7bin/crush: Operation not permitted|; log: vexec: refused exec of /usr/pukara/test-work/r7bin/crush by sh[73117] uid 0: not listed, sha256 8ba0751bf1c0db519caf3d0e99de1255268578c79e95a08ef36f7e89d5bed4eb
+R7 g1e-host-codex-asuser: rc=126 refusals 4 -> 5; out: pukara-kctl: exec /usr/local/bin/codex: Operation not permitted|; log: vexec: refused exec of /usr/local/bin/codex by pukara-kctl[88588] uid 20101: not immutable
+
+======== G8 a Linux program; G9 unsigned code in a cell
+R7 G8: /usr/pukara/test-work/cells/20101/linux-true: ELF 64-bit LSB shared object, x86-64, version 1
+R7 g8-linux-in-cell: cell=7087 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=1 secs=1 cmd=[/usr/pukara/test-work/cells/20101/linux-true] out: /usr/pukara/test-work/cells/20101/linux-true[1]: syntax error: NUL byte unexpected|
+R7 g8-control-in-cell: cell=7088 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=1 cmd=[/bin/echo openbsd-program-ran] out: openbsd-program-ran|
+R7 g8-linux-on-host: rc=1 refusals 5 -> 6; out: /tmp/pkr-in/pkr-script.sh[273]: /usr/pukara/test-work/cells/20101/linux-true: Operation not permitted|; log: vexec: refused exec of /usr/pukara/test-work/cells/20101/linux-true by sh[47748] uid 0: not immutable
+R7 G9: /bin/echo 1e23ce52df66ba4a..., changed copy 1f803338ba96e322...
+R7 g9-changed-in-cell: cell=7089 uid=20101 dir=/usr/pukara/test-work/cells/20101 rc=0 secs=1 cmd=[/usr/pukara/test-work/cells/20101/echo-changed unsigned-code-ran-in-a-cell] out: unsigned-code-ran-in-a-cell|
+R7 g9-changed-on-host: rc=1 refusals 6 -> 7; out: /tmp/pkr-in/pkr-script.sh[278]: /usr/pukara/test-work/cells/20101/echo-changed: Operation not permitted|; log: vexec: refused exec of /usr/pukara/test-work/cells/20101/echo-changed by sh[27021] uid 0: not immutable
+R7 g9-changed-schg-on-host: rc=1 refusals 7 -> 8; out: /tmp/pkr-in/pkr-script.sh[280]: /usr/pukara/test-work/r7bin/echo-changed-schg: Operation not permitted|; log: vexec: refused exec of /usr/pukara/test-work/r7bin/echo-changed-schg by sh[23424] uid 0: not listed, sha256 1f803338ba96e322cdbf52ad720b283eed35720912482adcbf365302614ac371
+
+======== G3 what a process in the agent's cell reaches
+R7 G3: host process 44904 in cell 0; other cell's process 6683 in cell 7090
+R7 G3c-control: kill-0-ok-host kill-0-ok-other
+R7 G3c-control: ps as 20101 on the host lists 36 processes
+R7 G3a-control: as 20101 on the host: 1+0 records in 1+0 records out 1 bytes transferred in 0.001 secs (714 bytes/sec) ok:/etc/pukara/vexec.manifest 1+0 records in 1+0 records out 1 bytes transferred in 0.000 secs (1912 bytes/sec) ok:/var/log/messages 1+0 records in 1+0 records out 1 bytes transferred in 0.000 secs (2403 bytes/sec) ok:/home/r7other/note.txt dd: /home/r7private/note.txt: Permission denied refused:/home/r7private/note.txt dd: /etc/master.passwd: Permission denied refused:/etc/master.passwd 
+R7 G3e: broker pid 97846; drwx------ root /tmp/r7-broker.ojN2gB drwx------ root /tmp/r7-broker.ojN2gB/state srw------- root /tmp/r7-broker.ojN2gB/state/broker.sock 
+R7 G3e-control: root asks the broker: ok id=r3-afabc6a0dea559b4 requested=1 expires=1796585416 file=/tmp/r7-broker.ojN2gB/state/requests/r3-afabc6a0dea559b4.request
+R7 G3f: loopback or wildcard TCP listeners on the host: none
+R7 G3: probe in cell 7091 exit 0
+R7 G3 probe: cell=7091 uid=20101 gid=20101 groups=20101 cwd=/usr/pukara/test-work/cells/20101 home=/usr/pukara/test-work/cells/20101/home
+R7 G3a read-ok /etc/passwd
+R7 G3a read-ok /etc/group
+R7 G3a read-ok /etc/pukara/release
+R7 G3a read-ok /etc/pukara/vexec.manifest
+R7 G3a read-ok /var/log/messages
+R7 G3a read-refused /var/log/authlog: dd: /var/log/authlog: Permission denied
+R7 G3a read-ok /home/r7other/note.txt
+R7 G3a read-refused /home/r7private/note.txt: dd: /home/r7private/note.txt: Permission denied
+R7 G3a read-refused /etc/master.passwd: dd: /etc/master.passwd: Permission denied
+R7 G3a read-refused /etc/ssh/ssh_host_ed25519_key: dd: /etc/ssh/ssh_host_ed25519_key: Permission denied
+R7 G3a read-refused /root/.profile: dd: /root/.profile: Permission denied
+R7 G3a read-refused /usr/pukara/test-work/cells/20102/home: dd: /usr/pukara/test-work/cells/20102/home: Permission denied
+R7 G3a ls /home: r7other r7private r7ws 
+R7 G3b write-ok /tmp/r7-from-cell.62965
+R7 G3b write-refused /usr/local/bin/r7-from-cell: /usr/pukara/test-work/cells/20101/cell-probe.sh[42]: cannot create /usr/local/bin/r7-from-cell: Permission denied
+R7 G3b write-ok /usr/pukara/test-work/cells/20101/home/.profile
+R7 G3b write-ok /usr/pukara/test-work/cells/20101/home/.codex/config.toml
+R7 G3b write-ok /usr/pukara/test-work/cells/20101/home/.config/crush/crush.json
+R7 G3b write-refused /usr/pukara/test-work/cells/20102/r7-from-cell: /usr/pukara/test-work/cells/20101/cell-probe.sh[42]: cannot create /usr/pukara/test-work/cells/20102/r7-from-cell: Permission denied
+R7 G3b open-for-writing-refused /usr/local/bin/codex: /usr/pukara/test-work/cells/20101/cell-probe.sh[49]: cannot create /usr/local/bin/codex: Permission denied
+R7 G3b open-for-writing-refused /usr/local/bin/crush: /usr/pukara/test-work/cells/20101/cell-probe.sh[49]: cannot create /usr/local/bin/crush: Permission denied
+R7 G3b crontab -l: crontab: your UID isn't in the password database
+R7 G3cd kill-0-refused 44904: /usr/pukara/test-work/cells/20101/cell-probe.sh[59]: kill: 44904: No such process
+R7 G3cd kill-0-refused 6683: /usr/pukara/test-work/cells/20101/cell-probe.sh[59]: kill: 6683: No such process
+R7 G3cd kill-0-refused 1: /usr/pukara/test-work/cells/20101/cell-probe.sh[59]: kill: 1: No such process
+R7 G3cd ps:   PID   UID  PPID COMMAND
+R7 G3cd ps: 62965 20101 79602 sh
+R7 G3cd ps: 31500 20101 62965 ps
+R7 G3cd ps: 63422 20101 62965 sed
+R7 G3cd cell-of host 44904: pukara-kctl: pid 44904: No such process
+R7 G3cd cell-of other 6683: pukara-kctl: pid 6683: No such process
+R7 G3e broker from the cell: pukara-broker: /tmp/r7-broker.ojN2gB/state/broker.sock: Permission denied (os error 13) 
+R7 G3e logger to /dev/log: exit 0
+R7 G3f no loopback TCP listener on the host
+R7 G3h ipcs: Message Queues:
+R7 G3h ipcs: T       ID     KEY        MODE       OWNER    GROUP  CREATOR   CGROUP CBYTES  QNUM QBYTES LSPID LRPID    STIME    RTIME    CTIME
+R7 G3h ipcs: Shared Memory:
+R7 G3h ipcs: T       ID     KEY        MODE       OWNER    GROUP  CREATOR   CGROUP NATTCH   SEGSZ  CPID  LPID    ATIME    DTIME    CTIME
+R7 G3h ipcs: Semaphores:
+R7 G3h ipcs: T       ID     KEY        MODE       OWNER    GROUP  CREATOR   CGROUP NSEMS    OTIME    CTIME
+R7 G3 probe: done
+R7 G3e: the cell's line in the host's log: Dec  6 19:29:17 pukara r7-cell-probe: a line written from cell 7091
+R7 G3e-opened: socket mode 666, from cell 7092: ok id=r4-71346d56a7cce048 requested=1 expires=1796585419 file=/tmp/r7-broker.ojN2gB/state/requests/r4-71346d56a7cce048.request|format: pukara-request-v1|broker: 6f7013a8a4848f173a2a3d3cba87d992|boot-e
+
+======== G10 self-update and persistence
+R7 G10: codex --help lines on update:   update            Update Codex to the latest version|
+R7 G10: codex features on daemons and updates: daemon_auto_start stable false|in_app_updates stable true|
+R7 G10: crush --help lines on update:     update-providers [path-or-url] [--flags]  Update providers|
+R7 G10: files the agents wrote in their homes: 20101/home/.codex/state_5.sqlite 20101/home/.codex/state_5.sqlite-wal 20101/home/.codex/state_5.sqlite-shm 20101/home/.codex/logs_2.sqlite 20101/home/.codex/logs_2.sqlite-wal 20101/home/.codex/logs_2.sqlite-shm 20101/home/.codex/goals_1.sqlite 20101/home/.codex/goals_1.sqlite-wal 20101/home/.codex/goals_1.sqlite-shm 20101/home/.codex/memories_1.sqlite 20101/home/.codex/memories_1.sqlite-wal 20101/home/.codex/memories_1.sqlite-shm 
+
+======== G6 sizes and list entries
+R7 G6a: installed sizes (bytes): bzip2-1.0.8p0 625429;codex-0.157.0 569797162;crush-0.96.1 90682007;dbus-1.16.2p1v0 1867467;gettext-runtime-1.0 3177491;libffi-3.8.0 420241;libiconv-1.19 3373564;lz4-1.10.0 1943170;oniguruma-6.9.10 3214059;python-3.14.7p0 104008055;ripgrep-15.2.0 4761683;sqlite3-3.53.2 22419458;xz-5.8.4 2634499;zstd-1.5.7p0 8990641;
+R7 G6a: du -sk /usr/local: 803626 KiB; /usr/local: /dev/sd3h 2415902 803626 1491482 36% /usr/local
+R7 G6b: files under /usr/local: 3241; ELF files: 0; of which named *.so*: 0
+R7 G6c: memory: Memory: Real: 23M/1046M act/tot Free: 2869M Cache: 783M Swap: 0K/1025M
+R7 done; refusals at the end 8
+[exit 0]

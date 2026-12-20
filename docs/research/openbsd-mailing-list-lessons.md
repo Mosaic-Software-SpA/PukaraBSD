@@ -14,6 +14,18 @@ archive access failed in this environment. Commits were inspected separately.
 This is a small, non-exhaustive sample; indexed excerpts are not complete
 threads. Do not equate a proposed patch with a merged fix without corroboration.
 
+On 2026-12-15 the archive hosts became reachable, and the ten archive
+messages cited below were fetched and read in full. Every claim made from the
+excerpts held; four entries gained detail and say so.
+
+Cases read from complete messages in the local Gmane mirror (`bugs@` 2002 to
+2018 and the 2026 `announce@` errata notices) are in the
+[list mirror findings](openbsd-list-mirror-findings.md). The
+[second pass](openbsd-bugs-list-second-pass.md) continues to December 2026,
+the [pass over `tech@`](openbsd-tech-list-pass.md) covers design discussions,
+and the [errata history](openbsd-errata-history.md) counts every errata page
+since 2.0.
+
 ## Cases
 
 ### find(1): terminator at the allocation boundary
@@ -37,8 +49,10 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
   describes the wider internal counter, compatibility conversion and 7.9
   erratum; [commit a5fb7f1](https://github.com/openbsd/src/commit/a5fb7f13442052d928a95e677940ddf915c54239)
   implements a 64-bit kernel count and clamps the exported value to the
-  legacy ABI. These are associated upstream changes; the full archived
-  discussion was not accessible here. The official
+  legacy ABI. The notice, read in full on 2026-12-15, is the commit of that
+  change to the `OPENBSD_7_9` branch on 2026-09-27 and names it as
+  `errata/7.9/026_sysvipc.patch.sig`; no discussion follows it in the
+  archive. The official
   [7.9 errata](https://www.openbsd.org/errata79.html#p018_shmat) list
   erratum 018 ("Prevent integer overflow in shmat", RELIABILITY,
   2026-09-14) and erratum 026 (reference-counting use-after-free, SECURITY,
@@ -61,9 +75,10 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
   ([bd1b66f](https://github.com/openbsd/src/commit/bd1b66ffebcda0453ad9f606516a5d20b14bbe6e))
   and NCM header offsets
   ([a3912f8](https://github.com/openbsd/src/commit/a3912f8462f6ae021ae1541619b56ce82a3c4697)).
-  These commits credit Robert Morris and Pierre Pronchery. The report itself
-  could not be read to confirm its author, so the match rests on the code
-  and the timing.
+  These commits credit Robert Morris and Pierre Pronchery. The report, read
+  in full on 2026-12-15, is from Pierre Pronchery, who had ported the driver
+  to FreeBSD; it relays FreeBSD bug 284906 and quotes the same
+  `inlen >= offs + sz` check, so the match is confirmed.
 - **PukaraBSD action:** treat peripheral data as adversarial, check lengths
   before arithmetic or copying, widen arithmetic before comparing, and fuzz
   USB responses at zero, boundary and overflow values.
@@ -99,8 +114,8 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
 
 - **Misstep:** [`announce@`](https://marc.info/?l=openbsd-announce&m=168519336831249)
   says double-free or use-after-free could occur after `SSL_clear(3)` and
-  announces LibreSSL 3.6.3 and 3.7.3 with fixes. The indexed notice does not
-  explain the precise root cause, so it is not inferred here. In `-current`,
+  announces LibreSSL 3.6.3 and 3.7.3 with fixes. The notice, read in full,
+  does not explain the precise root cause, so it is not inferred here. In `-current`,
   [commit 57f93a0](https://github.com/openbsd/src/commit/57f93a0c9b9e238370e028633aa58de8fdcf4bca)
   (2023-05-26) moves `verified_chain` from `SSL` to `SSL_HANDSHAKE` as "a
   better version of the fix for the missing pointer invalidation", noting
@@ -118,8 +133,9 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
   [commit 24386e3](https://github.com/openbsd/src/commit/24386e31c854f991d6fdd6ec96c78647f310c98d)
   ("teach vmm process how to exec") makes vmd launch VM children with
   `execvp(2)` for fresh address spaces, adds `unveil(2)` to the vmm and vm
-  processes, and requires launching vmd by absolute path. The full thread was
-  not read, so the match rests on content and timing. Earlier, similar
+  processes, and requires launching vmd by absolute path. The proposal, read
+  in full on 2026-12-15, describes exactly these points and adds the "exec"
+  pledge promise for the vmm process; its replies were not read. Earlier, similar
   fork-plus-exec changes in shared `proc.c` code
   ([a7dbf4a](https://github.com/openbsd/src/commit/a7dbf4aec697eadee0b905bf9852905060c8cc4e))
   cite fresh address spaces for ASLR and stack-protector randomization.
@@ -133,8 +149,9 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
   reports a heap overflow in CVS server request processing. It states that
   malformed client requests could cause code to run with server privileges
   and that fixes were available for current and the supported stable branches.
-  The indexed message does not establish that the service was enabled by
-  default or explain the precise code-level error.
+  The message, read in full, gives the identifier CAN-2004-0396 and the two
+  errata patches; it does not say whether the service was enabled by default
+  or explain the precise code-level error.
 - **PukaraBSD action:** minimize network-facing services, isolate parsers
   from privileged helpers, and fuzz malformed request sequences; verify that
   fixes reach every supported release branch.
@@ -159,25 +176,36 @@ threads. Do not equate a proposed patch with a merged fix without corroboration.
   describes an out-of-bounds read in an MPLS error path. This is a
   cross-project security list, not an OpenBSD project list.
   [OpenBSD commit 6a23123](https://github.com/openbsd/src/commit/6a23123ec05f1eb29cfcaae0f3a468b2e1983cfd)
-  drops the malformed no-bottom-of-stack case. The indexed excerpt is not a
-  substitute for reviewing the complete thread and affected configurations.
+  drops the malformed no-bottom-of-stack case. The report, read in full on
+  2026-12-15, gives CVE-2026-56099, says one four-byte label entry past a
+  16-entry array is copied into the ICMP error sent back, and limits the
+  affected versions to `-current` before 2026-06-18. Replies were not read.
 - **PukaraBSD action:** fuzz both error and success paths at maximum protocol
   nesting and missing-terminator boundaries; test that no kernel bytes are
   copied into network replies.
 
 ## Research follow-up and responsible access
 
-- Obtain complete threads and follow-ups, confirm the USB and vmd matches
-  above against the full threads, and check release/branch backports against
-  upstream evidence.
-- The full history has **not** been searched: direct archive and robots access
-  were blocked; search-index queries are incomplete and provide excerpts only.
+- The cited messages have been read in full (2026-12-15) and the USB and vmd
+  matches confirmed. Still to do: the replies in those threads, and release
+  and branch backports against upstream evidence.
+- The full history has **not** been searched. Until 2026-12-15 direct archive
+  access was blocked and search-index queries gave excerpts only.
   No monthly archive or year is certified fully reviewed. Research to date
-  includes selected indexed messages from 2004, 2022, 2023, 2025 and 2026.
+  includes selected indexed messages from 2004, 2022, 2023, 2025 and 2026,
+  and, from the local mirror, 746 keyword-selected `bugs@` threads from 2002
+  to 2026.
 - Several searches previously rate-limited were retried sequentially via the
   search index; the semaphore commit still lacks a located original list
   message and is excluded from this mailing-list findings document until one
-  can be verified.
+  can be verified. Its CVE record (CVE-2026-57589, read on 2026-12-15) cites
+  the commit itself and no list message.
+- What the hosts' robots files allow, as read on 2026-12-15: marc.info
+  refuses unnamed robots, and allows named ones (the user-directed Claude
+  agent among them) everything except search and author queries, with one
+  second between requests; www.mail-archive.com and www.openwall.com allow
+  message pages; ftp.openbsd.org refuses all robots; the errata
+  patches were fetched on 2026-12-20 with the maintainer's permission.
 - Continue with `bugs@`, `tech@`, `announce@`, and source-changes by targeted
   queries, not blanket crawling. Archive and commit material are distinct
   evidence; retain exact links and mark uncertain conclusions.

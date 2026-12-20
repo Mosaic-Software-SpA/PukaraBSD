@@ -1,0 +1,2 @@
+Filesystem  1K-blocks      Used     Avail Capacity  Mounted on
+/dev/sd4k     8495726       146   8070794     1%    /usr/local

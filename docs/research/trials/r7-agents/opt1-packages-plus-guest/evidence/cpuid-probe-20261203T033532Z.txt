@@ -1,0 +1,14 @@
+# cpuid-probe.py (QMP on a paused vCPU, TCG), run 20261203T033532Z under vmslot.
+# vmslot: slot 0 taken after 0s by 273448: python3 scripts/trials/r7/cpuid-probe.py / QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1+dhi6)
+# The run's JSON lost the model names (a key clash, fixed since); the lines follow the script's fixed
+# order, which the CPU families confirm (qemu64 15, EPYC 23, EPYC-Genoa 25, Opteron_G5 21).
+# requested -cpu | vendor, family | svm npt nrip-save vmx (as the guest would see them) | xlevel | OpenBSD 8.0 vmm mode | QEMU's warning
+max | AuthenticAMD, 6 | 1 1 0 0 | 0x8000000a | unknown | -
+max,+svm,+npt,+nrip-save | AuthenticAMD, 6 | 1 1 0 0 | 0x8000000a | unknown | CPUID.8000000AH:EDX.nrip-save [bit 3]
+max,vendor=AuthenticAMD,+svm,+npt,+nrip-save | AuthenticAMD, 6 | 1 1 0 0 | 0x8000000a | unknown | CPUID.8000000AH:EDX.nrip-save [bit 3]
+qemu64,+svm,+npt,+nrip-save | AuthenticAMD, 15 | 1 1 0 0 | 0x8000000a | unknown | CPUID.8000000AH:EDX.nrip-save [bit 3]
+EPYC | AuthenticAMD, 23 | 1 1 0 0 | 0x8000001e | unknown | CPUID.8000000AH:EDX.nrip-save [bit 3]
+EPYC-v4 | AuthenticAMD, 23 | 1 1 0 0 | 0x8000001e | unknown | CPUID.8000000AH:EDX.nrip-save [bit 3]
+EPYC-Genoa | AuthenticAMD, 25 | 1 1 0 0 | 0x80000022 | unknown | CPUID.8000000AH:EDX.nrip-save [bit 3]
+Opteron_G5,+svm,+npt,+nrip-save | AuthenticAMD, 21 | 1 1 0 0 | 0x8000001a | unknown | CPUID.8000000AH:EDX.nrip-save [bit 3]
+max,+vmx | AuthenticAMD, 6 | 1 1 0 0 | 0x8000000a | unknown | CPUID.01H:ECX.vmx [bit 5]

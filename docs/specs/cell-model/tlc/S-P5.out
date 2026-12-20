@@ -1,0 +1,44 @@
+WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
+Picked up JAVA_TOOL_OPTIONS: 
+TLC2 Version 2026.12.01.201816 (rev: faafd17)
+Running breadth-first search Model-Checking with fp 102 and seed -7014067839406165245 with 2 workers on 2 cores with 1820MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.14 amd64, Debian 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /model/MC.tla
+Parsing file /model/CellModel.tla
+Parsing file /tmp/tlc-5841760402823551714/Naturals.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-5841760402823551714/FiniteSets.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-5841760402823551714/TLC.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-5841760402823551714/Sequences.tla (jar:file:/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module CellModel
+Semantic processing of module MC
+Linting of module CellModel
+Linting of module MC
+Starting... (2026-12-13 21:08:20)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-13 21:08:20.
+Progress(7) at 2026-12-13 21:08:23: 115,244 states generated (115,244 s/min), 21,920 distinct states found (21,920 ds/min), 16,105 states left on queue.
+Progress(10) at 2026-12-13 21:09:23: 9,805,075 states generated (9,689,831 s/min), 981,046 distinct states found (959,126 ds/min), 582,437 states left on queue.
+Progress(11) at 2026-12-13 21:10:23: 18,952,053 states generated (9,146,978 s/min), 1,696,724 distinct states found (715,678 ds/min), 841,663 states left on queue.
+Progress(12) at 2026-12-13 21:11:23: 27,241,099 states generated (8,289,046 s/min), 2,267,478 distinct states found (570,754 ds/min), 907,517 states left on queue.
+Progress(12) at 2026-12-13 21:12:23: 36,572,827 states generated (9,331,728 s/min), 2,920,273 distinct states found (652,795 ds/min), 1,104,313 states left on queue.
+Progress(13) at 2026-12-13 21:13:23: 44,608,621 states generated (8,035,794 s/min), 3,409,245 distinct states found (488,972 ds/min), 1,064,767 states left on queue.
+Progress(13) at 2026-12-13 21:14:23: 53,163,228 states generated (8,554,607 s/min), 3,962,161 distinct states found (552,916 ds/min), 1,104,310 states left on queue.
+Progress(14) at 2026-12-13 21:15:23: 61,037,353 states generated (7,874,125 s/min), 4,417,149 distinct states found (454,988 ds/min), 1,037,528 states left on queue.
+Progress(14) at 2026-12-13 21:16:23: 69,028,385 states generated (7,991,032 s/min), 4,885,168 distinct states found (468,019 ds/min), 992,703 states left on queue.
+Progress(15) at 2026-12-13 21:17:23: 76,901,348 states generated (7,872,963 s/min), 5,275,977 distinct states found (390,809 ds/min), 822,487 states left on queue.
+Progress(15) at 2026-12-13 21:18:23: 84,531,474 states generated (7,630,126 s/min), 5,716,508 distinct states found (440,531 ds/min), 719,436 states left on queue.
+Progress(16) at 2026-12-13 21:19:23: 91,936,371 states generated (7,404,897 s/min), 6,053,697 distinct states found (337,189 ds/min), 482,211 states left on queue.
+Progress(18) at 2026-12-13 21:20:23: 98,481,575 states generated (6,545,204 s/min), 6,213,632 distinct states found (159,935 ds/min), 463 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 3.1E-5
+  based on the actual fingerprints:  val = 1.6E-6
+98482505 states generated, 6213632 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 18.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 31 and the 95th percentile is 4).
+Finished in 12min 04s at (2026-12-13 21:20:24)
+run-tlc.sh: TLC exit status 0
