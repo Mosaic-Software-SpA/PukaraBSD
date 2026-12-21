@@ -1,0 +1,6 @@
+# JIT markers found in ELF files (byte strings; evidence, not proof)
+/usr/local/lib/firefox-esr/libxul.so.13.0 [firefox-esr-153.4.0.tgz]: SpiderMonkey Ion JIT; SpiderMonkey Warp (Ion) JIT; SpiderMonkey JIT preferences
+/usr/local/lib/libQt6Qml.so.9.0 [qt6-qtdeclarative-6.11.2.tgz]: Qt QML engine (V4) built with its JIT
+/usr/local/lib/libpcre2-8.so.0.9 [pcre2-10.48.tgz]: PCRE2 JIT entry point
+# in the X sets
+/usr/X11R6/lib/libgallium_dri.so: Mesa llvmpipe (LLVM code generation for software rendering)

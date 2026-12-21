@@ -1,0 +1,15 @@
+R7 G1a: securelevel=0 vexec=[mode=off hashes=0 refused=0]
+R7 G1a: package key: -rw-r--r-- /etc/signify/openbsd-80-pkg.pub
+R7 G1a: free before: /usr/local=2294964KiB /usr=1771614KiB /var=1223654KiB 
+R7 G1a: install-agents.sh exit 1 after 67 s
+R7 G1a-out: install-agents.sh: pkg_add failed
+R7 G1a-tail: Out of memory in perl:util:safesysrealloc
+R7 G1a-tail: crush-0.96.1 (extracting)
+R7 G1a-tail: install-agents.sh: pkg_add failed
+R7 G1a: free after: /usr/local=2095672KiB /usr=1771614KiB /var=1223146KiB 
+R7 G1a: du /usr/local: 199436 KiB
+R7 G1a: users added: 
+R7 G1a: groups added: 
+R7 G1a: files added under /etc: 
+R7 G1a: installed: bzip2-1.0.8p0 625429;gettext-runtime-1.0 3177491;libffi-3.8.0 420241;libiconv-1.19 3373564;lz4-1.10.0 1943170;oniguruma-6.9.10 3214059;python-3.14.7p0 104008055;ripgrep-15.2.0 4761683;sqlite3-3.53.2 22419458;xz-5.8.4 2634499;zstd-1.5.7p0 8990641;
+R7 G1a: flags of the agents: -rw-r--r-- root - /usr/local/bin/crush 

@@ -1,0 +1,25 @@
+closure: gnome-firefox = gnome firefox-esr
+signed index: build/trials/desk-heavy/build/desk-pkgs/SHA256.sig verified under build/trials/desk-heavy/src/upstream/openbsd-80-pkg.pub
+packages: 368 (every one's SHA-256 equal to its signed line)
+download size: 1096909727 bytes (1.0 GiB)
+installed size (files in the archives, samples included): 3651436379 bytes (3.4 GiB)
+files in the closure: 99969
+files the verification list would hold for the closure: 2724 lines, 2695 distinct hashes
+  by kind: elf-pie-program 791, elf-shared-object 1709, other 34, script 190
+  bytes the kernel hashes when they are first run or mapped: 1405433769 (1.3 GiB)
+X sets (xbase, xfont, xserv, xshare, with xetc.tgz): 294 lines, 285 distinct hashes
+alpha list (base, man, site): 919 lines
+base + X sets: 1213 lines
+base + X sets + closure: 3937 lines, 3778 distinct hashes; limits 65536 lines (pukara-kctl), 65536 hashes (kernel); FITS (6.0% of the lines)
+closure paths also in the X sets: 0; in the base list: 0
+conflicting paths inside the closure: 0
+WXNEEDED programs: 20 in the closure (0 outside /usr/local, the one wxallowed mount), 0 in the X sets; shared objects with the marker (no effect): 96
+set-ID files: 5 in the closure, 2 in the X sets
+files with JIT markers: 5 in the closure, 1 in the X sets
+files over the kernel's 1 GiB hashing limit: 0
+largest listed files: /usr/local/lib/firefox-esr/libxul.so.13.0 238.1 MiB, /usr/local/lib/libwebkit2gtk-4.1.so.4.5 125.7 MiB, /usr/local/lib/libwebkitgtk-6.0.so.0.7 124.6 MiB, /usr/local/lib/libjavascriptcoregtk-6.0.so.4.5 39.9 MiB, /usr/local/lib/libjavascriptcoregtk-4.1.so.4.5 39.9 MiB
+rc.d scripts: 10; new accounts: 9; install-time commands: 18
+D-Bus system services: 8; system bus policy files: 9; session services: 66; autostart entries: 0
+D-Bus system services activated as root: 5: org.freedesktop.Accounts org.freedesktop.ConsoleKit org.freedesktop.PolicyKit1 org.freedesktop.UPower org.opensuse.CupsPkHelper.Mechanism
+polkit actions: 42; allow_any=yes: 1; allow_active=yes: 16
+  by class: colour profiles and device lights 9, date, time and time zone 1, network and remote access 2, power: suspend, restart, shut down, brightness, charging 11, printers 11, run any program as another user 1, signal or renice any process as root 2, user accounts and login 5

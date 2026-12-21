@@ -1,0 +1,125 @@
+# polkit actions: ID  allow_any/allow_inactive/allow_active  class  -> broker operation  (origin)
+org.kde.kameleon.qmk.helper.ApplyColor  -/no/yes  [colour profiles and device lights] -> none  (kf6-kdeplasma-addons-6.7.5.tgz org.kde.kameleon.qmk.helper.policy)
+org.kde.kameleon.qmk.helper.HasDevices  -/no/yes  [colour profiles and device lights] -> none  (kf6-kdeplasma-addons-6.7.5.tgz org.kde.kameleon.qmk.helper.policy)
+org.kde.kameleonhelper.writecolor  -/yes/yes  [colour profiles and device lights] -> none  (kf6-kdeplasma-addons-6.7.5.tgz org.kde.kameleonhelper.policy)
+org.kde.kinfocenter.dmidecode.memoryinformation  -/no/yes  [hardware information (DMI)] -> none  (kinfocenter-6.7.5.tgz org.kde.kinfocenter.dmidecode.policy)
+org.kde.kinfocenter.dmidecode.systeminformation  -/yes/yes  [hardware information (DMI)] -> none  (kinfocenter-6.7.5.tgz org.kde.kinfocenter.dmidecode.policy)
+org.freedesktop.UPower.enable-charging-limit  -/no/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (upower-1.91.3.tgz org.freedesktop.upower.policy)
+org.freedesktop.consolekit.system.hibernate  -/no/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy)
+org.freedesktop.consolekit.system.hibernate-multiple-users  -/no/auth_admin_keep  [power: suspend, restart, shut down, brightness, charging] -> none  (consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy)
+org.freedesktop.consolekit.system.hybridsleep  -/no/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy)
+org.freedesktop.consolekit.system.hybridsleep-multiple-users  -/no/auth_admin_keep  [power: suspend, restart, shut down, brightness, charging] -> none  (consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy)
+org.freedesktop.consolekit.system.restart  -/no/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy)
+org.freedesktop.consolekit.system.restart-multiple-users  -/no/auth_admin_keep  [power: suspend, restart, shut down, brightness, charging] -> none  (consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy)
+org.freedesktop.consolekit.system.stop  -/no/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy)
+org.freedesktop.consolekit.system.stop-multiple-users  -/no/auth_admin_keep  [power: suspend, restart, shut down, brightness, charging] -> none  (consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy)
+org.freedesktop.consolekit.system.suspend  -/no/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy)
+org.freedesktop.consolekit.system.suspend-multiple-users  -/no/auth_admin_keep  [power: suspend, restart, shut down, brightness, charging] -> none  (consolekit2-1.2.7p0.tgz org.freedesktop.consolekit.policy)
+org.kde.powerdevil.backlighthelper.brightness  -/yes/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (powerdevil-6.7.5.tgz org.kde.powerdevil.backlighthelper.policy)
+org.kde.powerdevil.backlighthelper.brightnessmax  -/yes/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (powerdevil-6.7.5.tgz org.kde.powerdevil.backlighthelper.policy)
+org.kde.powerdevil.backlighthelper.setbrightness  -/no/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (powerdevil-6.7.5.tgz org.kde.powerdevil.backlighthelper.policy)
+org.kde.powerdevil.backlighthelper.syspath  -/yes/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (powerdevil-6.7.5.tgz org.kde.powerdevil.backlighthelper.policy)
+org.kde.powerdevil.chargethresholdhelper.getconservationmode  -/yes/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (powerdevil-6.7.5.tgz org.kde.powerdevil.chargethresholdhelper.policy)
+org.kde.powerdevil.chargethresholdhelper.getthreshold  -/yes/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (powerdevil-6.7.5.tgz org.kde.powerdevil.chargethresholdhelper.policy)
+org.kde.powerdevil.chargethresholdhelper.setconservationmode  -/no/auth_admin_keep  [power: suspend, restart, shut down, brightness, charging] -> none  (powerdevil-6.7.5.tgz org.kde.powerdevil.chargethresholdhelper.policy)
+org.kde.powerdevil.chargethresholdhelper.setthreshold  -/no/auth_admin_keep  [power: suspend, restart, shut down, brightness, charging] -> none  (powerdevil-6.7.5.tgz org.kde.powerdevil.chargethresholdhelper.policy)
+org.kde.powerdevil.discretegpuhelper.hasdualgpu  -/no/yes  [power: suspend, restart, shut down, brightness, charging] -> none  (powerdevil-6.7.5.tgz org.kde.powerdevil.discretegpuhelper.policy)
+org.freedesktop.policykit.exec  auth_admin/auth_admin/auth_admin  [run any program as another user] -> none: the broker has no operation that runs a command (decision BF)  (polkit-127p0.tgz org.freedesktop.policykit.policy)
+org.kde.ksysguard.processlisthelper.changecpuscheduler  -/no/auth_admin  [signal or renice any process as root] -> none (cell-caps limits a cell; nothing acts on host processes)  (libksysguard-6.7.5.tgz org.kde.ksysguard.processlisthelper.policy)
+org.kde.ksysguard.processlisthelper.changeioscheduler  -/no/auth_admin  [signal or renice any process as root] -> none (cell-caps limits a cell; nothing acts on host processes)  (libksysguard-6.7.5.tgz org.kde.ksysguard.processlisthelper.policy)
+org.kde.ksysguard.processlisthelper.renice  -/no/auth_admin  [signal or renice any process as root] -> none (cell-caps limits a cell; nothing acts on host processes)  (libksysguard-6.7.5.tgz org.kde.ksysguard.processlisthelper.policy)
+org.kde.ksysguard.processlisthelper.sendsignal  -/no/auth_admin  [signal or renice any process as root] -> none (cell-caps limits a cell; nothing acts on host processes)  (libksysguard-6.7.5.tgz org.kde.ksysguard.processlisthelper.policy)
+org.kde.fontinst.manage  -/no/auth_admin_keep  [system-wide software and fonts] -> tool-install, tool-remove install into a cell, not the host  (plasma-workspace-6.7.5.tgz org.kde.fontinst.policy)
+org.freedesktop.accounts.change-own-password  auth_admin/auth_admin/auth_admin  [user accounts and login] -> none  (accountsservice-23.13.9p1.tgz org.freedesktop.accounts.policy)
+org.freedesktop.accounts.change-own-user-data  yes/yes/yes  [user accounts and login] -> none  (accountsservice-23.13.9p1.tgz org.freedesktop.accounts.policy)
+org.freedesktop.accounts.set-login-option  auth_admin/auth_admin/auth_admin_keep  [user accounts and login] -> none  (accountsservice-23.13.9p1.tgz org.freedesktop.accounts.policy)
+org.freedesktop.accounts.user-administration  auth_admin/auth_admin/auth_admin_keep  [user accounts and login] -> none  (accountsservice-23.13.9p1.tgz org.freedesktop.accounts.policy)
+org.kde.ktexteditor6.katetextbuffer.savefile  -/no/auth_admin  [write any file as root] -> none  (kf6-ktexteditor-6.30.0.tgz org.kde.ktexteditor6.katetextbuffer.policy)
+# polkit rules files shipped
+## /usr/local/share/polkit-1/rules.d/10-openbsd-consolekit.rules (consolekit2-1.2.7p0.tgz)
+   /*
+    * These rules try to match OpenBSD default behavior.
+    * We enforce "local" and "active" because the same actions can be done with
+    * regular UNIX commands, so we assume this is for Desktop users only.
+    */
+   
+   /*
+    * Allow members of the _shutdown group to shutdown and reboot without
+    * password authentication"
+    */
+   polkit.addRule(function(action, subject) {
+       if (action.id == "org.freedesktop.consolekit.system.stop" ||
+           action.id == "org.freedesktop.consolekit.system.stop-multiple-users" ||
+           action.id == "org.freedesktop.consolekit.system.restart" ||
+           action.id == "org.freedesktop.consolekit.system.restart-multiple-users") {
+               if (subject.local && subject.active && subject.isInGroup("_shutdown")) {
+                   return polkit.Result.YES;
+               } else {
+                   return polkit.Result.AUTH_ADMIN;
+               }
+           }
+   });
+   
+   /*
+    * Allow members of the wheel group to suspend and hibernate without
+    * password authentication"
+    */
+   polkit.addRule(function(action, subject) {
+       if (action.id == "org.freedesktop.consolekit.system.hibernate" ||
+           action.id == "org.freedesktop.consolekit.system.hibernate-multiple-users" ||
+           action.id == "org.freedesktop.consolekit.system.hybridsleep" ||
+           action.id == "org.freedesktop.consolekit.system.hybridsleep-multiple-users" ||
+           action.id == "org.freedesktop.consolekit.system.suspend" ||
+           action.id == "org.freedesktop.consolekit.system.suspend-multiple-users") {
+               if (subject.local && subject.active && subject.isInGroup("wheel")) {
+                   return polkit.Result.YES;
+               } else {
+                   return polkit.Result.AUTH_ADMIN_KEEP;
+               }
+           }
+   });
+## /usr/local/share/polkit-1/rules.d/org.freedesktop.upower.rules (upower-1.91.3.tgz)
+   /* 
+    * Copyright (C) 2026 Kate Hsuan <hpa@redhat.com>
+    *
+    * This program is free software; you can redistribute it and/or modify
+    * it under the terms of the GNU General Public License as published by
+    * the Free Software Foundation; either version 2 of the License, or
+    * (at your option) any later version.
+    *
+    * This program is distributed in the hope that it will be useful,
+    * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    * GNU General Public License for more details.
+    *
+    * You should have received a copy of the GNU General Public License
+    * along with this program; if not, write to the Free Software
+    * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+    *
+    */
+   
+   
+   polkit.addRule(function(action, subject) {
+       if ((action.id == "org.freedesktop.login1.power-off-ignore-inhibit" ||
+            action.id == "org.freedesktop.login1.reboot-ignore-inhibit" ||
+            action.id == "org.freedesktop.login1.halt-ignore-inhibit" ||
+            action.id == "org.freedesktop.login1.suspend-ignore-inhibit" ||
+            action.id == "org.freedesktop.login1.hibernate-ignore-inhibit") &&
+           subject.user == "root") {
+           return polkit.Result.YES;
+       }
+   });
+   
+## /usr/local/share/polkit-1/rules.d/50-default.rules (polkit-127p0.tgz)
+   /* -*- mode: js; js-indent-level: 4; indent-tabs-mode: nil -*- */
+   
+   // DO NOT EDIT THIS FILE, it will be overwritten on update
+   //
+   // Default rules for polkit
+   //
+   // See the polkit(8) man page for more information
+   // about configuring polkit.
+   
+   polkit.addAdminRule(function(action, subject) {
+       return ["unix-group:wheel"];
+   });

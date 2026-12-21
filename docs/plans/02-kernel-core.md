@@ -12,3 +12,9 @@
 4. **Nothing beyond upstream, and no measurement.** For: no work. Against: the question stays open.
 
 **Upstream cases:** [SysV shared-memory counting and reference-count tracing](../research/openbsd-mailing-list-lessons.md) motivate checked internal counts, ABI conversion tests, and concurrent lifetime tests including instrumentation.
+
+**Decisions of 2026-12-08.** The kernel debugger is off on a running system: `ddb.panic=0` and `ddb.console=0`, which root cannot raise at securelevel 2 (decision CL); `sysctl.conf` has to be on the verification list for this to hold. Suspend and hibernation stay refused (decision CF keeps AF); the alpha does not yet refuse hibernation, and that is repaired. Evidence: [option trials](../research/option-trials.md), R11 and R8.
+
+**Kernel heap quarantine (decision FH, 2026-12-10: option 2, against the recommendation).** The line of decisions at the top of this plan claims it, and until FH no row covered it. Options considered, recommended first.
+1. **Struck from the kernel that ships; kept in the sanitizer kernel, where KASAN brings it (decision J).** It comes back, as a row of its own, if syzkaller finds use-after-free faults in code we ship. For: it agrees with decisions E and BO (kernel changes where a bypass is shown; ship what OpenBSD ships); no allocator code of ours to validate again at each merge. Against: a use-after-free in the shipped kernel meets no delay before the memory is used again.
+2. **Kept: a quarantine in `pool(9)` and `malloc(9)`, with a row and its cost.** For: a class of kernel faults becomes harder to use. Against: changes to both kernel allocators, written by one maintainer and merged again at each release; the cost in memory and speed has not been measured. **Chosen.** It is kernel work by decision, so decision E gains it as an exception beside S, T and K. The cost is entered in the row when it has been measured, and the code is promoted as any kernel change is (CG, DA).

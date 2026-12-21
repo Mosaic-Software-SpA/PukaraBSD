@@ -20,7 +20,7 @@ Because an agent equals "the user" to a naive OS, the OS must separate user iden
 Residual risk: an agent inside a permitted session can do whatever that session is allowed, and can deceive a human. Agent labels cannot reliably identify all AI activity: shared-authority sessions must be restricted by default, not exempted merely because a process is unlabelled. Counted approvals cover only operations fully mediated by the trusted broker; they cannot limit side effects of arbitrary unrestricted commands.
 
 ## Scope of tier 1 (decision AS)
-Tier 1 is headless: text console and serial only, with graphics and desktop in a second phase (decision G). Agents therefore reach remote models only, through the egress proxy; there is no local inference.
+Tier 1 is the agent host (decision CA): headless, text console and serial only. Staff desktops are a separate role with its own plan (decision G). Until that plan starts, people use their present computers, which approve agents' requests and are therefore in scope as the approving side: an attacker who controls a person's present computer can approve what that person can approve. Agents therefore reach remote models only, through the egress proxy; there is no local inference.
 - **The model provider is a party to every agent session.** It receives whatever an agent sends: prompts, file contents, command output. It is outside our control. What may be sent to it is a matter for the cell's policy ([plan 26](docs/plans/26-ai-agent-safeguards.md)), and a workspace that must not leave the machine cannot be given to an agent in tier 1.
 - **Model output is untrusted input,** like anything else an agent produces.
 

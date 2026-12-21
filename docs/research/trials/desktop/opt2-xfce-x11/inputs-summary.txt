@@ -1,0 +1,299 @@
+inputs of the desktop host class, 2026-12-03 03:46:08Z
+wanted packages: xfce firefox-esr xfce4-terminal
+X sets: 4; packages in the closure: 179
+
+input	compressed	installed	files	selected	set-ID	WXNEEDED
+xbase80	48710086	180045505	854	225	2	0
+xshare80	4677743	23739549	3267	7	0	0
+xfont80	23575174	35814088	1203	0	0	0
+xserv80	12021505	35398660	161	62	0	0
+xfce-4.20.0p0	2771	3596	1	0	0	0
+firefox-esr-153.4.0	117883315	360987336	57	16	0	0
+xfce4-terminal-1.2.0	791909	2288125	88	1	0	0
+greybird-3.23.4p0	433319	2829411	897	0	0	0
+mousepad-0.7.0	851360	2449762	72	4	0	0
+ristretto-0.14.0	383978	1263362	66	1	0	0
+thunar-4.20.10	3117653	10690880	265	9	0	0
+tumbler-4.20.2	266128	1045603	127	11	0	0
+xfce4-appfinder-4.20.0p0	243662	842292	74	1	0	0
+xfce4-mixer-4.20.0p0	169180	534672	65	2	0	0
+xfce4-notifyd-0.9.7p0	363719	1321898	82	3	0	0
+xfce4-panel-4.20.8	1997084	7778630	234	18	0	0
+xfce4-screensaver-4.20.2p0	394630	1442474	77	9	1	0
+xfce4-session-4.20.4	554812	1842808	117	6	0	0
+xfce4-settings-4.20.5	2043817	7068570	248	14	0	0
+xfce4-taskmanager-1.6.0	165240	536814	71	1	0	0
+xfconf-4.20.0	291113	1303587	100	4	0	0
+xfdesktop-4.20.2	1768208	5194042	99	2	0	0
+xfwm4-themes-4.10.0p0	893420	3594380	4986	0	0	0
+xfwm4-4.20.0p2	696886	2496121	822	5	0	0
+desktop-file-utils-0.28p0	75607	247359	8	3	0	0
+libffi-3.8.0	135328	419699	11	1	0	0
+nspr-4.40	871825	3014507	78	6	0	0
+ffmpeg-9.0.2v1	85784879	305116096	260	11	0	0
+aom-3.14.1p0	6537837	20777648	21	3	0	0
+dav1d-1.5.4	1890121	5667607	10	2	0	0
+nss-3.130	3051425	8924498	130	18	0	0
+icu4c-78.3v0	35421013	119067757	260	27	0	0
+dbus-1.16.2p1v0	625423	1867019	70	12	0	0
+gtk+3-3.24.52	18246100	61214205	754	26	0	0
+gtk4-update-icon-cache-4.22.5	17647	42027	2	1	0	0
+vte3-0.84.1	704372	2407286	21	2	0	0
+gtk-layer-shell-0.10.1	87664	335376	8	2	0	0
+libxfce4ui-4.20.2p0	569174	2430036	133	3	0	0
+gspell-1.14.5	141983	532570	87	2	0	0
+gtksourceview4-4.8.4p2	1370511	6082368	313	1	0	0
+libmagic-5.48	967922	12087959	10	2	0	0
+libexif-0.6.26	1386666	4421105	54	1	0	0
+shared-mime-info-2.5.1	1531056	6095326	84	1	0	0
+exo-4.20.0p0	482882	2472162	128	3	0	0
+libnotify-0.8.8p0	1238050	1854297	124	2	0	0
+pcre2-10.48	1527523	4342977	129	7	0	0
+gvfs-1.60.3	1980047	6278138	129	20	0	0
+libgsf-1.14.59	1131590	4754889	148	4	0	0
+ffmpegthumbnailer-2.2.2p0	103512	324738	11	2	0	0
+gdk-pixbuf-2.44.8	815652	3406739	145	16	0	0
+jpeg-3.2.0v0	4999377	16582992	37	8	0	0
+png-1.6.59	752805	2318108	12	3	0	0
+curl-8.22.0	4978147	15736751	553	5	0	0
+poppler-26.09.0	2274443	8805044	135	3	0	0
+libxfce4util-4.20.1	200768	1135410	120	2	0	0
+garcon-4.20.0p0	251303	1284561	148	2	0	0
+gstreamer1-1.28.7	2950417	12606468	215	15	0	0
+libwnck3-43.3	599306	2686689	117	3	0	0
+libdbusmenu-16.04.0p5	313772	1557301	77	5	0	0
+libxfce4windowing-4.20.7	273891	1433705	118	2	0	0
+python-3.14.7p0	41903164	104007229	2634	84	0	76
+dbus-glib-0.114v0	287194	1242355	36	4	0	0
+libxklavier-5.4p2	165605	705630	28	1	0	0
+polkit-127p0	263533	1167598	82	8	2	0
+p5-URI-5.37	92373	303581	86	0	0	0
+libyaml-0.2.5	122756	392017	5	1	0	0
+glib2-2.88.3p1	7449489	32497273	504	25	0	0
+bzip2-1.0.8p0	212933	624987	13	6	0	0
+xz-5.8.4	823450	2634011	52	9	0	0
+gsm-1.0.24	114646	356019	11	4	0	0
+lame-3.101	780304	1997940	22	3	0	0
+libvorbis-1.3.7	1026166	3804159	152	3	0	0
+opus-1.6.1	9406933	13933911	10	1	0	0
+speex-1.2.1	738564	1358928	17	3	0	0
+libiconv-1.19	1794532	3372789	22	3	0	0
+fribidi-1.0.17	60062	245809	25	2	0	0
+harfbuzz-14.5.0	2337268	7583241	70	14	0	0
+sdl2-2.32.10p1	4693244	18085296	91	2	0	0
+libwebp-1.6.0p2	687573	1632585	34	11	0	0
+zimg-3.0.6	798081	2875477	22	1	0	0
+libass-0.17.5	308195	853587	5	1	0	0
+libtheora-1.2.0v0	710426	1888656	21	3	0	0
+libv4l-1.24.1	162296	428863	23	9	0	0
+libvidstab-1.1.0	63954	171567	19	1	0	0
+libvpx-1.16.0p1v0	3117846	9773246	16	3	0	0
+svt-av1-4.0.1	2747600	7381309	14	2	0	0
+x264-20250909	4341094	14565160	7	2	0	0
+x265-4.3	2669437	14813084	6	2	0	0
+xvidcore-1.3.7	645731	1776151	3	1	0	0
+libxml-2.15.4	797043	2149152	53	5	0	0
+sqlite3-3.53.2	8160441	22418955	279	4	0	0
+dconf-0.40.0p2	149521	432623	18	4	0	0
+pango-1.58.2	630895	2750344	63	7	0	0
+wayland-1.26.0	250743	968973	27	5	0	0
+adwaita-icon-theme-50.0	2011158	13222893	805	0	0	0
+at-spi2-core-2.60.6	934744	4586816	195	7	0	0
+hicolor-icon-theme-0.18	9534	55627	2	0	0	0
+libxkbcommon-1.13.2	467490	1388429	36	15	0	0
+lz4-1.10.0	608692	1942752	10	2	0	0
+vte3-common-0.84.1	73967	199294	108	1	0	0
+gnutls-3.8.13p1	9116078	31402015	1334	11	0	0
+simdutf-9.2.1	563624	2291956	54	3	0	0
+libgtop2-2.41.3p5	495267	2307626	189	3	1	0
+startup-notification-0.12p9	46520	175413	10	1	0	0
+enchant2-2.8.21	263555	925961	18	6	0	0
+gettext-runtime-1.0	846003	3177182	103	8	0	0
+libarchive-3.8.9	3311593	10378795	55	5	0	0
+libsoup3-3.6.6	2137153	9186262	806	1	0	0
+avahi-glib-0.9rc5p0	129895	460896	17	2	0	0
+gcr4-4.4.1	3226869	11622151	931	5	0	0
+libsecret-0.21.8.2	1600494	5441693	412	2	0	0
+tiff-4.7.2	1715725	6981380	484	20	0	0
+ngtcp2-1.25.0	1025872	3649913	13	2	0	0
+nghttp2-1.70.0	516462	1878146	7	1	0	0
+nghttp3-1.18.0	438754	1505871	7	1	0	0
+boost-1.91.0p1v0	39278202	248802969	16932	74	0	0
+cairo-1.18.6	791009	1888739	36	6	0	0
+lcms2-2.18pl20260420	1078023	3600406	16	6	0	0
+openjp2-2.5.4	1091664	3169521	16	4	0	0
+poppler-data-0.4.12	4481283	12926325	264	0	0	0
+json-glib-1.10.8p0	1536780	4444737	406	3	0	0
+libdisplay-info-0.3.0	150025	394344	11	2	0	0
+zstd-1.5.7p0	2575626	8990351	12	4	0	0
+iso-codes-4.20.1	8259688	23380650	733	0	0	0
+duktape-2.7.0p1	1327431	4392083	7	3	0	0
+dbus-daemon-launch-helper-1.16.2	28899	74848	1	1	1	0
+p5-Regexp-IPv6-0.03p0	2671	4492	2	0	0	0
+p5-MIME-Base32-1.303p0	4217	11423	2	0	0	0
+py3-packaging-26.3	494337	1643585	73	0	0	0
+mpg123-1.33.7	1234761	3726522	24	9	0	0
+libogg-1.3.6p0	260538	563116	91	1	0	0
+speexdsp-1.2.1	660459	1080689	11	1	0	0
+glew-2.3.1	1093449	5031486	25	3	0	0
+glfw-3.4p2	171454	600566	8	1	0	0
+graphite2-1.3.15	119035	296023	9	2	0	0
+libsamplerate-0.2.2p0	2754230	3112387	21	1	0	0
+giflib-6.1.3p0	172450	415972	14	6	0	0
+libunibreak-7.0	108731	497649	11	1	0	0
+epoll-shim-0.0.20240608	31620	76932	15	2	0	0
+adwaita-icon-theme-legacy-46.2p0	2213818	2208763	1861	0	0	0
+librsvg-2.63.2v0	6897692	17971758	142	3	0	0
+brotli-1.2.0	452280	1013377	14	5	0	0
+libunistring-0.9.7	1570262	4575523	23	1	0	0
+libidn2-2.3.0p0	349599	1043570	40	2	0	0
+libunbound-1.26.1	3174756	10246887	37	1	0	0
+libtasn1-4.21.0	244262	763164	53	4	0	0
+nettle-4.0p0	1486027	5046011	82	7	0	0
+p11-kit-0.26.5	1611982	6714025	95	8	0	0
+aspell-0.60.8.2	3583272	10141671	221	13	0	0
+hunspell-1.7.3	1042450	2523860	27	13	0	0
+libvoikko-4.3.3	454916	1703992	17	5	0	0
+libb2-0.98.1v0	30123	93335	5	1	0	0
+glib2-networking-2.80.1p0	196032	757268	78	4	0	0
+libpsl-0.21.1p1	131807	221177	8	2	0	0
+avahi-libs-0.9rc5p0	1270051	4652951	123	6	0	0
+gnupg-2.5.24p0v0	5677094	14977775	133	28	0	0
+libgcrypt-1.12.4	4221931	14619010	14	5	0	0
+gtk+4-4.22.5	18033925	59163021	622	8	0	0
+lerc-4.2.0	226229	729177	4	1	0	0
+lzo2-2.10p2	230302	751264	24	1	0	0
+gmp-6.3.0p0	1481738	5062455	8	1	0	0
+mozilla-dicts-en-GB-1.3p1	250727	554786	2	0	0	0
+gsettings-desktop-schemas-50.1	1902153	6395624	103	0	0	0
+libproxy-0.5.12	1197563	1381502	68	3	0	0
+libevent-2.1.13	910673	3114552	44	5	0	0
+libusb1-1.0.30	230958	768498	5	1	0	0
+npth-1.8	24784	90852	6	1	0	0
+libassuan-3.0.2p0	156038	508274	8	2	0	0
+libksba-1.8.1	326990	1017581	8	2	0	0
+pinentry-1.3.3	88401	206076	5	3	0	0
+libgpg-error-1.61	780375	2558777	40	5	0	0
+graphene-1.10.8p1	144675	1056556	31	1	0	0
+vulkan-loader-1.4.357.0	228122	768468	5	1	0	0
+gst-plugins-bad-1.28.7	4308427	14941262	333	107	0	0
+cups-libs-2.4.19p0	1578799	5057166	22	5	0	0
+vulkan-headers-1.4.357.0	3371910	41615899	67	3	0	0
+libbs2b-3.1.0p6	28403	118096	10	3	0	0
+soundtouch-2.3.3	85395	239460	13	2	0	0
+gst-plugins-base-1.28.7p0	3991138	15796611	341	48	0	0
+libsndfile-1.2.2p0	418373	1187859	44	11	0	0
+cdparanoia-3.a9.8p5	138189	367272	9	3	0	0
+orc-0.4.44	1170817	5296725	52	4	0	0
+flac-1.5.0	1877628	9587718	290	4	0	0
+
+total: compressed 680136959 bytes, installed 2337552621 bytes, 52636 files
+X sets: installed 274997802 bytes, 5485 files, 294 selected
+packages: installed 2062554819 bytes, 47151 files, 1126 selected
+selected by the list's rules (paths): 1420; distinct hashes: 1406
+
+set-ID files (mode as installed):
+  2755 root:auth /usr/X11R6/bin/xlock (xbase80)
+  2755 root:utmp /usr/X11R6/bin/xterm (xbase80)
+  4755 root:bin /usr/local/bin/pkexec (polkit-127p0)
+  4755 root:bin /usr/local/lib/polkit-1/polkit-agent-helper-1 (polkit-127p0)
+  4750 root:_dbus /usr/local/libexec/dbus-daemon-launch-helper (dbus-daemon-launch-helper-1.16.2)
+  2555 root:kmem /usr/local/libexec/libgtop_server2 (libgtop2-2.41.3p5)
+  2755 root:auth /usr/local/libexec/xfce4-screensaver-ask-pass (xfce4-screensaver-4.20.2p0)
+
+ELF files marked PT_OPENBSD_WXNEEDED:
+  /usr/local/bin/python3.14 (python-3.14.7p0)
+  /usr/local/lib/libpython3.14.so.0.0 (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_asyncio.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_bisect.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_blake2.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_bz2.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_codecs_cn.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_codecs_hk.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_codecs_iso2022.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_codecs_jp.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_codecs_kr.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_codecs_tw.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_csv.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_ctypes.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_ctypes_test.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_curses.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_curses_panel.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_dbm.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_decimal.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_elementtree.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_hashlib.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_heapq.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_hmac.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_interpchannels.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_interpqueues.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_interpreters.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_json.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_lsprof.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_lzma.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_md5.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_multibytecodec.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_multiprocessing.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_pickle.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_posixshmem.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_posixsubprocess.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_queue.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_random.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_remote_debugging.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_sha1.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_sha2.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_sha3.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_socket.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_sqlite3.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_ssl.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_statistics.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_struct.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_testbuffer.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_testcapi.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_testclinic.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_testclinic_limited.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_testimportmultiple.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_testinternalcapi.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_testlimitedcapi.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_testmultiphase.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_testsinglephase.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_xxtestfuzz.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_zoneinfo.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/_zstd.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/array.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/binascii.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/cmath.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/fcntl.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/grp.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/math.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/mmap.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/pyexpat.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/readline.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/resource.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/select.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/syslog.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/termios.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/unicodedata.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/xxlimited.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/xxlimited_35.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/xxsubtype.cpython-314.so (python-3.14.7p0)
+  /usr/local/lib/python3.14/lib-dynload/zlib.cpython-314.so (python-3.14.7p0)
+
+selected files by file system:
+  / (/etc, ...): 7
+  /usr/X11R6: 288
+  /usr/local: 1125
+
+code read by an interpreter, not selected by the list's rules (outside the check):
+       2  Firefox omni.ja (JavaScript archive)
+      44  JavaScript
+      70  Perl module
+    1725  Python bytecode
+     613  Python source
+       3  script with #!, no execute bit
+       3  shell script
+
+interpreters among the selected files:
+  /usr/local/bin/python3.14
+
+read in 10 s

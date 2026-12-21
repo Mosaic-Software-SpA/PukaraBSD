@@ -1,0 +1,16 @@
+== 06:14:23 start
+kern.securelevel=0
+mode=off hashes=0 refused=0
+packages on the disk:      428
+== 06:14:23 relocate
+Filesystem     Size    Used   Avail Capacity  Mounted on
+/dev/sd4k      8.1G    144K    7.7G     1%    /usr/local
+/dev/sd4h      2.3G    144K    2.2G     1%    /usr/obj
+== 06:14:24 inventory-before
+regular files before:     9740
+== 06:14:29 xsets
+== 06:14:47 pkg_add
+pkg_add exit 1 after 152 s
+HOSTCLASS-INSTALL FAILED: pkg_add exit 1
+== 06:17:19 failed
+[exit 0]
