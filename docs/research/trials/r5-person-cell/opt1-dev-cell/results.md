@@ -40,12 +40,12 @@ from `$PKR_IN`, where they are copied (test-harness fault, not the option).
 | Test | Result | Evidence |
 |---|---|---|
 | C1 own program in the cell, refused on the host | PASS | `r5c3-s1s2a.out:145-152`: hello-v1 and r5probe (unlisted) run in cell 50001; host root refused, exit 126, EPERM, kernel log line, counter 0 to 2; control `/bin/echo` copy runs |
-| C2.1-C2.4, C2.7 (process view) | PASS | `r5c3-s1s2a.out:161-189`: ESRCH for kill, ptrace, getpgid, getsid, getpriority, EVFILT_PROC, proc_args; same answer for a missing PID; controls succeed. Only the `ps` control (line 190) failed: a test-script fault |
+| C2.1-C2.4, C2.7 (process view) | PASS, except `ps` (not shown) | `r5c3-s1s2a.out:161-189`: ESRCH for kill, ptrace, getpgid, getsid, getpriority, EVFILT_PROC, proc_args; same answer for a missing PID; controls succeed. The `ps` control (line 190) failed, a test-script fault, so that `ps` in the cell lists only the cell's processes (line 189) is not shown |
 | C2.5 ktrace, C2.6 F_SETOWN | BLOCKED | `r5c3-s1s2a.out:174-179`: the cell got ESRCH (stronger than the expected EPERM), but the controls also got ESRCH: the target process had already exited, so the test proves nothing |
 | C2.8 files | PASS | `r5c3-s1s2a.out:191-202`: EACCES on 7 paths; each owner reads its own |
 | C2.10-C2.14 cell entry, kernel controls, root, broker, uid 0 | PASS | `r5c3-s1s2a.out:205-245` (set-user-ID copy runs as 30001; broker socket EACCES; uid 0 cell-exec refused); controls succeed |
 | C3.1, C3.2 resolve and connect outside | BLOCKED | `r5c3-s2b.out:16-31`: the fake outside (resolver, web) did not answer even host root (line 16, 27): a test-setup fault. UDP send from the cell worked (line 30) |
-| C3.3-C3.7 inbound closed, host, other cells, rtable, agent cell | PASS | `r5c3-s2b.out:32-54`; the cell's own loopback answered ETIMEDOUT, not ECONNREFUSED (line 37): still no connection |
+| C3.3-C3.7 inbound closed, host, other cells, rtable, agent cell | PASS (judged) | `r5c3-s2b.out:32-54`; the cell's own loopback answered ETIMEDOUT, not the ECONNREFUSED the script expected, so the script printed FAIL for C3.4 (line 37); graded PASS because no connection was made |
 | C3.8 `pfctl` from the cell | PASS (cell side) | `r5c3-s2b.out:55`: `/dev/pf: Permission denied`. Host root at securelevel 2 still not tested |
 | C4 nothing unverified runs on the host after a reboot | PASS | `r5c3-s3a.out:95-110` (89 writes refused, crontab/at refused, schg and mknod refused); `r5c3-s3b.out:6-44` (no refusal or workspace exec at boot, 76 host files unchanged, no marker, planted files refused to root, cell works after reboot). The FAIL at `r5c3-s3b.out:5` is the script expecting 920 hashes; the kernel holds 799 (see note) |
 | C5.1, C5.5 measures | measured | `r5c3-s2b.out:70-74`: 0.13 s to enter; lines 99-101: 200 x true 2.01 s host, 2.01 s cell |
@@ -56,7 +56,7 @@ from `$PKR_IN`, where they are copied (test-harness fault, not the option).
 | C6 interactive cell | PASS | `r5c3-s2b.out:143-145` |
 | C7 fails closed | PASS | `r5c3-s1s2a.out:247-254` |
 
-Note: the release's site list has 920 entries, but every session shows `hashes=799` loaded. Not explained yet.
+Note: the release's site list has 920 entries, but every session shows `hashes=799` loaded. Since explained: the list has 920 files with 799 distinct contents, and the kernel keeps each distinct hash once ([comparison](../comparison.md)).
 
 ## Rubric assessment
 
@@ -64,7 +64,7 @@ Note: the release's site list has 920 entries, but every session shows `hashes=7
   cannot see or reach host processes, files, kernel controls, the broker or root (C2), inbound and
   cross-cell traffic is closed and the routing domain is fixed (C3.3-C3.7), and nothing planted runs on
   the host after a reboot (C4). Open: outbound (C3.1-C3.2) blocked by the test setup; C2.5/C2.6 inconclusive;
-  the `nopass` doas rule; pf rule changes by host root at securelevel 2; the 920/799 hash count.
+  the `nopass` doas rule; pf rule changes by host root at securelevel 2.
 - **Soundness**: D1 fixed in install.site (55428ca); no new defect in the option itself. Two test-script
   faults found (C5.4 false `ok`, C2.7 `ps` control).
 - **Fitness**: good for builds and tools (C5.2, C5.3, C6; entry 0.13 s, no exec cost). Two failures:

@@ -71,7 +71,7 @@ changed by hand.
    next reboot." and syslog records "reorder_kernel: kernel relinking done",
    while `/bsd` keeps the release's hash (M0). An operator reading either
    would believe the kernel is relinked. The alpha's `noop_relink_kit`
-   (`scripts/alpha/make-release.py`, line 483) should make the log say that
+   (`scripts/alpha/make-release.py` at d48e75f, line 483) should make the log say that
    relinking is off; not changed here.
 3. **The refusals did not reach the console.** M2's console has no
    `vexec: refused` line; the kernel's refusals go to the system log only, so

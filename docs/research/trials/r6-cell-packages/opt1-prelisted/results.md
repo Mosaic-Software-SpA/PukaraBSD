@@ -1,9 +1,9 @@
 # R6, option 1 (the curated set pre-listed in the release): results
 
 Trial tree `build/trials/r6-prelisted`, branch `trial/r6-prelisted`, from d48e75f.
-Status: **implementation in place (work in progress); host-side evidence only; no guest test has run.**
+Status when first written: **implementation in place (work in progress); host-side evidence only; no guest test had run.** The guest runs of 2026-12-06 came after; the table below cites them.
 
-## What exists
+## What existed before the runs of 2026-12-06
 
 - Commit 21ab132: `scripts/alpha/pkglist.py`, `make-release.py --curated`, `rc.securelevel` loading the curated
   list, a `boot-test.py` change, and 31 curated lines in `upstream/SHA256.lock`.
@@ -11,7 +11,7 @@ Status: **implementation in place (work in progress); host-side evidence only; n
 - `notes/make-release-opt1.log` and `notes/make-release-repro.log`: both runs `ok`, the same kernels
   (bsd.mp 5b1a5000..., bsd c3e8cd86...), but different site sets (2ed10f7d... and bc17d59b...). The logs do not
   show whether the inputs of the two runs were the same, so this is recorded, not judged; it needs a check
-  before the release step is called reproducible.
+  before the release step is called reproducible. (Since explained: the repeat release ran without `--curated`; see the rubric.)
 - `notes/make-image-opt1.log`: the first image build failed (rc=1) before any guest: `install80.img does not
   verify` (the symlinked `SHA256.sig` refused by signify's `O_NOFOLLOW`; `notes/progress.md` records the fix,
   copying the real files).

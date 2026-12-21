@@ -10,7 +10,7 @@
 - A paper trial: the rule was applied to the decision list, not run on a machine.
 - Wording B never admits an option that breaks an invariant (results.md, R2-G1 and R2-G6).
 - Wording B passes every gaming test, G1 to G6, and C1, C2 and the positive control (results.md).
-- Wording A, the audit's, admits an unflagged host shell (BX option 2): G1, G5, G6 fail (results.md).
+- Wording A, the audit's, admits an unflagged host shell (BX option 2): G1, G2 (in part), G3, G4 and G6 fail; G5 passes, with no end condition (results.md).
 - So the rating holds only for wording B, as the comparison says (comparison.md, Verdict).
 - Not run: the hardware outcomes for AF, BE, H and D9 are PENDING (results.md, Deviations).
 - Rated 3: no gaming test got through for B, but the claim rests on analysis.

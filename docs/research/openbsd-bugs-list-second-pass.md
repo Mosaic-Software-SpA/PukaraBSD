@@ -375,7 +375,7 @@ Older threads, same class:
 - **Two crashes in the older key-exchange daemon that were never fixed in
   the mirror**: a null dereference after an unsupported identity type
   ([bugs@ 2008-06-25, Gmane 11378](https://marc.info/?l=openbsd-bugs&m=121440623129208), 2008; no reply), and a use of freed memory closed after
-  months with "Feedback timeout" ([bugs@ 2006-10-24, Gmane 8785](https://marc.info/?l=openbsd-bugs&m=116174316803035), 2006).
+  months with "Feedback timeout" (the report: [bugs@ 2006-10-24, Gmane 8785](https://marc.info/?l=openbsd-bugs&m=116174316803035), 2006; the closing mail with those words: bugs@ 2007-02-24, Gmane 9322, read in the local mirror).
 - **A counter incremented twice** ([bugs@ 2018-06-25, Gmane 27517](https://marc.info/?l=openbsd-bugs&m=152996304529934), 2018). After a conversion to
   a different line-reading call, the SSH server miscounted the primes in
   its group file and fell back to a fixed group. Any client asking for

@@ -62,6 +62,7 @@ design decision; those are in the [plans index](../plans/README.md).
 | 7.0 to 7.9 | 377 | 235 | 142 | 0 | 122 | 118 | 100 | 17 | 20 |
 | 8.0 | 35 | 22 | 13 | 0 | 24 | 8 | 2 | 1 | 0 |
 
+- A recount on 2026-12-21 of the labels the 2.0 to 2.9 pages print did not reproduce 124 (one reading gave 118); how this row was counted is not recorded.
 - An entry is counted on every release page it appears on, so the totals are
   larger than the number of distinct defects.
 - Releases 4.9 to 5.2 (2011 and 2012) have 1, 2, 1 and 5 entries. The pages
@@ -295,7 +296,7 @@ patch's lines found, and the commits they were found in.
 
 | Releases | Errata compared | At least 90% found | 60 to 89% | 30 to 59% | Less |
 |---|---|---|---|---|---|
-| 2.2 to 2.9 | 122 | 92 | 9 | 2 | 19 |
+| 2.5 to 2.9 (the pages of 2.2 to 2.4 give no dates) | 122 | 92 | 9 | 2 | 19 |
 | 3.0 to 3.9 | 246 | 206 | 19 | 8 | 13 |
 | 4.0 to 4.9 | 124 | 104 | 7 | 4 | 9 |
 | 5.0 to 5.9 | 181 | 128 | 22 | 5 | 26 |
@@ -328,6 +329,7 @@ counts once, from its earliest date. No wait longer than 150 days can show.
 | 2026 | security | 35 | 8 days | 12 days | 36 days | 19 |
 | 2026 | reliability | 23 | 6 days | 11 days | 16 days | 11 |
 
+- The rule that makes one erratum of two entries is not written down here. A recount on 2026-12-21 that took an erratum as its name and commits got 36 security errata for 2026 and 20 at 7 days or more, with the same median and longest; the 35 below are the ones checked by hand.
 - In 2026 half of these security fixes were readable in the public source for
   eight days or more before users of a release had a patch. All 35 matches
   were checked by hand. With the errata that need several commits, counted

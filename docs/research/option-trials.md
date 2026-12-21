@@ -64,14 +64,14 @@ The verdicts are graded by how much evidence stands behind them:
 
 | Item | Recommendation | Evidence |
 |---|---|---|
-| privileged-groups | **Adopt** | Tested: 15 PASS, 2 FAIL. On the alpha, a process entered a cell with any of the 87 privileged groups; the trial kernel refuses every group ID below 1000 at entry |
+| privileged-groups | **Adopt** | Tested: 15 PASS, 0 FAIL (the baseline failed 15). On the alpha, a process entered a cell with any of the 87 privileged groups; the trial kernel refuses every group ID below 1000 at entry |
 | vexec-cache | **Adopt** | Tested: on the alpha, three writers made the cache pass a changed program (`PWNED` ran); the trial kernel refuses all three |
-| vexec-lock | **Adopt** | Tested, and checked in the raw run: while 512 MiB is hashed, the worst wait for other processes falls from 17.1 s to 25.4 ms with 2 CPUs, and from 9.6 s to 200 ms with 1 (limits 100 and 500 ms). The hash is slightly slower per attempt with 2 CPUs |
+| vexec-lock | **Adopt** | Tested, and checked in the raw run: while 512 MiB is hashed, the worst wait for other processes falls from 17.1 s to 25.4 ms with 2 CPUs, and from 9.6 s to 200 ms with 1 (limits 100 and 500 ms). The hash is faster per attempt with 2 CPUs (about 12 s against 14 to 17 s) and slightly slower with 1 (about 10 s against 9.3 s) |
 | ddb-off | **Adopt** | Tested: at securelevel 2 both settings are 0 and root cannot raise them; a forced panic shows no debugger prompt, where the alpha stops in the debugger, which can read the disk key. `sysctl.conf` should go on the list |
 | fail-closed | **Adopt** | Tested: a bad signature, a malformed line, a missing kctl, mode `off` and three more failures each stop the boot at a single-user console prompt, before any daemon or login. On the alpha six of the seven boot and run unlisted code. FC-8 is blocked. The cost: a stopped machine waits for a repair at the console |
 | bsd-flags | Adopt once decision U settles relinking | Tested: root at securelevel 2 cannot change, replace or remove the kernel files, append to `boot.conf` or plant a `/bsd.upgrade`. But a new `/bsd` cannot be written either, so kernel relinking would fail at every boot (BF-6) |
 | no-wxallowed | **Adopt**, with a kernel rule against the remount | Tested: no mount is `wxallowed` and the test program is refused. WX-3 fails: root at securelevel 2 can add `wxallowed` again with `mount -u` |
-| refusal-log | Adopt with one change | Tested: root cannot erase or replace the append-only log. Root can still edit `syslog.conf`, which stops later lines: put it on the list. A burst of 300 refusals left 229 lines (the kernel's rate limit) |
+| refusal-log | Adopt with one change | Tested: root cannot erase or replace the append-only log. Root can still edit `syslog.conf`, which stops later lines: put it on the list. Of a burst of 300 refusals, the file holds 30 lines and two "not logged" counts totalling 199, so 229 are accounted for and 71 appear nowhere (the kernel's rate limit) |
 | purpose-release | Not yet | Tested on the build host only: today's one key accepts the sets' manifest as a program list; a key for each purpose and release refuses the three swaps. No image was built with the new keys, and it adds two keys to guard for each release |
 | loader verifies kernel | **Opt. B, a signed list of kernels, is ahead on what ran** | Tested: B refuses a changed kernel and a changed, re-signed, old or missing list in every case run, with controls; K4f, K4g, K5 and K7 are not run. Opt. A has a fifth of the patch and no extra key, but its `/bsd.upgrade` handling fails, four cases are blocked and its build is not repeatable. See the comparison in `docs/research/trials/r11-security/loader-verifies-kernel/` |
 
@@ -91,7 +91,7 @@ The full run stopped at depth 9 of 12. These are kernel follow-ups for the cell 
 
 | | Opt. 1: labwc on Wayland | Opt. 2: Xfce on X11 | Opt. 3: GNOME or KDE |
 |---|---|---|---|
-| Runs under enforce at securelevel 2 | Yes: labwc, foot and Firefox ESR, zero refusals | Yes: Xfce and its terminal (screenshot `w5a-terminal.png`) | No: GNOME installed (367 packages, 3,918 files listed), but its session never started; Plasma's `pkg_add` ran out of memory |
+| Runs under enforce at securelevel 2 | Yes: labwc, foot and Firefox ESR, zero refusals | Yes: Xfce and its terminal (screenshot `w5a-terminal.png`) | No: GNOME installed (367 packages, 3,918 files listed), but its session never started; Plasma's `pkg_add` stopped with perl out of memory, probably at the shell's data size limit (not checked, not retried) |
 | Browser | Firefox ESR ran | **FAIL**: Firefox never showed a page in 3,600 s | Not run |
 | Two users kept apart | Yes: refused at the socket, at ktrace and at kill | Yes, by the X cookie (mode 0600): another user without it is refused | n/a |
 | One user's programs kept apart | **No**: overlay keylogging even with the hardened `rc.xml`, virtual-keyboard injection, window listing | **No**: key capture and full screen dumps by design | n/a |
@@ -108,11 +108,11 @@ The full run stopped at depth 9 of 12. These are kernel follow-ups for the cell 
 |---|---|---|---|
 | Changes to OpenBSD's files | 2 hook lines plus the section 7.4 fixes: 12 hunks, about 15 lines, fuzz 0 | none | none to the installer |
 | Unattended install | **PASS** (T1), on the fourth round, after three fixes | baseline | **PASS** (T1) |
-| Setup screens | Shown in the interactive transcript, with safe defaults on Enter; the first boot after it was not reached (T2, a test-driver fault) | n/a | **PASS** (T2): the text is in its results; pressing Enter on an unencrypted disk halts, the safe default |
-| Runs before the lock, then locked | **PASS** (T6): runs once at securelevel 0, and the lock holds at level 2; one line it prints at the second boot is wrong | n/a | **PASS** (T6): runs at securelevel 0, files `schg`, level 2 afterwards |
-| Stops on a failed check | **PASS** (T7): the verification screen stopped a real bad install | n/a | **PASS** (T7): one unlocked program stops the boot |
+| Setup screens | Shown in the interactive transcript, with safe defaults on Enter; the first boot after it was not reached (T2, a test-driver fault) | **FAIL** (T2): Enter gives no site set, no encryption and `sshd` on | **PASS** (T2): the text is in its results; pressing Enter on an unencrypted disk halts, the safe default |
+| Runs before the lock, then locked | **PASS** (T6): runs once at securelevel 0, and the lock holds at level 2; one line it prints at the second boot is wrong | **FAIL** (T6): there is no such stage | **PASS** (T6): runs at securelevel 0, files `schg`, level 2 afterwards |
+| Stops on a failed check | **PASS** (T7): the verification screen stopped a real bad install | **FAIL** (T7): a listed file without its flag boots to `login:` without a word | **PASS** (T7): one unlocked program stops the boot |
 | Tampered set refused | **PASS** (T3): refused before anything is written; the target disk is unchanged, and a control installs | **fails**: refused, but only after the disk is written | No result: logs end before any refusal (shares the installer with opt. 2) |
-| Upgrade | NOT RUN | n/a | BLOCKED: the release disk was not found |
+| Upgrade | NOT RUN | **FAIL** (T9): not refused; leaves a half-upgraded disk | BLOCKED: the release disk was not found |
 | The yardstick's 7 points | meets those its tests reached; the upgrade (T9) is not run | **fails 1, 3, 5, 6, 7** | meets them, except T3 |
 
 **Recommendation: option 3, with option 1's set check added.** Option 3 leaves OpenBSD's installer as it is and runs PukaraBSD's questions in a first-boot program before the securelevel rises. It was the easier of the two to build, and it carries no replaced installer functions. Its gaps:

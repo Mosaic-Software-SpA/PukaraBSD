@@ -3,7 +3,7 @@
 Trial tree `build/trials/r6-next-boot`, branch `trial/r6-next-boot`, from d48e75f.
 Status: **decisive tests run 2026-12-06: K1, K2/K3 (refusal at boot) and a one-byte check PASS.** Raw log: `build/logs/r6-twoboot-20261206T023803Z.out` (trial build dir), chain `notes/chain.sh`, driver `notes/twoboot.py`.
 
-## What exists
+## What existed before the runs of 2026-12-06
 
 - Commit b439ed3 (work in progress): `scripts/alpha/pkglist.py` (the package-list reader shared with option 1),
   `fetch-packages.py` changes, and 31 curated lines in `upstream/SHA256.lock`.
@@ -13,7 +13,7 @@ Status: **decisive tests run 2026-12-06: K1, K2/K3 (refusal at boot) and a one-b
   does not contain this option.
 - `build/logs/` is empty. `notes/` holds only the test plan. No guest was started for this option.
 
-No guest was started for this write-up either: there is no image of this option to boot, and a guest of the base
+No guest was started for the first write-up either (the runs of 2026-12-06, in the status line above, came after): there was no image of this option to boot, and a guest of the base
 would test option-free behaviour.
 
 ## Per test

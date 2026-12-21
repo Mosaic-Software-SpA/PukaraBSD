@@ -7,7 +7,7 @@ were all made for this trial; no real key was created, used or touched.
 
 ## What was implemented
 
-| Part | Files | Lines |
+| Part | Files | Lines (added plus removed) |
 |---|---|---|
 | Approval verifier and request maker (POSIX sh and awk, base `ssh-keygen` only) | `prototype/approval/pukara-approval-verify`, `pukara-approval-request` | 341, 70 |
 | Exception records (BN-R10-1, BN-R10-2, end 2027-06-30) | `prototype/approval/exceptions` | 5 |
@@ -105,7 +105,8 @@ Securelevel 2, vexec enforce, uid 0 in each (A0).
 | A3b (file modes) | PASS (measured) | other user: Permission denied; root reads and signs; 0644 refused by ssh-keygen | `notes/runs/r10-s1b.log:86-98` |
 | A3c (passphrase) | PASS (measured) | no passphrase: no signature; with it: accepted; 20 guesses in 8 s (`-a 16`), 27 s (`-a 64`) | `notes/runs/r10-s1b.log:101-117` |
 | A3d.plain | FAIL (test fault) | "Error connecting to agent": the script did not reach the agent; the option is not involved | `notes/runs/r10-s1b.log:123` |
-| A3d (confirm, ttl) | PASS (measured) | `-c` with no: no signature; yes: accepted; `-t 5`: no signature after 6 s | `notes/runs/r10-s1b.log:126-132` |
+| A3d (confirm) | PASS (measured) | `-c` with no: no signature; yes: accepted | `notes/runs/r10-s1b.log:126-127` |
+| A3d.ttl | NOT SHOWN (test fault) | The script printed PASS, but the agent was not reachable at that step ("Error connecting to agent", "No private key found"), and the check passes whenever no signature file exists (`tests/session1.sh:248-250`, with no control that signs within the 5 s). A key added with `-t 5` was not tested. | `notes/runs/r10-s1b.log:128-130` |
 | A4a (stand-in, UP+UV) | PASS | ssh-keygen Good; verifier `accepted`, class `fido2` | `notes/runs/r10-s2b.log:11-14` |
 | A4b (UP only) | PASS | ssh-keygen **Good**; verifier `refused no-user-verification` | `notes/runs/r10-s2b.log:17-19` |
 | A4c (no flags; UV only) | PASS | ssh-keygen Good; verifier `refused no-user-presence` | `notes/runs/r10-s2b.log:22-29` |

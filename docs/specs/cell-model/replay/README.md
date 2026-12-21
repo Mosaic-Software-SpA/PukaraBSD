@@ -11,7 +11,7 @@ It is a test of the model, and through it of the kernel: a difference means one 
 | `Replay.tla` | The model with nothing added to its rules: it takes the runs a test can make from user land (below), names each step (`act`), and writes beside each state what the kernel must answer there (`obs`), worked out by the model's own definitions. |
 | `cfg/NAME.cfg` | One starting state each. |
 | `run-tlc.sh` | TLC in simulation mode: random runs of one configuration, written to files. As `../run-tlc.sh`: only in a container with no network. |
-| `mkruns.py` | Those files to one line of JSON per state, and a count of what the runs hold. |
+| `mkruns.py` | Those files to one line of JSON per state, and a count of what the runs hold. The count names six of the first eight answers: the `setresuid` and `setresgid` answers are in the JSON but not counted (the script is left as it ran: `gate/made-from.sha256` holds its hash). |
 | `prototype/kernel-tools/cell-replay-agent.c` | One process of a run. It knows nothing of the model: it reads a request, makes one system call, answers `ok` or the error's name. |
 | `prototype/kernel-tools/cell-replay.pl` | The test. One agent per process of the model; for each step the system call it stands for; after each step every answer of `obs`, asked of the kernel through the agents. A run ends at its first difference. |
 

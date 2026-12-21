@@ -48,7 +48,7 @@ Out of scope: the release manifest ([signed-manifest.md](signed-manifest.md)); t
 2. stops unless `vexec-status` reports mode `off` and no hashes: nothing may have filled the table or raised the mode before it;
 3. stops if `/etc/pukara/vexec.mode` holds neither `report` nor `enforce` (`make-release.py` writes `enforce` unless given another `--vexec-mode`);
 4. runs `pukara-kctl vexec-add /etc/pukara/vexec.manifest`, then `pukara-kctl vexec-mode MODE`, and stops if either fails;
-5. removes `/var/run/ld.so.hints`, then, under enforcement, runs `signify -V -q -p /etc/signify/pukara-test-release.pub -x vexec.manifest.sig -m vexec.manifest` (dynamically linked, so it runs only once the table is closed), and on failure stops with "THE VERIFICATION LIST DOES NOT VERIFY";
+5. removes `/var/run/ld.so.hints`, then, in either mode, runs `signify -V -q -p /etc/signify/pukara-test-release.pub -x vexec.manifest.sig -m vexec.manifest` (dynamically linked, so it runs only once the table is closed), and on failure stops with "THE VERIFICATION LIST DOES NOT VERIFY";
 6. stops unless the kernel then holds exactly as many hashes as the list has different hashes, in the chosen mode;
 7. runs `sh /etc/pukara/rc.etc check`, which checks every file in `/etc` against a signed table, and stops if it fails (decision CV; see [plan 21](../plans/21-logging-audit-integrity.md)).
 
@@ -72,6 +72,7 @@ Out of scope: the release manifest ([signed-manifest.md](signed-manifest.md)); t
 | `KERN_PUKARA_VEXEC_MODE` | 6 | int | read: the mode; write: a higher mode only, logged as `vexec: mode M, N hashes listed` |
 | `KERN_PUKARA_VEXEC_COUNT` | 7 | int, read only | hashes in the table |
 | `KERN_PUKARA_VEXEC_DENIED` | 8 | unsigned, read only | refusals, or in `report` the files that would have been refused; stops at 4,294,967,295; read as an int of the same size |
+| `KERN_PUKARA_VEXEC_HASHED` | 10 | unsigned, read only | files hashed in full since boot; a file whose result is remembered in the cache is not hashed again; wraps (decision GN) |
 
 `pukara_init()` allocates the table at every boot, with `malloc`, whatever the mode will be: 131,072 slots of 32 bytes (4 MiB), open addressing with linear probing from the first four bytes of the hash, all zeros meaning empty, for at most 65,536 distinct hashes (`PUKARA_VEXEC_MAXHASHES`); beside it, a cache of 1,024 entries, allocated the same way. Hashes are added only while the mode is `off`: raising the mode closes the table until reboot.
 

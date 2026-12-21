@@ -34,7 +34,7 @@ the decisions (W3).
 | Approvals (A1 to A4), run on 6 December | PASS against outside attacks, on the image at securelevel 2: approved requests are accepted (A1, A1b, A3a, A4a); no approval, another key, a request changed after signing, expiry, replay, another machine, and a hardware-style key without touch or PIN are each refused (A2a to A2e, A4b to A4d). A3d.plain failed from a fault in the test script. **Against root on the machine: FAIL.** Root appended its own key to `/etc/pukara/approval-signers`, which is neither immutable nor on the verification list, and approved its own request | W1 FAIL against the plan as written (broker will not start with no key enrolled, so no request at all); W1c PASS (an enrolled software key works end to end) |
 | Base state (W0) | B1's first boot: enforce, securelevel 2 | PASS: securelevel 2, enforce |
 | Cost of waiting (W3) | Exception ends 2027-06-30 (BN-R10-1, BN-R10-2); FIDO2 upgrade needs no code change | Third audit items 4 and 5 blocked with no date; AJ, AK, X, AV, BC wait on purchases with no date |
-| Code | +1081/-29 lines over 15 files | None (120-line test script) |
+| Code | +1081/-29 lines over 15 files | None (108-line test script) |
 
 ## Verdict
 

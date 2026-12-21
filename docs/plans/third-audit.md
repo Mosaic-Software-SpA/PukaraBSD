@@ -440,7 +440,7 @@ Status on 2026-12-10: every item below is settled by a later decision; [plan 27]
 - **G:** a start condition for the desktop, and graphics drivers in the default kernel for the supported machines.
 - **BS:** a host class of packages.
 - **AH:** allow re-listing OpenBSD's own binary packages for the desktop class, since one person cannot rebuild browsers.
-- **AS:** remote models by default.
+- **AS:** remote models by default. (Settled for tier 1 by CA; local models on the desktop stay open in plan 27.)
 - **Q:** the reserved console as the desktop's approval screen.
 - **R:** name the `wxallowed` workspace.
 - **BM:** Crush after its licence question is answered; vendor agents in a guest.

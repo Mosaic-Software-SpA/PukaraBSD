@@ -62,6 +62,8 @@ Run `postfix4`, image of 2026-12-06 03:43 (source 104feba). Log: notes/runs/post
 
 Earlier runs on this branch (`postfix2`, `postfix3`, `seq-20261206T025108Z`, `seq-20261206T033100Z`) found the two tool bugs named in section 1 and two driver faults (an `mv` prompt on a tty; a d3b target in `/var/tmp`); they are superseded.
 
+**A limit of the driver (found on 2026-12-21).** `driver/seq.py` lines 88 and 233 test the `schg` flag with `all()` over the lines `stat` printed and do not count them, so had `stat` printed none, T1's and U1's flag checks would still have passed. Those two checks show the flags only where the cited log lines do. The driver is left as it ran.
+
 ## 5. Costs (U6)
 
 Partly measured: applying B2 took 4 s inside the apply step (:672), B3 with the kernel 8 s plus one extra boot (:775); boot to login stayed at about 38 to 39 s when nothing is staged. The K runs time each step after a cut. No repeated U6 timing series was run.

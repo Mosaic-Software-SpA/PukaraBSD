@@ -19,10 +19,10 @@ Written on 2026-12-02 on the branch `alpha`, as stage A9 of the [alpha pass](../
 | A0 Workbench | tooling | The 8.0 image and source tarballs verify against `openbsd-80-base.pub` | Met | 24cc6c1, 46a1fcf |
 | A1 Builder guest | tooling | The guest boots and reports 8.0 | Met | 6a14f53, 46a1fcf |
 | A2 Rebuild | tooling | Both builds give the same hash | Met, with patch 0003 | 6a14f53, bdcea77 |
-| A3 Signing | tooling | The installer refuses a set whose hash is wrong | Met; the signed bytes do not name algorithm and key (AI) | 46a1fcf, dbbc47c, 4a0f31d, cfb3bc4, bfec02e, fa9bb41 |
+| A3 Signing | tooling | The installer refuses a set whose hash is wrong | Met in part; the signed bytes do not name algorithm and key (AI) | 46a1fcf, dbbc47c, 4a0f31d, cfb3bc4, bfec02e, fa9bb41 |
 | A4 Tests | tooling | Each gate runs in the boot test | Four gates do; the mitigation check runs at release assembly and only reports | 46a1fcf, dbbc47c, 80f16c6, d3a0cf5 |
 | A5 Cells and services | prototype | No signal or sight across cells; a replayed or over-count approval refused; a changed journal line detected; an unlisted host refused | Met | e22b288, 8e219d7, 501860c, d48b5b1; d028b6f, 22de8b1, cccd7d5, 4d45159, 3d47d5f, e14e27b |
-| A6 Load-time verification | prototype | A changed copy of a base binary does not run | Met; the list loads late in boot, not in early boot | e22b288, 8e219d7, 80f16c6, 501860c |
+| A6 Load-time verification | prototype | A changed copy of a base binary does not run | Met in part; the list loads late in boot, not in early boot | e22b288, 8e219d7, 80f16c6, 501860c |
 | A7 Verified boot | tooling | Boots with Secure Boot on; an unsigned loader is refused | Met | 46a1fcf, dbbc47c, d3a0cf5 |
 | A8 Installer | tooling | Unattended install; the boot test passes on it | Met | 80f16c6, cfb3bc4, bfec02e, fa9bb41 |
 
@@ -220,7 +220,7 @@ Departures from recorded decisions: the plan's table, then those the pass added.
 | AN | Each step starts when the one before works | Thin slices of every step |
 | N | A reproducible rebuild of a whole release | The kernel only |
 | I, J | Sanitizer kernel and syzkaller before cells | Left out |
-| BP | Every tier-1 architecture at once | amd64 only |
+| BP | Every tier-1 architecture at once | amd64 only (no longer a departure since 2026-12-08, when CG revised BP so that tier 1 is amd64) |
 | U, BA, BW | Signed relinking | No relinking |
 | AJ, Q | FIDO2 keys with PIN and touch | Software Ed25519 keys |
 | Z, AZ | Review rules for the trusted base | Not applied to prototype code |

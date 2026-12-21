@@ -456,7 +456,7 @@ kernel lock. Most of the memory errors read in this part came from that.
   a human creator. But a human creator didn't do this", so "the chances of us
   accepting such new code with such a suspicious Copyright situation is zero".
   This is the original of the statement that
-  [plan 24](../plans/24-vulnerability-response.md) knows from press coverage.
+  [plan 24](../plans/24-vulnerability-response.md) quotes; the plan cites this message.
 - **Who is trusted has to be written down** ([tech@ 2022-03-25, Gmane 87476](https://marc.info/?l=openbsd-tech&m=164822554317438), March 2022). A Xen
   developer asked whether bugs a hostile backend can use count as security
   bugs. The views differed and no manual text followed in the thread.

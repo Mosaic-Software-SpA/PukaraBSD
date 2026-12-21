@@ -14,7 +14,7 @@ Trial `inst-asis`, branch `trial/inst-asis`. Test plan: commit `366eeac`. Driver
 | T6 setup stage before the securelevel rises | FAIL | there is no stage; `rc.firsttime` runs at securelevel 2, where the level-0 action is refused |
 | T7 verification screen | FAIL | a listed file without its flag: the boot reaches `login:` without a word |
 | T8 costs | measured | four lines of `install.sub`; no ramdisk space; merges into current OpenBSD |
-| T9 upgrade path | FAIL | not refused: after an unlock by hand it verifies, replaces the kernels, fails on 836 immutable files and leaves a half-upgraded disk |
+| T9 upgrade path | FAIL | not refused: after an unlock by hand it verifies, replaces the kernels, fails on 784 immutable files (836 refusals) and leaves a half-upgraded disk |
 
 ## Per test
 

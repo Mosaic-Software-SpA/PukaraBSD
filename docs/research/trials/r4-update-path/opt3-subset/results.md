@@ -3,7 +3,7 @@
 Written 2026-12-04 from the logs only. Log paths are relative to the trial
 directory (`build/trials/r4-subset`).
 
-## The baseline does not enforce
+## The baseline does not enforce (superseded by the second settling run, below)
 
 - Setup/conversion (`build/logs/abdrive-s3-setup-20261203T104352Z.txt`):
   `pkr-site convert` reports `/usr/pukara` read-only, site release 0. After
@@ -16,7 +16,7 @@ directory (`build/trials/r4-subset`).
   many levels of symbolic links`, then `THE VERIFICATION LIST DOES NOT VERIFY;
   NOTHING IS ENFORCED`.
 
-## The last run (t3) did not finish
+## The last run (t3) did not finish (superseded by the second settling run, below)
 
 `build/logs/t3.out` and `build/logs/abdrive-t3-20261204T193637Z.txt` stop at
 19:36:57Z (`root on sd2a`). The console stops at 19:37:10Z, after rc
@@ -37,7 +37,7 @@ session restart at about 21:00 UTC and do not show why the driver stopped.
 | U6 | Figures: boot to login 53 s after an apply, 66 s after the attack; apply needs one reboot for new code to run | `build/logs/abdrive-t3-20261206T023010Z.txt` lines 72, 123 |
 | U7 | PASS: other key and tampered bundle refused | `build/logs/abdrive-t3-20261206T023010Z.txt` lines 29-31 |
 
-## Settling run (2026-12-04): the loop is the option's, not the harness's
+## Settling run (2026-12-04): the loop is the option's, not the harness's (superseded by the second settling run, below)
 
 Question: does the "too many levels of symbolic links" come from the
 harness (`cp -as` symlink trees on the host) or from the option?
@@ -71,7 +71,7 @@ the hash check then holds was not tested (U3 BLOCKED).
 
 ## Rubric
 
-- **Security:** fails as built. The system reaches securelevel 2 with
+- **Security (2026-12-04; superseded by Soundness, next, and the second settling run):** fails as built. The system reaches securelevel 2 with
   verification off, so any code runs. The option's own weakness (a running
   root can remount `/usr/pukara` read-write and replace files, with only the
   hash check left) was never tested, because the hash check was not active.
@@ -85,7 +85,7 @@ the hash check then holds was not tested (U3 BLOCKED).
 - **Superseded rubric (2026-12-04, kept for the record):** fails (confirmed 2026-12-04: option, not harness). Pointing the manifest at `site/current` through
   symlinks breaks signify at boot. The list also names test files the site
   release does not ship.
-- **Fitness:** unknown. No update was applied, so there are no figures for
+- **Fitness (2026-12-04, superseded by the Fitness line above):** unknown. No update was applied, so there are no figures for
   costs (U6).
 
 ## Second settling run (2026-12-06): A1 rerun after the fix, U3

@@ -2,7 +2,7 @@
 
 Branch `trial/pol2-r10-wait`, from `d48e75f`. This option adds no code: the
 only additions are the test plan (`d8d9d2c`) and the session script
-`tests/session-w.sh` (`c5397f4`, 120 lines). Test keys only (one throwaway
+`tests/session-w.sh` (`c5397f4`, 108 lines). Test keys only (one throwaway
 Ed25519 key, made and removed inside the guest).
 
 ## Results

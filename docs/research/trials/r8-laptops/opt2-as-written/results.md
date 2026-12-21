@@ -35,12 +35,9 @@ Settling run, 2026-12-06 (trial notes under `build/trials/r8-as-written/notes/ru
 | L4c, `disklabel -R`, securelevel 2 | **PASS** (refused) | `disklabel: /dev/rsd2c: Operation not permitted`. At securelevel 0 the open succeeds and the write reaches the driver (`DIOCWDINFO: Input/output error`), so the securelevel is what refuses it. |
 | L4a, L4d, L4e (FFS stick, FUSE, `bioctl`) | NOT RUN | Need extra USB test disks, which pkrsession does not attach (it only adds the in and out disks). |
 | L6, Wi-Fi firmware | NOT APPLICABLE (BLOCKED anyway) | No Wi-Fi in QEMU; D7 adds no firmware. |
-| O1, what a laptop user cannot do | Analysis | From L1-K and L3: no sleep or hibernation of any kind. From L4f/L4c: no raw writes to removable disks at securelevel 2. Not measured on hardware. |
+| O1, what a laptop user cannot do | NOT RUN (analysis only) | From L1-K and L3: no sleep or hibernation of any kind. From L4f/L4c: no raw writes to removable disks at securelevel 2. By design: no sleep on lid close, no carrying work across power-off, no writes to sticks or backup disks without a maintenance boot. Not measured on hardware. |
 | O2, maintenance path for disks | NOT RUN | The securelevel-0 run shows the path exists (raw writes succeed). Not timed. |
 | L5, approved-disk rule | NOT APPLICABLE | As the plan says; L4 is this option's answer, and L4 has not run. |
-| L6, Wi-Fi firmware | NOT APPLICABLE (BLOCKED anyway) | No Wi-Fi in QEMU; D7 adds no firmware. |
-| O1, what a laptop user cannot do | NOT RUN (analysis only) | By design: no sleep on lid close, no carrying work across power-off, no writes to sticks or backup disks without a maintenance boot. None of it measured. |
-| O2, maintenance path for disks | NOT RUN | |
 
 Hardware needed for what QEMU cannot show: a real laptop with ACPI S3 and
 S4 and a lid switch, to confirm the refusal on every real trigger (lid,

@@ -252,7 +252,7 @@ The reason beside each rating is the one line from the option's `assessment.md`.
 |---|---|---|---|
 | **1, labwc on Wayland** | **2.** Users kept apart, but a same-user overlay read keys even with the hardened rc.xml | **2.** 2,025 lines of build scripts; several rounds; X4, X5, W8 never ran | **2.** 97 packages and 816 listed entries to refresh at each release; two rc services |
 | 2, Xfce on X11 | **1.** Same-user key capture and full screen dumps succeed, by X11's design | **2.** 1,988 lines of scripts, many rounds; Firefox never showed a page | **2.** 179 packages and 1,420 listed files to refresh at each release; root set-ID helpers |
-| 3, GNOME or KDE | **1.** In a run, a cell had a root service (accounts-daemon) change a user's entry in `/etc/passwd` (H5), which the desktop's own rules allow; by design it also lists native-code runners and adds 5 to 14 root D-Bus services | **1.** GNOME was installed, listed and flagged on the third run, but its session never started (the run hung and was stopped); Plasma ran out of memory | **1.** 367 to 426 packages to verify, list and flag each release, a disk layout change, and 5 to 14 root services and 36 to 42 polkit actions to review each time |
+| 3, GNOME or KDE | **1.** In a run, a cell had a root service (accounts-daemon) change a user's entry in `/etc/passwd` (H5), which the desktop's own rules allow; by design it also lists native-code runners and adds 5 to 14 root D-Bus services | **1.** GNOME was installed, listed and flagged on the third run, but its session never started (the run hung and was stopped); Plasma's install stopped with perl out of memory, probably at the shell's data size limit | **1.** 367 to 426 packages to verify, list and flag each release, a disk layout change, and 5 to 14 root services and 36 to 42 polkit actions to review each time |
 
 ### Installer (section 7)
 
@@ -275,7 +275,7 @@ Each result below was read in the raw guest output that the option's `results.md
 
 **R11, no wxallowed mount.** No file system is mounted `wxallowed`, and the test program that needs it is refused, against a positive control. One test fails (WX-3): root at securelevel 2 can add `wxallowed` again with `mount -u`. The test program was then stopped only by the verification list.
 
-**R11, the append-only refusal log.** With 24 lines of configuration, kernel refusals go to an append-only file. Root at securelevel 2 is refused when it truncates, overwrites, renames or removes the file, or changes its flags. Two limits: of 300 refusals in a burst, 229 were recorded (the kernel's rate limit, the same on the alpha); and root can edit `syslog.conf`, after which later refusals do not reach the file. Not run: RL-5.
+**R11, the append-only refusal log.** With 24 lines of configuration, kernel refusals go to an append-only file. Root at securelevel 2 is refused when it truncates, overwrites, renames or removes the file, or changes its flags. Two limits: of 300 refusals in a burst, 229 were accounted for (30 lines in the file and two "not logged" counts of 199) and 71 appear nowhere (the kernel's rate limit, the same on the alpha); and root can edit `syslog.conf`, after which later refusals do not reach the file. Not run: RL-5.
 
 **R11, a key for each purpose and release.** Run on the build host only, with the verifiers' own commands. With today's single key, the check of the program list accepts the sets' manifest as a list. With a key for each purpose and release, the three swaps are refused and the control is accepted. No image was built or booted with the new keys.
 
@@ -323,7 +323,7 @@ Points found in OpenBSD itself are kept in the private upstream note.
 ## What could not be run
 
 - **R7 option 1, the Linux guest:** BLOCKED. vmm does not attach under QEMU's software emulation, so its implementation rating is 1.
-- **Desktop option 3:** the GNOME session never started, and Plasma ran out of memory in the first trials.
+- **Desktop option 3:** the GNOME session never started, and Plasma's install stopped with perl out of memory in the first trials, probably at the shell's data size limit (not retried).
 - **Hardware:** real graphics, suspend and resume on a laptop, FIDO2 tokens and Secure Boot on a real machine.
 - **Models for the agents:** the guests have no network and no key.
 - **The other tests marked NOT RUN or BLOCKED** in each option's `results.md`. Each assessment names the ones that matter for its security rating.

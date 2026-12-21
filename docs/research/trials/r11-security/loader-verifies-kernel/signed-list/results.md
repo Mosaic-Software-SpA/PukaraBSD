@@ -45,4 +45,4 @@ Run on 6 December 2026, TCG with OVMF Secure Boot and the trial's test keys. Log
 - **Fitness**: new kernels need only a new signed list (K6u). PukaraBSD does not update kernels between releases today.
 
 **Recommendation:** works as designed. Prefer option A while kernels change only with releases; keep B for when they
-change between releases, and guard the list key as a release key.
+change between releases, and guard the list key as a release key. (Written before the [comparison](../comparison.md), which recommends B now; decision CQ took B.)

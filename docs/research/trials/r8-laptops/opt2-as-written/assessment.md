@@ -11,7 +11,7 @@
 - `zzz` refused the same way (L3, `results.md`).
 - Raw and block `dd`, and `disklabel`, to a removable disk refused at securelevel 2; the `dd` control at securelevel 0 succeeds (L4f, L4c).
 - The `disklabel` control is weak (I/O error), as `comparison.md` says.
-- L4b: a FAT disk that is not the ESP mounts read-write. This is a gap in the image that both options share, not in this patch (`docs/research/trials/r8-laptops/comparison.md`).
+- L4b: a FAT disk that is not the ESP mounts read-write. Measured on option 2's kernel only (option 1 did not run L4); the stock image is expected to behave the same, so it is likely a gap of both options, not of this patch (`docs/research/trials/r8-laptops/comparison.md`).
 - Not run: lid and power-button triggers (they reach the same function by analysis), L4a, L4d, L4e.
 - Never run on a real laptop: no real S3 or S4 was refused. This keeps the rating at 3.
 

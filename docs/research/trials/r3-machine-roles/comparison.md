@@ -24,7 +24,8 @@ from the design, not from a test.
 | Soundness | Consistent after 3 rewritten rows, 1 new row, a plan stub; 12 work items, no cycle | Consistent after 8 rewritten or new rows, 6 more, 8 plans; 14 items, no cycle, but the host class and the update path are coupled; relies on an untested VT switch (Q) and a host class the kernel lacks |
 | Fitness | First useful machine (the agent host) after 6 items; but the use puts "laptops and desktops first", which this option inverts; staff wait for plan 27 | Keeps the use's order; nothing reaches anyone until 13 items are done; two package sets, the second following browser and office releases |
 
-## Evidence from the desktop trials (to be filled by the orchestrator)
+## Evidence from the desktop trials (never filled in)
+This section was left for the orchestrator and not filled in. The desktop trials ran separately: their results are under [desktop](../desktop/). The verdict above does not use them.
 The nine results each option's file lists (E1 to E9). The ones that can
 change the verdict:
 - **E1** (the session starts under enforce with a host class and nothing

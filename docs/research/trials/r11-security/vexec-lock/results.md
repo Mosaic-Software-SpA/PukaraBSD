@@ -3,7 +3,7 @@
 Branch `trial/r11k-vexec-lock`, from `d48e75f`: test plan, test and implementation `2468d6b` (patch 0101 and `prototype/kernel-tools/vexec-lock-test.sh`). The alternative is the alpha as it is.
 
 ## Verdict
-Adopt: with the kernel lock released around each `SHA256Update()` and a `sched_pause()` after it, others no longer wait for the hash (VL-3 passes on 1 and 2 CPUs where the alpha fails), and every verdict and logged hash is unchanged.
+Adopt: with the kernel lock released around each `SHA256Update()` and a `sched_pause()` after it, others wait at most about 25 ms with 2 CPUs and 200 ms with 1 (VL-3 passes on 1 and 2 CPUs where the alpha fails), and every verdict and logged hash is unchanged.
 
 ## Is hashing without the kernel lock feasible on 8.0? Yes, for the hash; not for the reads
 Line numbers are those of the patched 8.0 tree (`build/work/ksrc/sys`).
@@ -33,13 +33,13 @@ File: 512 MiB of zeros, sha256 `9acca8e8…` (VL-0, every run). Times in ms unle
 | VL-1 idle worst wakeup / stat | 24.7 / 1.9 | 25.7 / 1.2 | 22.7 / 1.2 | 28.8 / 1.0 | PASS (recorded) |
 | VL-2 cold / warm attempt (s), refused | 29.3 / 16.0 | 20.9 / 9.2 | 28.0 / 13.1 | 25.1 / 10.4 | PASS |
 | VL-2b `c++` runs; worst wakeup / stat | 27.7 / 14.6 | 56.7 / 119.9 | 38.7 / 4.0 | 111.0 / 52.0 | PASS |
-| VL-3 worst wakeup / stat | 17106.8 / 14850.4 FAIL | 9563.6 / 0.6 FAIL | 25.4 / 3.4 | 200.3 / 0.5 | PASS (limits 100 / 500) |
+| VL-3 worst wakeup / stat | 17106.8 / 14850.4 FAIL | 9563.6 / 0.6 FAIL | 25.4 / 3.4 | 200.3 / 0.5 | PASS (limit 100 ms with 2 CPUs, 500 ms with 1; with 1 CPU, 153 of 531 samples exceeded 100 ms) |
 | VL-3 attempts (s) | 14.4 14.9 17.1 | 9.6 9.3 9.2 | 12.5 12.5 10.8 | 10.8 9.7 10.0 | recorded |
 | VL-4 5 refusals logged, right hash | ok | ok | ok | ok | PASS |
 | VL-5 two at once + 100 `true` | ok | ok | ok | ok | PASS |
 | VL-6 `vexec-test.sh`, `cells-test.sh` | all passed | all passed | all passed | all passed | PASS |
 
-The baseline fails VL-3 as the plan expected. The trial's hash is a little slower per attempt with 2 CPUs (about 12 s against 14 to 17 s; with 1 CPU about 10 s against 9.3 s). This is one run per configuration, under QEMU, on a shared host.
+The baseline fails VL-3 as the plan expected. The trial's hash is faster per attempt with 2 CPUs (about 12 s against 14 to 17 s) and a little slower with 1 CPU (about 10 s against 9.3 s). This is one run per configuration, under QEMU, on a shared host.
 
 ## Rubric
 - **Security**: unchanged. The vnode stays locked across the whole file, so the file cannot change between pieces; the hash state is on the stack. VL-4, VL-5 and VL-6 show the same refusals with the same hashes. The lock is given up only at a point where a sleeping read already gives it up.
